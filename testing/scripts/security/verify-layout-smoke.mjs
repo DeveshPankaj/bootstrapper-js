@@ -82,16 +82,26 @@ try {
     const after = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wm-header-bg').trim());
     check('Settings → Window Manager theme card applies', !!card && before !== after, `${before} → ${after}`);
 
-    // ── Settings → Managers: dock + window-manager style
+    // ── Settings → Dock: the dock style
+    settings = await findFrame(page, async (f) => f.url().includes('/opt/apps/settings/main.html') && (await f.locator('.settings-nav-item', { hasText: /^\s*\S*\s*Dock\s*$/ }).count()) > 0);
+    await settings.locator('.settings-nav-item span:last-child', { hasText: /^Dock$/ }).first().click({ force: true });
+    await page.waitForTimeout(1000);
+    settings = await findFrame(page, async (f) => f.url().includes('/opt/apps/settings/main.html') && (await f.locator('[data-testid=dk-save]').count()) > 0);
+    if (settings) {
+      await settings.getByText('GNOME', { exact: true }).first().click({ force: true });
+      await page.waitForTimeout(1500);
+      const gnome = await page.evaluate(() => (document.getElementById('vfs-dock-iframe')?.srcdoc || '').includes("DOCK_ID = 'gnome'"));
+      check('Settings → Dock switches the dock', gnome && (await dockItems(page)) > 0);
+    } else {
+      check('Settings → Dock page renders', false);
+    }
+
+    // ── Settings → Managers: window-manager style
     settings = await findFrame(page, async (f) => f.url().includes('/opt/apps/settings/main.html') && (await f.locator('text=Managers').count()) > 0);
     await settings.locator('text=Managers').first().click({ force: true });
     await page.waitForTimeout(1000);
     settings = await findFrame(page, async (f) => f.url().includes('/opt/apps/settings/main.html') && (await f.locator('text=WINDOW CHROME').count()) > 0);
     if (settings) {
-      await settings.getByText('GNOME', { exact: true }).first().click({ force: true }); // the dock option's label, not "Ubuntu (GNOME)"
-      await page.waitForTimeout(1500);
-      const gnome = await page.evaluate(() => (document.getElementById('vfs-dock-iframe')?.srcdoc || '').includes("DOCK_ID = 'gnome'"));
-      check('Settings → Managers switches the dock', gnome && (await dockItems(page)) > 0);
       await settings.getByText('Classic (macOS)', { exact: true }).first().click({ force: true });
       await page.waitForTimeout(500);
     } else {

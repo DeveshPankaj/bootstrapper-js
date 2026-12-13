@@ -194,6 +194,27 @@ Toggle the visibility of the left or right navbar panel (registered in `src/core
 platform.host.callCommand('core.toggle-navbar');
 ```
 
+### `reload-dock-items`
+
+Re-read `/etc/taskbar.json` and send the open dock its items (`wm.launchItemsChanged`). Settings › Dock calls it after saving. See [the dock](../features/dock.md).
+
+```javascript
+platform.host.callCommand('reload-dock-items');
+```
+
+### `get-dock-schema()` → `{ dockId, schema }`
+
+The open dock's settings (`schema` is `[{ key, label, type, value, options?, when? }]`), as the dock registered them. Empty while no dock is open.
+
+### `set-dock-setting({ key, value })` → `boolean`
+
+Change one of the open dock's settings: saved to `/etc/dock/<dockId>.json` and sent to the dock. Only keys in its schema are accepted.
+
+```javascript
+platform.host.callCommand('set-dock-setting', { key: 'colors', value: 'custom' });
+platform.host.callCommand('set-dock-setting', { key: 'bg-color', value: '#1c1c22' });
+```
+
 ---
 
 ## System commands
@@ -215,6 +236,14 @@ Toasts can also be dismissed by clicking them.
 ```javascript
 platform.host.callCommand('notify', { title: 'File saved', body: 'notes.txt', duration: 2000 });
 platform.host.callCommand('notify', { title: 'Error', body: 'Could not read file' });
+```
+
+### `pkg.apps-ready()` → `Promise`
+
+Registered by `/opt/apps/pkg-manager/loader.js`. The installed apps register one per task after the desktop appears; the promise settles once all have. `initd.run` waits for it before the deep link and `/.initd.run`.
+
+```javascript
+await platform.host.callCommand('pkg.apps-ready');
 ```
 
 ### `reload-keybindings`

@@ -10,7 +10,10 @@ import { chromium } from 'playwright';
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(3000);
 
-  console.log('=== Test 1: heartbeat.service autostarts (enabled by default) ===');
+  console.log('=== Test 1: heartbeat.service is off by default; start it ===');
+  const hbAtBoot = await page.evaluate(() => window.platform.host.callCommand('systemd.status', 'heartbeat'));
+  console.log('heartbeat at boot:', hbAtBoot.status, '(expected: inactive)');
+  await page.evaluate(() => window.platform.host.callCommand('systemd.start', 'heartbeat'));
   const bootStatus = await page.evaluate(() => window.platform.host.callCommand('systemd.list'));
   console.log(JSON.stringify(bootStatus, null, 2));
 

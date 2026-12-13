@@ -333,12 +333,46 @@ export const disableUnit = (name: string): void => {
   appendJournal(unitName, `Removed symlink for ${unitName}.`);
 };
 
+// heartbeat.service (a sample unit that logs every 10 s) used to be enabled by
+// default; it isn't any more. enabled.json is user-editable, so boot never
+// replaces it: a copy that is still exactly the old default list loses
+// heartbeat once, and a marker keeps a later `systemctl enable heartbeat` from
+// being undone on the next boot.
+const OLD_DEFAULT_ENABLED = ["cron.service", "widgets.service", "shell.service", "heartbeat.service"];
+const DEFAULTS_MARKER_PATH = "/etc/systemd/.defaults-applied.json";
+const HEARTBEAT_OFF = "heartbeat-off";
+
+const applyNewDefaults = (): void => {
+  const fs = Platform.getInstance().host.getFS();
+  let applied: string[] = [];
+  try { applied = JSON.parse(fs.readFileSync(DEFAULTS_MARKER_PATH, "utf-8") as string); } catch { /* none yet */ }
+  if (!Array.isArray(applied)) applied = [];
+  if (applied.includes(HEARTBEAT_OFF)) return;
+  const enabled = readEnabled();
+  if (Array.isArray(enabled) && enabled.length === OLD_DEFAULT_ENABLED.length && enabled.every((n, i) => n === OLD_DEFAULT_ENABLED[i])) {
+    writeEnabled(enabled.filter((n) => n !== "heartbeat.service"));
+  }
+  try { fs.writeFileSync(DEFAULTS_MARKER_PATH, JSON.stringify([...applied, HEARTBEAT_OFF])); } catch { /* read-only fs: try again next boot */ }
+};
+
 // Starts every enabled unit found on disk - the analog of systemd reaching
 // multi-user.target at boot. Units not listed in enabled.json stay inactive
-// until started manually via `systemctl start`.
-export const startSystemd = (): void => {
+// until started manually via `systemctl start`. One unit per task, so the
+// desktop (already on screen, src/remote.ts) can paint and take input
+// between them; resolves when all have been started.
+export const startSystemd = (): Promise<void> => {
   systemdStartedAt = Date.now();
+  try { applyNewDefaults(); } catch (err) { console.warn("systemd: couldn't apply the new defaults", err); }
   const enabled = readEnabled();
   const present = new Set(listUnitNames());
-  enabled.filter((name) => present.has(name)).forEach((name) => activate(name));
+  const names = (Array.isArray(enabled) ? enabled : []).filter((name) => present.has(name));
+  return names.reduce<Promise<void>>((prev, name) => prev.then(() => new Promise<void>((resolve) => {
+    window.setTimeout(() => {
+      const t0 = performance.now();
+      try { activate(name); } finally {
+        try { performance.measure(`wos:unit ${name}`, { start: t0, end: performance.now() }); } catch { /* old browser */ }
+        resolve();
+      }
+    }, 0);
+  })), Promise.resolve());
 };

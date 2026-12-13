@@ -248,7 +248,7 @@
     "path": "/home/user1/initd.run",
     "file": "/home/user1/initd.run",
     "force_reload": true,
-    "sha256": "c0be285abc036f0c8c9361e35a4352262f4b42a564f1bb6d59c0ea6df0bdd991",
+    "sha256": "9a2feb2ce741ea187575f2108b1ba243ec3d14a17dea3b825f175f2532c755cb",
     "when": "boot"
   },
   {
@@ -668,6 +668,13 @@
     "when": "background"
   },
   {
+    "path": "/etc/settings/14-dock.js",
+    "file": "/etc/settings/14-dock.js",
+    "force_reload": true,
+    "sha256": "5f93f5c009e7021757074810899e9b00e07a921f4222791a360128bead1f5407",
+    "when": "background"
+  },
+  {
     "path": "/etc/settings/13-notifications.js",
     "file": "/etc/settings/13-notifications.js",
     "force_reload": true,
@@ -720,7 +727,7 @@
     "path": "/etc/systemd/system/heartbeat.service",
     "file": "/etc/systemd/system/heartbeat.service",
     "force_reload": false,
-    "sha256": "c274d2925bf9313988bbf2e1fbafafb1a4e8336c94c8574c445622f3ba54ede0",
+    "sha256": "b42396ad950e2b1c88482c0fd6b091478c075a2999be543d75a880556ac27220",
     "when": "boot"
   },
   {
@@ -755,7 +762,7 @@
     "path": "/etc/systemd/enabled.json",
     "file": "/etc/systemd/enabled.json",
     "force_reload": false,
-    "sha256": "f3b4ed7c2cef709a990f0dba08a19d39156cc3e17a2639bfb7c912e7e472b3a0",
+    "sha256": "7a8b67a20b6714cc68046aa09e50aea3a22483465d7001e9b1d0e7ded36800d3",
     "when": "boot"
   },
   {
@@ -783,7 +790,7 @@
     "path": "/opt/systemd/lib/widgets-init.js",
     "file": "/opt/systemd/lib/widgets-init.js",
     "force_reload": false,
-    "sha256": "74a42683cce5d91b447328f3683a741680a6e4eea466486edce8b72bf558395b",
+    "sha256": "6faac25781d58c0588d4c9c4baf8c9721449747721a0c59bcfb49147835acfa5",
     "when": "boot"
   },
   {
@@ -909,7 +916,7 @@
     "path": "/opt/apps/pkg-manager/loader.js",
     "file": "/opt/apps/pkg-manager/loader.js",
     "force_reload": true,
-    "sha256": "c2330eaf07a93ea8342bf65d545927398281e19e83e27407c32a93c41e1d6ecc",
+    "sha256": "e443eb35e6c931bb080f2daa049db1edaf75eea4569215dfc7798a80ae64ae3d",
     "when": "boot"
   },
   {
@@ -930,7 +937,7 @@
     "path": "/opt/apps/settings/main.html",
     "file": "/opt/apps/settings/main.html",
     "force_reload": true,
-    "sha256": "aed8121d4cd05ba4e377b23d448f954b8ffc7a7e4b44bb8493533101c89e5a25",
+    "sha256": "5f96141d69f769076bd0de4599bf9c6c1f05752705a4573c2f76718dd2573711",
     "when": "boot"
   },
   {
@@ -1136,7 +1143,7 @@
     "path": "/etc/settings/20-managers.js",
     "file": "/etc/settings/20-managers.js",
     "force_reload": true,
-    "sha256": "5044c4c0d4beb60e8cc227287b13f6cd59cb3e305ae218764ce2c69f2d2d3ed6",
+    "sha256": "7fb536bd677a0a017fb31615b585d2e5ed587387c66a8c0e70c06ac495816756",
     "when": "background"
   },
   {
@@ -1164,42 +1171,42 @@
     "path": "/opt/apps/dock/default.html",
     "file": "/opt/apps/dock/default.html",
     "force_reload": true,
-    "sha256": "93a0b084cceea94f7caa40ebb2628b879fe105dcb43f85193e7eb6b22eb574b1",
+    "sha256": "954986cdc5e04e3470016a794096ea56a71a00eda8408369a4c9eeb40418fd9a",
     "when": "boot"
   },
   {
     "path": "/opt/apps/dock/macos.html",
     "file": "/opt/apps/dock/macos.html",
     "force_reload": true,
-    "sha256": "1c996714a7e306da1ea1ff479f579edadcb462797b826badaa7facb40b4c7c9d",
+    "sha256": "d6875f7ab23921761334933b3f377f7f5bbecaf1f0bdde537208c9dc2ffbd91a",
     "when": "boot"
   },
   {
     "path": "/opt/apps/dock/windows.html",
     "file": "/opt/apps/dock/windows.html",
     "force_reload": true,
-    "sha256": "c02f2ddae6558843188b397ec7a25493d0639c41879c745c308aaf8f358401b3",
+    "sha256": "e0529d699def536147ef8105944ed4b4dbdef10358b5207fb65fa1ecc16d7d14",
     "when": "boot"
   },
   {
     "path": "/opt/apps/dock/gnome.html",
     "file": "/opt/apps/dock/gnome.html",
     "force_reload": true,
-    "sha256": "ddbba3b5465c15df18585b2dffc08864a1e411a2b6a5563f44bb5174bbbd7484",
+    "sha256": "627b4aeb11b64e05aac99a23720fef5677131d8bc5505ceabe98bf991b39fe52",
     "when": "boot"
   },
   {
     "path": "/opt/apps/dock/sidebar.html",
     "file": "/opt/apps/dock/sidebar.html",
     "force_reload": true,
-    "sha256": "31ade1f1a5eb5771dd0d8a4e4ff57cdebf0955f37986f7d3a927d128da09a515",
+    "sha256": "12fa16d5ac6d24a1845e5e541cc38cb35c1170519464e713ebd629151ac8c49d",
     "when": "boot"
   },
   {
     "path": "/opt/apps/dock/minimal.html",
     "file": "/opt/apps/dock/minimal.html",
     "force_reload": true,
-    "sha256": "6e7812704decfcf4a7a5bd7fa98f7f935e70d4daa4e138a7795d88294fe79e96",
+    "sha256": "387d21349b5fba331730ea54477a3e819e4ad54a57d09aceaef01d1c0f1765d8",
     "when": "boot"
   },
   {
@@ -1240,7 +1247,7 @@
   {
     "path": "/etc/taskbar.json",
     "file": "/etc/taskbar.json",
-    "force_reload": true,
+    "force_reload": false,
     "sha256": "a7f0dabb4128966afc509e3a0be3cc4dfe1bfff5a9b70eeb4b0da35d0d50ad90",
     "when": "boot"
   },

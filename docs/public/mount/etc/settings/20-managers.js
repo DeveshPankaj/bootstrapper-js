@@ -1,11 +1,11 @@
-// Settings > Managers — window title bar style, dock manager, desktop icons.
-// (Themes, colors and window behavior: 06-window-manager.js.)
+// Settings > Managers — window title bar style and desktop icons.
+// (Themes, colors and window behavior: 06-window-manager.js; the dock: 14-dock.js.)
 const React = platform.getService('React')
 const ReactDOM = platform.getService('ReactDOM')
 const { utils } = platform.getService('settings')
 const { fs } = utils
 
-// ─── Managers config (WM style + dock) ────────────────────────────────────────
+// ─── Managers config (WM style + desktop icons) ───────────────────────────────
 
 const MANAGERS_PATH = '/etc/managers.json'
 
@@ -17,16 +17,6 @@ const WM_OPTIONS = [
     { id: 'glass',    label: 'Glass',           icon: 'blur_on',             desc: 'Frosted-glass translucent header with dot controls.' },
     { id: 'tiling',   label: 'Tiling',          icon: 'view_quilt',          desc: 'Auto-tiles windows in a grid — no manual sizing needed.' },
     { id: 'canvas',   label: 'Canvas',          icon: 'gesture',             desc: 'Infinite scrollable canvas — click a partial window to bring it into view.' },
-]
-
-const DOCK_OPTIONS = [
-    { id: 'none',    label: 'None',            icon: 'indeterminate_check_box', desc: 'No dock — desktop only, without any taskbar or launcher bar.' },
-    { id: 'default', label: 'Default',         icon: 'dock_to_bottom',          desc: 'Dark floating pill — sandboxed, IPC-only.' },
-    { id: 'macos',   label: 'macOS Style',     icon: 'dock',                    desc: 'Frosted full-width bar with icon magnification and labels.' },
-    { id: 'windows', label: 'Windows 11',      icon: 'desktop_windows',         desc: 'Dark centered icon bar — Windows 11 taskbar look.' },
-    { id: 'gnome',   label: 'GNOME',           icon: 'apps',                    desc: 'Dark full-width bar, left-aligned, active-app label.' },
-    { id: 'sidebar', label: 'Sidebar',         icon: 'dock_to_left',            desc: 'Vertical icon dock on the left edge — elementary/Plank style.' },
-    { id: 'minimal', label: 'Minimal',         icon: 'minimize',                desc: 'Tiny monochrome pill that fades to near-invisible until the cursor gets close.' },
 ]
 
 // Desktop-icon variants — /opt/desktop/<id>.js for every id but 'default',
@@ -51,10 +41,6 @@ const readManagers = () => {
 const writeManagers = (cfg) => {
     if (!fs.existsSync('/etc')) fs.mkdirSync('/etc', { recursive: true })
     fs.writeFileSync(MANAGERS_PATH, JSON.stringify(cfg, null, 2))
-}
-
-const openDock = (id) => {
-    platform.host.callCommand('open-vfs-dock', id)
 }
 
 const openDesktop = (id) => {
@@ -94,11 +80,10 @@ const OptionList = ({ options, activeId, onSelect }) =>
         )
     )
 
-// ─── Generic per-variant settings panel ────────────────────────────────────────
-// Shared by dock and desktop-icon variants: polls `getCmd` for the active
-// variant's live schema (an array of { key, label, type, value, ... }, as
-// registered by the variant module itself — see get-dock-schema/
-// get-desktop-schema in src/core/layout/index.tsx) and pushes edits through
+// ─── Per-variant settings panel ─────────────────────────────────────────────────
+// Polls `getCmd` for the active desktop-icon variant's live schema (an array of
+// { key, label, type, value, ... }, as registered by the variant module itself —
+// see get-desktop-schema in src/core/layout/index.tsx) and pushes edits through
 // `setCmd`, which persists them and re-applies live without a remount.
 
 const SchemaSettingsPanel = ({ getCmd, setCmd, emptyMessage }) => {
@@ -185,7 +170,7 @@ const ManagersSettings = () => {
     return React.createElement('div', { className: 'settings-page', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
         React.createElement('h1', { className: 'settings-page-title' }, 'Managers'),
         React.createElement('p', { className: 'settings-page-subtitle' },
-            'Pick the window title bar style, the dock and the desktop icons. Colors and themes are under Window Manager.'
+            'Pick the window title bar style and the desktop icons. Colors and themes are under Window Manager, and the dock has its own page, Dock.'
         ),
 
         // ── Window Manager style ──
@@ -197,42 +182,6 @@ const ManagersSettings = () => {
             options: WM_OPTIONS,
             activeId: cfg.windowManager,
             onSelect: (id) => update({ windowManager: id }),
-        }),
-
-        // ── Dock Manager ──
-        React.createElement('p', { className: 'muted-small', style: { margin: '16px 0 4px' } }, 'DOCK'),
-        React.createElement('p', { className: 'hint', style: { margin: '0 0 6px' } },
-            'Sandboxed dock apps render as a fixed bar at the bottom. Switching replaces the current dock immediately.'
-        ),
-        React.createElement(OptionList, {
-            options: DOCK_OPTIONS,
-            activeId: cfg.dockManager,
-            onSelect: (id) => { update({ dockManager: id }); openDock(id) },
-        }),
-
-        cfg.dockManager && cfg.dockManager !== 'none' && React.createElement('div', {
-            style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderRadius: 14, background: 'var(--vs-fill)', boxShadow: 'inset 0 0 0 1px var(--vs-stroke)', marginTop: 6 },
-        },
-            React.createElement('div', null,
-                React.createElement('div', { style: { fontSize: 12, fontWeight: 500 } }, 'Occupy bottom space'),
-                React.createElement('div', { style: { fontSize: 11, opacity: 0.55, marginTop: 2 } }, 'Reserve dock height so windows never go behind the dock. Disable for overlay/transparent docks.'),
-            ),
-            React.createElement('input', {
-                type: 'checkbox',
-                checked: cfg.occupyBottom === true,
-                onChange: e => {
-                    update({ occupyBottom: e.target.checked })
-                    platform.host.callCommand('set-dock-occupy', e.target.checked)
-                },
-                style: { width: 16, height: 16, cursor: 'pointer', flexShrink: 0 },
-            }),
-        ),
-
-        // ── Active dock settings ──
-        React.createElement('p', { className: 'muted-small', style: { margin: '16px 0 4px' } }, 'DOCK SETTINGS'),
-        React.createElement(SchemaSettingsPanel, {
-            getCmd: 'get-dock-schema', setCmd: 'set-dock-setting',
-            emptyMessage: 'No active dock or dock has no configurable settings.',
         }),
 
         // ── Desktop icons ──
@@ -259,7 +208,6 @@ const ManagersSettings = () => {
             [
                 { path: '/opt/desktop/manager.js', label: 'Desktop icons ("Default" variant)', desc: 'Reference copy, view-only: desktop variants run from the copy that ships with the build, so editing this file changes nothing. Pick a different variant above.' },
                 { path: '/etc/contextmenu.json',   label: 'Desktop context menu',   desc: 'JSON array of { id, type, title, cmd } items.' },
-                { path: '/etc/taskbar.json',        label: 'Taskbar pinned apps',    desc: 'JSON { pinned: ["command-name", ...] }.' },
                 { path: '/opt/window-manager.js',  label: 'WM behavior script',     desc: 'Reference copy, view-only: per-window event wiring runs from the copy that ships with the build, loaded once at startup — editing this file changes nothing.' },
             ].map(({ path, label, desc }) =>
                 React.createElement('div', {

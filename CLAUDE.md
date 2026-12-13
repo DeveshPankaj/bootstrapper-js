@@ -75,6 +75,25 @@ The landing page (desktop) comes first, and everything else loads in the backgro
   rendered + idle), `trackBackground(work, label)` (shows the near-invisible 10px
   `#wos-background-spinner` at the bottom right while anything is pending). Apps reach them
   as `platform.host.whenLandingReady()` / `platform.host.trackBackgroundTask(work, label)`.
+  "Rendered" means the layout set `<html data-wos-desktop>` once the desktop icons mounted
+  (`markDesktopReady`), with a 3 s grace fallback after `.layout-default` appears.
+- **Startup after landing** (`src/remote.ts`):
+  - systemd's units start once the desktop is on screen, one unit per task. They used to run
+    first and held the desktop back by most of a second.
+  - Widgets (`load-widgets`) and the installed apps (`pkg-manager/loader.js`) load one per task.
+    `initd.run` awaits the loader's `ready` (also the `pkg.apps-ready` command) before
+    `deeplink.js` and `/.initd.run`.
+  - The spinner ("starting services") stays on until both are done, and `host.openWindow` on a
+    command that isn't registered yet waits for it (`setStartupPending`).
+  - The boot itself starts on `DOMContentLoaded`, not `load` (which waited for the loading gif),
+    and `index.html` preloads `remote.bundle.js`.
+- **Profiling.** `execString` records `wos:babel <file>` / `wos:run <file>` performance measures, and
+  boot adds `wos:preload bundles`, `wos:unit <name>`, `wos:systemd start` and `wos:apps loaded`.
+  `testing/scripts/perf/debug-boot-timeline.mjs [--cpu N]` prints them with the first-paint marks
+  and the boot log.
+- **systemd defaults.** `heartbeat.service` is off by default. A profile whose enabled list is exactly the
+  old default (with heartbeat) loses it once (`applyNewDefaults`, marker
+  `/etc/systemd/.defaults-applied.json`); enabling it again in Settings › Services sticks.
 - **Verified vfs reads.** `src/system/static-code.ts` runs a system module (`/opt/window-manager.js`,
   `/opt/wm/*`, `/opt/desktop/*`, `menuItem.js`) from its vfs copy only if those exact bytes
   hash to the server's meta.json `sha256` (`host.metaSha256`, kernel closure state). Otherwise
@@ -441,9 +460,10 @@ override `--glass-window-bg`, `--glass-blur`, `--glass-shadow` and `--glass-radi
   pointer or shifts up to stay 8px inside the window, and scrolls past `max-height`. Its z-index
   (9500) sits above windows and the dock (9000), so a dock that peeks after a window opens
   can't cover its last items.
-- **Default dock** (`opt/apps/dock/default.html`, sandboxed, IPC-only): the layout posts
-  `ui.appearance` ('light' or 'dark' only) on change and on the dock's first load. Other dock
-  variants keep their own looks.
+- **Docks** (`opt/apps/dock/*.html`, sandboxed, IPC-only): the layout posts `ui.appearance`
+  ('light' or 'dark' only) on change and on the dock's first load. Every style has a Colors
+  setting: Follow theme (default; light or dark with the desktop) or Custom (a color and its
+  opacity, icons in the contrasting tone). Details: `documentation/features/dock.md`.
 - **Tests:** `testing/scripts/test-appearance.mjs` and `test-glass-rollout.mjs`.
 
 Settings → "Window Manager" page (`/etc/settings/06-window-manager.js`) is the one place for
@@ -451,8 +471,20 @@ window looks. It shows clickable theme cards (swatch preview from each theme's
 `appearance`, active one matched by `current.json`'s `name`), color pickers / sliders /
 checkboxes that write straight to `current.json`, and "Save as Theme", which writes
 `/etc/wm/themes/<slug>.json` and refuses names that are taken. Settings → "Managers"
-(`20-managers.js`) picks the components instead: title bar style, dock and desktop icons.
-Don't add theme or color controls there (it used to duplicate them). Deeper behavior
+(`20-managers.js`) picks the components instead: title bar style and desktop icons.
+Don't add theme or color controls there (it used to duplicate them). The dock has its own page.
+
+**Settings → Dock** (`/etc/settings/14-dock.js`; details in `documentation/features/dock.md`):
+- **Style:** the style (`/etc/managers.json` `dockManager`) and "Keep windows above the dock".
+- **Look:** the open dock's settings schema (`get-dock-schema` / `set-dock-setting`, saved in
+  `/etc/dock/<id>.json`).
+- **Items:** an editor for `/etc/taskbar.json` modeled on the context menu editor. The items
+  use the context menu's item format: apps (a bare command name or `{command, window: true}`),
+  `{open}` files, `{cmd, args}` DSL, `{command}` calls and dividers. `dock-items.ts` parses them.
+- **Launching:** docks get plain `{id, kind, name, label, icon}` and launch by id (`wm.launch`).
+  The layout re-reads the file and runs only that item (WIN-7).
+- **Refresh:** `reload-dock-items` and command registrations post `wm.launchItemsChanged`.
+- Tests: `test-dock-settings.mjs`, `src/core/layout/dock-items.test.ts`. Deeper behavior
 customization means editing `docs/public/mount/opt/window-manager.js` in the repo (the
 shipped copy); the vfs copy is view-only.
 
@@ -617,7 +649,7 @@ Since a lazy backend can't block, it announces finished listings/downloads with
 when the change is in it, is it, or is its parent. Any future async-backed mount can use the same event.
 Details: `documentation/apps/remote-machines.md`.
 
-## Bookmarks, YouTube Player, Notebook, Vector Store, Dev Utils, Task Manager, Spreadsheet, Remote Machines, Alpine WASM, Webamp and TOTP Authenticator (registry apps)
+## Bookmarks, YouTube Player, Notebook, Vector Store, Dev Utils, Task Manager, Spreadsheet, SQLite Charts, Remote Machines, Alpine WASM, Webamp and TOTP Authenticator (registry apps)
 
 - **Bookmarks** (`opt/apps/bookmarks/main.js`). The store is `/home/user1/bookmarks.json`
   (version 2: `groups` plus `bookmarks`); the old bare array still loads. A bookmark has a web `url`
@@ -703,6 +735,24 @@ Details: `documentation/apps/remote-machines.md`.
     header row.
   - Test: `test-spreadsheet.mjs`. It edits through the grid (`.ss-cell[data-r][data-c]`, view rows)
     and fires `ClipboardEvent`s on `.ss-scroll` for copy and paste.
+- **SQLite Charts** (`opt/apps/sqlite-charts/main.js`, command `ui.sqlite-charts`, React through
+  `execString`). sql.js 1.10.3 (SRI) loads once into a hidden frame on the desktop document.
+  - **Editing:** queries run on an in-memory copy; a write marks it Edited (`total_changes()` or a write
+    keyword) until Save (`db.export()`) or Revert.
+  - **Saved state:** `~/.local/share/sqlite-charts/state.json` holds recent files and each database's last
+    query, view and chart. A saved query is run again on open only if it only reads (`isReadOnly`).
+  - **Charts:**
+    - `drawChart` is plain DOM, shared by the window and the desktop widget type `sqlite-chart`.
+    - `prepare(result, cfg)` shapes a result into labels and series; `autoConfig` picks the first chart.
+    - Series colors come from `SERIES[mode]` by a column's slot, so a column keeps its color when
+      others are toggled.
+  - **Widget config:** `{dbPath, query, chartType: bar|line|share|number, labelCol, valueCol, valueCols, combine,
+    sort, limit, autoRefresh, title}`. 1.x `'pie'` draws as Share.
+  - **DOM contract:** `verify-viewers-names` and `verify-viewers-cdn` look for label `span`s (Share legend) and
+    label `div`s (bars). Keep those.
+  - **Gotcha (any `execString` window):** `document` in the script is the desktop's document. A window's own
+    key listeners go on an element's `ownerDocument`.
+  - Tests: `test-sqlite-charts.mjs`, `test-sqlite-charts-widget.mjs`.
 - **Remote Machines** (`opt/apps/remote-machines/main.html`, a same-origin `ui.iframe` page; details in
   `documentation/apps/remote-machines.md`). It uses in-app dialogs (`confirmDialog`, `promptDialog`,
   `showMenu`). Keep the one native `window.confirm`, the NET-7 bridge approval, because

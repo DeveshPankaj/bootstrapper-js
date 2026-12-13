@@ -1,11 +1,33 @@
 <!doctype html>
-<html>
+<html data-appearance="dark">
 <head>
 <meta charset="utf-8">
 <!-- dock:height=72 -->
 <title>Dock</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
 <style>
+/* Spatial glass pill. Colors: light or dark with the desktop (the layout sends
+   'ui.appearance'), or a custom background (Settings › Dock). */
+:root {
+  --dock-bg: rgba(40, 40, 46, 0.80);
+  --dock-rim: inset 0 0 0 1px rgba(255,255,255,0.14), inset 0 1px 0 rgba(255,255,255,0.22);
+  --dock-fg: rgba(255,255,255,0.92);
+  --dock-fg-strong: #fff;
+  --dock-hover: rgba(255,255,255,0.10);
+  --dock-active: rgba(255,255,255,0.13);
+  --dock-sep: rgba(255,255,255,0.14);
+  --dock-dot: rgba(255,255,255,0.7);
+}
+:root[data-appearance="light"] {
+  --dock-bg: rgba(250, 250, 252, 0.86);
+  --dock-rim: inset 0 0 0 1px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.9);
+  --dock-fg: rgba(0,0,0,0.78);
+  --dock-fg-strong: #000;
+  --dock-hover: rgba(0,0,0,0.06);
+  --dock-active: rgba(0,0,0,0.08);
+  --dock-sep: rgba(0,0,0,0.12);
+  --dock-dot: rgba(0,0,0,0.6);
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
   height: 100%;
@@ -17,30 +39,24 @@ html, body {
   padding-bottom: 8px;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
 }
-/* Spatial glass pill; light or dark with the desktop (the layout sends 'ui.appearance'). */
 #dock {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 6px 10px;
-  background: rgba(40, 40, 46, 0.80);
+  background: var(--dock-bg);
   backdrop-filter: blur(28px) saturate(160%);
   -webkit-backdrop-filter: blur(28px) saturate(160%);
   border: none;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14), inset 0 1px 0 rgba(255,255,255,0.22);
+  box-shadow: var(--dock-rim);
   border-radius: 22px;
+  transition: background 0.2s;
 }
-:root[data-appearance="light"] #dock { background: rgba(250, 250, 252, 0.86); box-shadow: inset 0 0 0 1px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.9); }
-:root[data-appearance="light"] .sep { background: rgba(0,0,0,0.10); }
-:root[data-appearance="light"] .item:hover { background: rgba(0,0,0,0.06); }
-:root[data-appearance="light"] .item.active { background: rgba(0,0,0,0.08); }
-:root[data-appearance="light"] .item .icon { color: rgba(0,0,0,0.78); }
-:root[data-appearance="light"] .item.active .icon { color: #000; }
-:root[data-appearance="light"] .dot { background: rgba(0,0,0,0.6); }
+#dock:empty { display: none; }
 .sep {
   width: 1px;
   height: 32px;
-  background: rgba(255,255,255,0.12);
+  background: var(--dock-sep);
   margin: 0 4px;
   flex-shrink: 0;
 }
@@ -56,21 +72,21 @@ html, body {
   transition: background 0.12s, transform 0.15s cubic-bezier(.34,1.56,.64,1);
   user-select: none;
 }
-.item:hover { transform: scale(1.18) translateY(-3px); background: rgba(255,255,255,0.10); }
-.item.active  { background: rgba(255,255,255,0.13); }
+.item:hover { transform: scale(1.18) translateY(-3px); background: var(--dock-hover); }
+.item.active  { background: var(--dock-active); }
 .item.minimized { opacity: 0.55; }
 .item .icon {
   font-family: 'Material Symbols Outlined', sans-serif;
   font-size: 28px;
   line-height: 1;
-  color: rgba(255,255,255,0.92);
+  color: var(--dock-fg);
   font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 28;
 }
-.item.active .icon { color: #fff; font-variation-settings: 'FILL' 1, 'wght' 300, 'GRAD' 0, 'opsz' 28; }
+.item.active .icon { color: var(--dock-fg-strong); font-variation-settings: 'FILL' 1, 'wght' 300, 'GRAD' 0, 'opsz' 28; }
 .dot {
   width: 4px; height: 4px;
   border-radius: 50%;
-  background: rgba(255,255,255,0.7);
+  background: var(--dock-dot);
   position: absolute;
   bottom: 1px;
 }
@@ -109,29 +125,69 @@ html, body {
   };
 
   var DOCK_ID = 'default';
+  // Settings › Dock shows these; entries with `when` only while that setting has that value.
+  var CUSTOM = { key: 'colors', value: 'custom' };
   var SCHEMA = [
-    { key: 'bg-color', label: 'Background color', type: 'color', value: 'rgba(20,20,22,0.78)' },
-    { key: 'border-radius', label: 'Border radius', type: 'range', value: 18, min: 0, max: 30, step: 1 },
+    { key: 'colors', label: 'Colors', type: 'select', value: 'theme',
+      options: [{ value: 'theme', label: 'Follow theme' }, { value: 'custom', label: 'Custom' }] },
+    { key: 'bg-color', label: 'Background color', type: 'color', value: '#28282e', when: CUSTOM },
+    { key: 'bg-alpha', label: 'Background opacity', type: 'range', value: 0.8, min: 0.1, max: 1, step: 0.05, when: CUSTOM },
+    { key: 'border-radius', label: 'Corner radius', type: 'range', value: 18, min: 0, max: 30, step: 1 },
     { key: 'opacity', label: 'Opacity', type: 'range', value: 1, min: 0.2, max: 1, step: 0.05 },
   ];
 
   var dock = document.getElementById('dock');
-  var launchItems = [];   // [{name, label, icon, cmd}]
+  var launchItems = [];   // [{id, kind: 'app'|'file'|'command'|'divider', name, label, icon}]
   var openWindows  = [];  // [{pid, name, title, icon, minimized, active}]
   var launching = {};     // cooldown map to prevent double-open on rapid clicks
 
-  function applySettings() {
-    var bg = SCHEMA.find(function(e){return e.key==='bg-color';}).value;
-    var r = SCHEMA.find(function(e){return e.key==='border-radius';}).value;
-    var op = SCHEMA.find(function(e){return e.key==='opacity';}).value;
-    dock.style.background = bg;
-    dock.style.borderRadius = r + 'px';
-    dock.style.opacity = op;
+  // ── Colors (same in every dock) ──────────────────────────────────────────
+  // 'theme': light or dark with the desktop. 'custom': the chosen background,
+  // with icons in the tone that contrasts with it.
+  var appearance = 'dark';
+  function setting(key) { var e = SCHEMA.find(function(x) { return x.key === key; }); return e ? e.value : undefined; }
+  function hexRgb(v) {
+    var m = /^#([0-9a-f]{6})$/i.exec(String(v || ''));
+    if (!m) return null;
+    var n = parseInt(m[1], 16);
+    return [n >> 16, (n >> 8) & 255, n & 255];
   }
+  function applyColors() {
+    var root = document.documentElement;
+    var rgb = setting('colors') === 'custom' ? hexRgb(setting('bg-color')) : null;
+    if (rgb) {
+      var a = Number(setting('bg-alpha'));
+      if (!(a >= 0 && a <= 1)) a = 1;
+      root.style.setProperty('--dock-bg', 'rgba(' + rgb.join(',') + ',' + a + ')');
+      var lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+      root.setAttribute('data-appearance', lum > 0.55 ? 'light' : 'dark');
+    } else {
+      root.style.removeProperty('--dock-bg');
+      root.setAttribute('data-appearance', appearance);
+    }
+  }
+  // Saved before there was a Colors choice: a saved background means custom colors.
+  function upgradeSaved(saved) {
+    if (saved.colors !== undefined || saved['bg-color'] === undefined) return saved;
+    var v = String(saved['bg-color']).replace(/\s+/g, '').toLowerCase();
+    var m = /^rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+))?\)$/.exec(v);
+    if (m) {
+      saved['bg-color'] = '#' + [m[1], m[2], m[3]].map(function(c) { return ('0' + Math.min(255, +c).toString(16)).slice(-2); }).join('');
+      if (saved['bg-alpha'] === undefined && m[4] !== undefined) saved['bg-alpha'] = +m[4];
+    } else if (!hexRgb(v)) {
+      delete saved['bg-color'];
+      return saved;
+    }
+    saved.colors = 'custom';
+    return saved;
+  }
+  ipc.on('ui.appearance', function(a) { appearance = a === 'light' ? 'light' : 'dark'; applyColors(); });
 
-  ipc.on('ui.appearance', function(a) {
-    document.documentElement.setAttribute('data-appearance', a === 'light' ? 'light' : 'dark');
-  });
+  function applySettings() {
+    applyColors();
+    dock.style.borderRadius = setting('border-radius') + 'px';
+    dock.style.opacity = setting('opacity');
+  }
 
   ipc.on('dock.settingChanged', function(d) {
     var entry = SCHEMA.find(function(e){return e.key===d.key;});
@@ -141,7 +197,7 @@ html, body {
 
   ipc.call('fs.readText', { path: '/etc/dock/' + DOCK_ID + '.json' })
     .then(function(txt) {
-      var saved = JSON.parse(txt);
+      var saved = upgradeSaved(JSON.parse(txt) || {});
       SCHEMA.forEach(function(e) { if (saved[e.key] !== undefined) e.value = saved[e.key]; });
     })
     .catch(function() {})
@@ -149,6 +205,25 @@ html, body {
       applySettings();
       ipc.call('dock.registerSettings', { dockId: DOCK_ID, schema: SCHEMA }).catch(function(){});
     });
+
+  // ── Items (same in every dock) ───────────────────────────────────────────
+  // Apps are matched to their windows by command name; files, commands and
+  // dividers come from Settings › Dock. The layout runs an item by its id.
+  function isApp(item) { return item.kind === 'app' || item.kind === undefined; }
+  function windowFor(item) {
+    return isApp(item) ? openWindows.find(function(w) { return w.name === item.name; }) : null;
+  }
+  function launch(item) {
+    var key = item.id || item.name, now = Date.now();
+    if (launching[key] && now - launching[key] < 1200) return;
+    launching[key] = now;
+    ipc.call('wm.launch', item.id ? { id: item.id } : { name: item.name }).catch(function() {});
+  }
+  function unpinnedWindows() {
+    var pinned = launchItems.filter(isApp).map(function(i) { return i.name; });
+    return openWindows.filter(function(w) { return pinned.indexOf(w.name) === -1; });
+  }
+  function separator() { var s = document.createElement('div'); s.className = 'sep'; return s; }
 
   // Icon names come over IPC: text only (audit APP-14).
   function setIcon(el, icon, tail) {
@@ -160,29 +235,23 @@ html, body {
   function render() {
     dock.textContent = '';
 
-    // Pinned launchers
     launchItems.forEach(function(item) {
-      var win = openWindows.find(function(w) { return w.name === item.name; });
+      if (item.kind === 'divider') { dock.appendChild(separator()); return; }
+      var win = windowFor(item);
       var el = document.createElement('div');
       el.className = 'item' + (win ? ' running' : '') + (win && win.active ? ' active' : '') + (win && win.minimized ? ' minimized' : '');
       el.title = item.label;
       setIcon(el, item.icon, 'dot');
       el.onclick = function() {
         if (win) { ipc.call('wm.toggleWindow', { pid: win.pid }); return; }
-        var now = Date.now();
-        if (launching[item.name] && now - launching[item.name] < 1200) return;
-        launching[item.name] = now;
-        ipc.call('wm.launch', { name: item.name });
+        launch(item);
       };
       dock.appendChild(el);
     });
 
-    // Extra open windows not in pinned list
-    var pinned = launchItems.map(function(i) { return i.name; });
-    var extras = openWindows.filter(function(w) { return pinned.indexOf(w.name) === -1; });
-    if (extras.length && launchItems.length) {
-      var sep = document.createElement('div'); sep.className = 'sep'; dock.appendChild(sep);
-    }
+    // Open windows of apps that aren't in the dock
+    var extras = unpinnedWindows();
+    if (extras.length && launchItems.length) dock.appendChild(separator());
     extras.forEach(function(w) {
       var el = document.createElement('div');
       el.className = 'item running' + (w.active ? ' active' : '') + (w.minimized ? ' minimized' : '');
@@ -205,6 +274,10 @@ html, body {
 
   ipc.on('wm.windowsChanged', function(wins) {
     openWindows = wins || [];
+    render();
+  });
+  ipc.on('wm.launchItemsChanged', function(items) {
+    launchItems = Array.isArray(items) ? items : [];
     render();
   });
 })();

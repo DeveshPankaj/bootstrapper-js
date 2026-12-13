@@ -65,7 +65,9 @@ if (isFramedByAnotherOrigin()) {
     try { window.opener = null } catch (_) {}
     hardenWindow(window)
 
-    window.addEventListener('load', async () => {
+    // Boot starts as soon as the page is parsed (this bundle is `defer`), not on
+    // `load`, which also waits for the loading animation and other images.
+    const boot = async () => {
         // Deep link opened in a fresh tab while another tab already runs the OS
         // and can handle it: hand it over and skip booting entirely.
         if (await tryHandoffDeepLink()) {
@@ -93,7 +95,10 @@ if (isFramedByAnotherOrigin()) {
         // in control; this is usually resolved already (bounded wait otherwise)
         await swControlled
 
-        // Load the main app bundle (remote.bundle.js → Platform + Layout)
+        // Load the main app bundle (remote.bundle.js → Platform + Layout); index.html
+        // preloads it, so it downloads while the VFS comes up.
         loadBootstrapScript()
-    })
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { void boot() }, { once: true })
+    else void boot()
 }

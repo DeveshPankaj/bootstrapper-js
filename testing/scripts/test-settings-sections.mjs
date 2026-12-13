@@ -1,8 +1,9 @@
 // Settings sidebar: each section appears once, however often Settings is opened;
 // retired sections (Theme Builder, Example, old stubs) stay gone even when an older
 // vfs still holds their files; Managers no longer repeats the Window Manager theme
-// controls; "Save as Theme" in Window Manager writes a theme file (name checked,
-// taken names refused); Startup Apps lists only installed apps.
+// controls, and the dock has its own page (Dock); "Save as Theme" in Window Manager
+// writes a theme file (name checked, taken names refused); Startup Apps lists only
+// installed apps.
 // Usage: BASE_URL=http://localhost:8090 node testing/scripts/test-settings-sections.mjs
 //        (a static server of docs/: node testing/scripts/perf/static-server.mjs 8090)
 import { chromium } from 'playwright';
@@ -72,13 +73,17 @@ try {
     check('each section appears once', new Set(first).size === first.length, first.join(', '));
     check('reopening Settings adds no sections', rounds.every(r => JSON.stringify(r) === JSON.stringify(first)), rounds.map(r => r.length).join(' → '));
     check('retired sections are gone (even with old files in the vfs)', !first.includes('Theme Builder') && !first.includes('Example'), first.join(', '));
-    check('the usual sections are there', ['Wallpaper', 'Window Manager', 'Managers', 'Startup Apps'].every(l => first.includes(l)));
+    check('the usual sections are there', ['Wallpaper', 'Window Manager', 'Managers', 'Dock', 'Startup Apps'].every(l => first.includes(l)));
     check('the retired Apps page (default explorer) is gone', !first.includes('Apps'), first.join(', '));
 
     const managers = await show(f, 'Managers');
     check('Managers has a page title', /^Managers/.test(managers.trim()), managers.slice(0, 60));
     check('Managers no longer repeats themes / appearance / behavior', !/\bTHEME\b|APPEARANCE|BEHAVIOR/.test(managers), managers.slice(0, 120));
-    check('Managers keeps window chrome, dock and desktop icons', /WINDOW CHROME/.test(managers) && /\bDOCK\b/.test(managers) && /DESKTOP ICONS/.test(managers));
+    check('Managers keeps window chrome and desktop icons', /WINDOW CHROME/.test(managers) && /DESKTOP ICONS/.test(managers));
+    check('Managers no longer has the dock (it has its own page)', !/DOCK SETTINGS|DOCK MANAGER/i.test(managers), managers.slice(0, 200));
+
+    const dock = await show(f, 'Dock');
+    check('Dock has style, look and items', ['STYLE', 'LOOK', 'ITEMS'].every(h => dock.toUpperCase().includes(h)), dock.slice(0, 200));
 
     const wm = await show(f, 'Window Manager');
     check('Window Manager has themes, appearance, behavior and Save as Theme', ['THEMES', 'APPEARANCE', 'BEHAVIOR', 'SAVE AS THEME'].every(h => wm.toUpperCase().includes(h)));

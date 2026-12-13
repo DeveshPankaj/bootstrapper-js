@@ -70,7 +70,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/settings/main.html",
-          "sha256": "aed8121d4cd05ba4e377b23d448f954b8ffc7a7e4b44bb8493533101c89e5a25"
+          "sha256": "5f96141d69f769076bd0de4599bf9c6c1f05752705a4573c2f76718dd2573711"
         }
       ],
       "main": "main.html"
@@ -111,7 +111,7 @@
         {
           "dest": "loader.js",
           "src": "/public/mount/opt/apps/pkg-manager/loader.js",
-          "sha256": "c2330eaf07a93ea8342bf65d545927398281e19e83e27407c32a93c41e1d6ecc"
+          "sha256": "e443eb35e6c931bb080f2daa049db1edaf75eea4569215dfc7798a80ae64ae3d"
         }
       ],
       "main": "main.js"
@@ -853,8 +853,8 @@
     {
       "id": "sqlite-charts",
       "name": "SQLite Charts",
-      "description": "Query SQLite databases and visualize data with bar, pie, and line charts. Add chart widgets to the desktop.",
-      "version": "1.0.0",
+      "description": "Query a SQLite database, chart the result as bars, lines, shares or a single number, and keep live charts on the desktop.",
+      "version": "2.0.0",
       "icon": "bar_chart",
       "category": "Data",
       "author": "bootstrapper-js",
@@ -863,7 +863,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/sqlite-charts/main.js",
-          "sha256": "039ebb0fc0452f9a9897a6b2be2c55e181aa9a75d56f5f7e0c31907f2311a936"
+          "sha256": "219e56ad73e7443abfb49c10be5c2b73dbebc70911b9fe804f4318992bd20efc"
         }
       ],
       "main": "main.js"

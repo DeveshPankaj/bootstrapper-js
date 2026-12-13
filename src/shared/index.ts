@@ -19,12 +19,22 @@ export function provideBabel(babel: BabelStandalone): void { babelStandalone = b
 // openWindow waits for them instead of failing on a command they are about to register.
 let modulesPending: Promise<unknown> | null = null;
 export function setModulesPending(pending: Promise<unknown> | null): void { modulesPending = pending; }
+// The same for startup (systemd's units and the apps the shell loads), which also
+// runs after the landing page.
+let startupPending: Promise<unknown> | null = null;
+export function setStartupPending(pending: Promise<unknown> | null): void { startupPending = pending; }
 const Babel = {
   transform(code: string, opts: unknown) {
     if (!babelStandalone) throw new Error('Babel is not available in this bundle (only the remote bundle transpiles)');
     return babelStandalone.transform(code, opts);
   },
 };
+
+// A named span in the page's performance timeline (DevTools › Performance, and
+// testing/scripts/perf/debug-boot-timeline.mjs): where boot time goes.
+const measureSpan = (name: string, start: number): void => {
+    try { performance.measure(name, { start, end: performance.now() }) } catch (_) {}
+}
 
 const babelOpts = (filename: string, cwd: string) => ({
     presets: [['env', { modules: 'commonjs' }], 'react', 'typescript'],
@@ -548,7 +558,9 @@ export class Host {
 
   public execString(source: string, filenameAlias: string = '/tmp/dynamic.js', _platform?: Platform, _platformProps?: Record<string, unknown>) {
     const runJS = (source: string) => {
+      const t0 = performance.now();
       const program = Babel.transform(source, babelOpts(filenameAlias, this.platform.cwd));
+      measureSpan(`wos:babel ${filenameAlias}`, t0);
       program.map.sources = ['babel://'+filenameAlias]
       const base64SourceMap = btoa(unescape(encodeURIComponent(JSON.stringify(program.map))));
       const codeWithSourceMap = `${program.code}\n//# sourceMappingURL=data:application/json;charset=utf-8;base64,${base64SourceMap}`;
@@ -575,8 +587,10 @@ export class Host {
           platform: newPlatform,
         }
         _ctx.module = _ctx.exports
+        const t1 = performance.now()
         const factory = new Function(...Object.keys(_ctx), codeWithSourceMap)
         factory.call(this, ...Object.values(_ctx))
+        measureSpan(`wos:run ${filenameAlias}`, t1)
 
         return _ctx.exports
     };
@@ -683,8 +697,10 @@ export class Host {
     const command = this.getCommand(commandName);
     if (!command) {
       // Bundles that aren't needed for the landing page load in the background
-      // (src/remote.ts); one of them may be about to register this command.
-      if (modulesPending) return modulesPending.then(() => this.openWindow(commandName, ...args));
+      // (src/remote.ts), and so do the installed apps; one of them may be about
+      // to register this command.
+      const pending = modulesPending ?? startupPending;
+      if (pending) return pending.then(() => this.openWindow(commandName, ...args));
       throw new Error(`Command: [${commandName}] not found`);
     }
     const open = this.getService('001-core.layout', 'open-window') as

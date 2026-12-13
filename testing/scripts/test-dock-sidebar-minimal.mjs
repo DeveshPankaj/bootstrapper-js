@@ -1,8 +1,8 @@
 // Verifies the two new dock variants (sidebar, minimal) added in this change:
 //   - render with visible launch icons inside #vfs-dock-iframe
 //   - a click on a pinned launch item actually opens a window (wm.launch round-trip)
-//   - both appear in Settings > Managers' Dock option list alongside the
-//     pre-existing 5 options (proving DOCK_OPTIONS wasn't clobbered)
+//   - both appear in Settings > Dock's style list alongside the other
+//     5 options (proving DOCK_OPTIONS wasn't clobbered)
 //
 // Run: node testing/scripts/test-dock-sidebar-minimal.mjs
 // The dev server URL can be overridden with WOS_BASE_URL (default http://localhost:8080).
@@ -110,12 +110,12 @@ for (const { id, clickIndex } of variants) {
 console.log('\n=== Dock variant results ===');
 console.log(JSON.stringify(results, null, 2));
 
-// ── Settings > Managers: confirm both new options are listed alongside the
-//    5 pre-existing ones (proves DOCK_OPTIONS append didn't clobber anything).
-console.log('\n=== Settings > Managers check ===');
+// ── Settings > Dock: confirm both new options are listed alongside the
+//    5 others (proves DOCK_OPTIONS append didn't clobber anything).
+console.log('\n=== Settings > Dock check ===');
 await page.evaluate(() => {
   window.platform.host.execCommand(
-    "service('001-core.layout', 'open-window') (command('ui.settings'), '20-managers')",
+    "service('001-core.layout', 'open-window') (command('ui.settings'), '14-dock')",
     window.platform
   );
 });
@@ -130,20 +130,18 @@ for (const f of page.frames()) {
 if (!settingsFrame) {
   console.log('Could not locate Settings iframe containing "Sidebar" option.');
 } else {
-  const labels = ['None', 'Default', 'macOS Style', 'Windows 11', 'GNOME', 'Sidebar', 'Minimal'];
+  const labels = ['None', 'Default', 'macOS', 'Windows 11', 'GNOME', 'Sidebar', 'Minimal'];
   const found = {};
   for (const label of labels) {
     found[label] = await settingsFrame.locator(`text=${label}`).count();
   }
   console.log('Dock option label presence counts:', JSON.stringify(found, null, 2));
-  await page.screenshot({ path: 'testing/screenshots/dock-settings-managers.png' });
+  await page.screenshot({ path: 'testing/screenshots/dock-settings-page.png' });
 
-  // Scroll the "Sidebar" option into view so the screenshot actually shows the
-  // Dock section's option list (the Managers page is tall / scrollable and the
-  // Dock section sits below Window Manager theme controls).
+  // Scroll the "Sidebar" option into view so the screenshot shows the style list.
   await settingsFrame.locator('text=Sidebar').first().scrollIntoViewIfNeeded().catch(() => {});
   await page.waitForTimeout(300);
-  await page.screenshot({ path: 'testing/screenshots/dock-settings-managers-dock-section.png' });
+  await page.screenshot({ path: 'testing/screenshots/dock-settings-page-styles.png' });
 }
 
 await browser.close();

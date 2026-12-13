@@ -1,0 +1,68 @@
+{
+  "label": "baseline-2026-12-13",
+  "base": "http://localhost:8090",
+  "at": "2026-12-13T12:15:02.052Z",
+  "first": {
+    "desktopReadyMs": 1770,
+    "megabytes": 10.83,
+    "requestsBeforeReady": 145,
+    "beforeReadyByKind": {
+      "other same-origin": 4,
+      "cdn/external": 4,
+      "bundles": 10,
+      "vfs files": 123,
+      "vfs via SW": 4
+    },
+    "requestsTotal": 210,
+    "settledMs": 2023,
+    "byKind": {
+      "other same-origin": 4,
+      "cdn/external": 4,
+      "bundles": 10,
+      "vfs files": 188,
+      "vfs via SW": 4
+    }
+  },
+  "repeat": {
+    "desktopReadyMs": 1335,
+    "megabytes": 0.04,
+    "requestsBeforeReady": 23,
+    "beforeReadyByKind": {
+      "other same-origin": 4,
+      "cdn/external": 4,
+      "bundles": 10,
+      "vfs files": 1,
+      "vfs via SW": 4
+    },
+    "requestsTotal": 23,
+    "settledMs": 1335,
+    "byKind": {
+      "other same-origin": 4,
+      "cdn/external": 4,
+      "bundles": 10,
+      "vfs files": 1,
+      "vfs via SW": 4
+    }
+  },
+  "repeat2": {
+    "desktopReadyMs": 1284,
+    "megabytes": 0.04,
+    "requestsBeforeReady": 23,
+    "beforeReadyByKind": {
+      "other same-origin": 4,
+      "cdn/external": 4,
+      "bundles": 10,
+      "vfs files": 1,
+      "vfs via SW": 4
+    },
+    "requestsTotal": 23,
+    "settledMs": 1284,
+    "byKind": {
+      "other same-origin": 4,
+      "cdn/external": 4,
+      "bundles": 10,
+      "vfs files": 1,
+      "vfs via SW": 4
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { BehaviorSubject, filter } from 'rxjs'
+import { BehaviorSubject, debounceTime, filter } from 'rxjs'
 import { Command, Platform } from '@shared/index'
 import { readJsonFile, writeJsonFile, ensureDir } from '@shared/fs-utils'
 import { LAYOUTS_PATH, LAYOUT_CONFIG_PATH, WM_CURRENT_PATH, WM_THEMES_DIR, WM_DEFAULT_THEME_PATH, WM_DIR, WIDGET_POSITIONS_PATH, WIDGETS_CONFIG_PATH } from '@shared/constants'
@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import React from 'react'
 import { Taskbar } from './commands'
 import { ContextMenu, ContextMenuItem, isMenuIconName, MAX_SUBMENU_DEPTH, runContextMenuItem } from './contextmenu'
+import { DockEntry, DOCK_ITEMS_PATH, DEFAULT_DOCK_PINNED, parseDockEntries, fileIconFor, defaultDockLabel } from './dock-items'
 import { DESKTOP_CONTAINER_CLASS, WINDOWS_CONTAINER_CLASS, WindowManager, windowsSubject, safeIconName, TaskbarWindowInfo, preloadWindowManagerCode } from '../window-manager'
 import { getSystemModule, loadSystemModule } from '../../system/static-code'
 import { registerWindowIpcHandlers } from '../ipc'
@@ -768,10 +769,12 @@ const writeWidgetInstances = (instances: PersistedWidgetEntry[]) => {
 }
 
 const addPersistentWidget = (typeId: string, config: Record<string, unknown>, meta: Record<string, unknown> = {}): string => {
-    const id = `${typeId}-${Date.now()}`
     const title = (meta.title as string) || typeId
 
     const instances = readWidgetInstances()
+    // Two widgets added in the same millisecond used to share an id (and be removed together).
+    let id = `${typeId}-${Date.now()}`
+    for (let n = 2; instances.some(w => w.id === id); n++) id = `${typeId}-${Date.now()}-${n}`
     instances.push({ id, typeId, config, title })
     writeWidgetInstances(instances)
 
@@ -1053,10 +1056,15 @@ const DesktopMount = ({ openFile, showFileActionsHandler }: {
         const container = ref.current
         if (!container) return
 
+        // Boot waits for this before starting anything that isn't the desktop
+        // (whenLandingReady, src/kernel/background.ts): the icons come first.
+        const markDesktopReady = () => platform.window.document.documentElement.setAttribute('data-wos-desktop', 'ready')
+
         if (desktopId === 'none') {
             activeDesktopModule = null
             activeDesktopId = desktopId
             activeDesktopSchema = []
+            markDesktopReady()
             return undefined
         }
 
@@ -1095,7 +1103,7 @@ const DesktopMount = ({ openFile, showFileActionsHandler }: {
 
         const mount = (mod: any) => {
             if (cancelled) return
-            if (!mod || typeof mod.render !== 'function') { mountFallback(); return }
+            if (!mod || typeof mod.render !== 'function') { mountFallback(); markDesktopReady(); return }
             try {
                 mountModule(mod)
             } catch (err) {
@@ -1104,11 +1112,13 @@ const DesktopMount = ({ openFile, showFileActionsHandler }: {
                 container.replaceChildren()
                 mountFallback()
             }
+            markDesktopReady()
         }
 
         if (!path) {
             console.warn('[desktop-manager] unknown desktop variant — using the built-in icons:', desktopId)
             mountFallback()
+            markDesktopReady()
         } else {
             // Synchronous when the source is already here (hot swap); otherwise
             // the desktop stays empty for the moment the fetch takes.
@@ -1217,28 +1227,91 @@ export const render = (container: HTMLElement) => {
       'ui.terminal': 'terminal', 'ui.settings': 'settings',
       'ui.pkg-manager': 'package_2', 'ui.app-drawer': 'apps',
     }
-    const getLaunchItems = () => {
+    // The dock's items (src/core/layout/dock-items.ts): /etc/taskbar.json, or
+    // the default apps when there's no such file.
+    const readDockEntries = (): DockEntry[] => {
       try {
         const fs = platform.host.getFS()
-        const pinned: unknown[] = fs.existsSync('/etc/taskbar.json')
-          ? JSON.parse(fs.readFileSync('/etc/taskbar.json', 'utf-8') as string).pinned ?? []
-          : ['ui.app-drawer', 'explorer', 'ui.notepad', 'ui.terminal', 'ui.pkg-manager', 'ui.settings']
-        return (Array.isArray(pinned) ? pinned : [])
-          .filter((name): name is string => typeof name === 'string')
-          .map(name => {
-            const cmd = platform.host.getCommand(name)
-            const meta = (cmd as any)?.meta ?? {}
-            return {
-              name,
-              label: String(meta.title ?? name),
-              icon: safeIconName(meta.icon ?? DEFAULT_ICON[name], 'apps'),
-              // Kept only for the kernel's WmBridge type: no consumer runs it,
-              // and it no longer carries generated DSL (audit KRN-3) — docks
-              // launch by name through wm.launch.
-              cmd: '',
-            }
-          })
+        if (!fs.existsSync(DOCK_ITEMS_PATH)) return parseDockEntries({ pinned: DEFAULT_DOCK_PINNED })
+        return parseDockEntries(JSON.parse(fs.readFileSync(DOCK_ITEMS_PATH, 'utf-8') as string))
       } catch { return [] }
+    }
+    const isDirectoryPath = (path: string) => {
+      try { return platform.host.getFS().statSync(path).isDirectory() } catch { return false }
+    }
+    // What docks get: plain data. `name` is an app's command name (docks match
+    // its windows by it); other kinds have none.
+    const getLaunchItems = () => readDockEntries().map(entry => {
+      if (entry.kind === 'divider') return { id: entry.id, kind: entry.kind, name: '', label: '', icon: '' }
+      const meta = (entry.command ? (platform.host.getCommand(entry.command) as any)?.meta : undefined) ?? {}
+      const fallbackIcon = entry.kind === 'app' ? (meta.icon ?? DEFAULT_ICON[entry.command!])
+        : entry.kind === 'file' ? fileIconFor(entry.open!, isDirectoryPath(entry.open!))
+        : 'bolt'
+      return {
+        id: entry.id,
+        kind: entry.kind,
+        name: entry.kind === 'app' ? entry.command! : '',
+        label: defaultDockLabel(entry, meta.title),
+        icon: safeIconName(entry.icon ?? fallbackIcon, 'apps'),
+        // Kept only for the kernel's WmBridge type: no consumer runs it, and it
+        // never carries DSL (audit KRN-3). Docks run an item by its id.
+        cmd: '',
+      }
+    })
+
+    // A command that isn't registered yet: apps register after the desktop is
+    // on screen (systemd starts then), so a dock click can come first.
+    const whenCommand = (name: string, timeoutMs = 15000): Promise<Command | undefined> => {
+      const now = platform.host.getCommand(name)
+      if (now) return Promise.resolve(now)
+      return new Promise(resolve => {
+        let sub: { unsubscribe: () => void } | undefined
+        let done = false
+        const finish = (cmd: Command | undefined) => {
+          if (done) return
+          done = true
+          clearTimeout(timer)
+          setTimeout(() => sub?.unsubscribe())
+          resolve(cmd)
+        }
+        const timer = setTimeout(() => finish(undefined), timeoutMs)
+        sub = platform.host.commands$.subscribe(() => {
+          const cmd = platform.host.getCommand(name)
+          if (cmd) finish(cmd)
+        })
+      })
+    }
+
+    // Runs a dock item the way the desktop menu runs the same kind of item
+    // (contextmenu.tsx runContextMenuItem). `key` is an item id, or an app's
+    // command name (docks before item ids).
+    const runDockItem = (key: string) => {
+      const entries = readDockEntries()
+      const entry = entries.find(e => e.id === key && e.kind !== 'divider')
+        ?? entries.find(e => e.kind === 'app' && e.command === key)
+      if (!entry) {
+        console.warn('[layout] wm.launch refused — not a dock item:', key)
+        return
+      }
+      const args = Array.isArray(entry.args) ? entry.args : []
+      const report = (err: unknown) => console.error(`[layout] dock item "${entry.title ?? entry.command ?? entry.open}" failed:`, err)
+      try {
+        if (entry.kind === 'file') {
+          Promise.resolve(platform.host.exec(platform, entry.open!)).catch(report)
+        } else if (entry.kind === 'command') {
+          Promise.resolve(typeof entry.cmd === 'string'
+            ? platform.host.execCommand(entry.cmd, platform, ...args.map(String))
+            : platform.host.callCommand(entry.command!, ...args)).catch(report)
+        } else {
+          void whenCommand(entry.command!).then(cmd => {
+            if (!cmd) { console.warn('[layout] dock item: no such app:', entry.command); return }
+            // Commands with meta.callable=true manage their own lifecycle (overlay toggles,
+            // singletons, etc.) — call them directly instead of wrapping in a WM window.
+            if ((cmd.meta as any)?.callable) platform.host.callCommand(cmd.name, ...args)
+            else windowManager.createWindow(cmd.name, ...args)
+          }).catch(report)
+        }
+      } catch (err) { report(err) }
     }
 
     // What docks see of the window list: plain data, icons as checked names.
@@ -1256,28 +1329,29 @@ export const render = (container: HTMLElement) => {
       platform.window,
       getLaunchItems,
     );
-    // Docks may launch only what they were offered (audit WIN-7): a name from
-    // getLaunchItems(), never an arbitrary command or callable.
-    platform.window.__wosWmBridge!.launch = (name: string) => {
-      if (!getLaunchItems().some(item => item.name === name)) {
-        console.warn('[layout] wm.launch refused — not a launch item:', name)
-        return
-      }
-      const cmd = platform.host.getCommand(name)
-      if (!cmd) return
-      // Commands with meta.callable=true manage their own lifecycle (overlay toggles,
-      // singletons, etc.) — call them directly instead of wrapping in a WM window.
-      if ((cmd.meta as any)?.callable) {
-        platform.host.callCommand(name)
-      } else {
-        windowManager.createWindow(cmd.name)
-      }
-    };
+    // Docks may launch only what they were offered (audit WIN-7): an item of
+    // the dock file, by id (or an app in it, by name), never an arbitrary
+    // command or callable.
+    platform.window.__wosWmBridge!.launch = runDockItem;
     // Window-list changes go only to the layout frames that asked for them
     // (the dock), not to every iframe in the document (audit KRN-13).
     windowsSubject.subscribe(wins => {
       postLayoutEvent('wm.windowsChanged', dockWindowList(wins));
     });
+    // The dock's items change when the user saves them (Settings › Dock calls
+    // reload-dock-items) and when an app in them registers (its title and icon).
+    let publishedItems = ''
+    const publishLaunchItems = (force = false) => {
+      const items = getLaunchItems()
+      const json = JSON.stringify(items)
+      if (!force && json === publishedItems) return
+      publishedItems = json
+      postLayoutEvent('wm.launchItemsChanged', items)
+    }
+    platform.host.commands$.pipe(debounceTime(250)).subscribe(() => publishLaunchItems())
+    const reloadDockItems = () => { publishLaunchItems(true); return true }
+    platform.register('reload-dock-items', reloadDockItems)
+    platform.host.registerCommand('reload-dock-items', reloadDockItems)
     // Light/dark for the dock (src/system/appearance.ts); only frames that asked
     // for 'ui.appearance' get it, and it carries nothing but 'light' or 'dark'.
     platform.host.appearance$?.subscribe(a => postLayoutEvent('ui.appearance', a));
@@ -1424,7 +1498,7 @@ export const render = (container: HTMLElement) => {
                 id: `dock:${id}`,
                 events: ['wm.getWindows', 'wm.toggleWindow', 'wm.getLaunchItems', 'wm.launch', 'dock.registerSettings', 'fs.readText'],
                 fs: { read: [`/etc/dock/${id}.json`] },
-            }, ['wm.windowsChanged', 'dock.settingChanged', 'ui.appearance'], {
+            }, ['wm.windowsChanged', 'wm.launchItemsChanged', 'dock.settingChanged', 'ui.appearance'], {
                 onRenavigate: closeVfsDock,
                 onFirstLoad: () => postLayoutEvent('ui.appearance', platform.host.getAppearance?.() ?? 'dark'),
             })

@@ -1,23 +1,49 @@
 <!doctype html>
-<html>
+<html data-appearance="dark">
 <head>
 <meta charset="utf-8">
 <!-- dock:height=56 -->
 <title>Dock</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
 <style>
+/* Centered icon bar, Windows 11 taskbar look. Colors: light or dark with the
+   desktop, or a custom background (Settings › Dock). */
+:root {
+  --dock-bg: rgba(32, 32, 32, 0.92);
+  --dock-edge: rgba(255,255,255,0.08);
+  --dock-fg: rgba(255,255,255,0.90);
+  --dock-fg-strong: #fff;
+  --dock-hover: rgba(255,255,255,0.08);
+  --dock-active: rgba(255,255,255,0.10);
+  --dock-sep: rgba(255,255,255,0.12);
+  --dock-dot: rgba(255,255,255,0.6);
+  --dock-accent: #60cdff;
+}
+:root[data-appearance="light"] {
+  --dock-bg: rgba(243, 243, 243, 0.90);
+  --dock-edge: rgba(0,0,0,0.08);
+  --dock-fg: rgba(0,0,0,0.82);
+  --dock-fg-strong: #000;
+  --dock-hover: rgba(0,0,0,0.05);
+  --dock-active: rgba(0,0,0,0.07);
+  --dock-sep: rgba(0,0,0,0.12);
+  --dock-dot: rgba(0,0,0,0.45);
+  --dock-accent: #005fb8;
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body {
+html { height: 100%; background: transparent; }
+body {
   height: 100%;
-  background: rgba(30, 30, 30, 0.82);
+  background: var(--dock-bg);
   backdrop-filter: blur(20px) saturate(150%);
   -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border-top: 1px solid rgba(255,255,255,0.08);
+  border-top: 1px solid var(--dock-edge);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: 'Segoe UI', system-ui, sans-serif;
+  transition: background 0.2s;
 }
 #dock {
   display: flex;
@@ -28,7 +54,7 @@ html, body {
 .sep {
   width: 1px;
   height: 28px;
-  background: rgba(255,255,255,0.12);
+  background: var(--dock-sep);
   margin: 0 6px;
   flex-shrink: 0;
 }
@@ -44,25 +70,25 @@ html, body {
   transition: background 0.1s;
   user-select: none;
 }
-.item:hover { background: rgba(255,255,255,0.08); }
-.item.active { background: rgba(255,255,255,0.10); }
+.item:hover { background: var(--dock-hover); }
+.item.active { background: var(--dock-active); }
 .item.minimized { opacity: 0.55; }
 .item .icon {
   font-family: 'Material Symbols Outlined', sans-serif;
   font-size: 22px;
   line-height: 1;
-  color: rgba(255,255,255,0.90);
+  color: var(--dock-fg);
   font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 22;
 }
-.item.active .icon { color: #fff; font-variation-settings: 'FILL' 1, 'wght' 300, 'GRAD' 0, 'opsz' 22; }
+.item.active .icon { color: var(--dock-fg-strong); font-variation-settings: 'FILL' 1, 'wght' 300, 'GRAD' 0, 'opsz' 22; }
 .dot {
   position: absolute;
   bottom: 3px;
   width: 4px; height: 4px;
   border-radius: 50%;
-  background: rgba(255,255,255,0.6);
+  background: var(--dock-dot);
 }
-.item.active .dot { background: #60cdff; width: 16px; border-radius: 2px; }
+.item.active .dot { background: var(--dock-accent); width: 16px; border-radius: 2px; }
 .item:not(.running) .dot { display: none; }
 </style>
 </head>
@@ -98,21 +124,66 @@ html, body {
   };
 
   var DOCK_ID = 'windows';
+  // Settings › Dock shows these; entries with `when` only while that setting has that value.
+  var CUSTOM = { key: 'colors', value: 'custom' };
   var SCHEMA = [
-    { key: 'bg-color', label: 'Background color', type: 'color', value: 'rgba(30,30,30,0.82)' },
+    { key: 'colors', label: 'Colors', type: 'select', value: 'theme',
+      options: [{ value: 'theme', label: 'Follow theme' }, { value: 'custom', label: 'Custom' }] },
+    { key: 'bg-color', label: 'Background color', type: 'color', value: '#202020', when: CUSTOM },
+    { key: 'bg-alpha', label: 'Background opacity', type: 'range', value: 0.9, min: 0.1, max: 1, step: 0.05, when: CUSTOM },
     { key: 'opacity', label: 'Opacity', type: 'range', value: 1, min: 0.2, max: 1, step: 0.05 },
   ];
 
   var dock = document.getElementById('dock');
-  var launchItems = [];
-  var openWindows  = [];
-  var launching = {};
+  var launchItems = [];   // [{id, kind: 'app'|'file'|'command'|'divider', name, label, icon}]
+  var openWindows  = [];  // [{pid, name, title, icon, minimized, active}]
+  var launching = {};     // cooldown map to prevent double-open on rapid clicks
+
+  // ── Colors (same in every dock) ──────────────────────────────────────────
+  // 'theme': light or dark with the desktop. 'custom': the chosen background,
+  // with icons in the tone that contrasts with it.
+  var appearance = 'dark';
+  function setting(key) { var e = SCHEMA.find(function(x) { return x.key === key; }); return e ? e.value : undefined; }
+  function hexRgb(v) {
+    var m = /^#([0-9a-f]{6})$/i.exec(String(v || ''));
+    if (!m) return null;
+    var n = parseInt(m[1], 16);
+    return [n >> 16, (n >> 8) & 255, n & 255];
+  }
+  function applyColors() {
+    var root = document.documentElement;
+    var rgb = setting('colors') === 'custom' ? hexRgb(setting('bg-color')) : null;
+    if (rgb) {
+      var a = Number(setting('bg-alpha'));
+      if (!(a >= 0 && a <= 1)) a = 1;
+      root.style.setProperty('--dock-bg', 'rgba(' + rgb.join(',') + ',' + a + ')');
+      var lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+      root.setAttribute('data-appearance', lum > 0.55 ? 'light' : 'dark');
+    } else {
+      root.style.removeProperty('--dock-bg');
+      root.setAttribute('data-appearance', appearance);
+    }
+  }
+  // Saved before there was a Colors choice: a saved background means custom colors.
+  function upgradeSaved(saved) {
+    if (saved.colors !== undefined || saved['bg-color'] === undefined) return saved;
+    var v = String(saved['bg-color']).replace(/\s+/g, '').toLowerCase();
+    var m = /^rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+))?\)$/.exec(v);
+    if (m) {
+      saved['bg-color'] = '#' + [m[1], m[2], m[3]].map(function(c) { return ('0' + Math.min(255, +c).toString(16)).slice(-2); }).join('');
+      if (saved['bg-alpha'] === undefined && m[4] !== undefined) saved['bg-alpha'] = +m[4];
+    } else if (!hexRgb(v)) {
+      delete saved['bg-color'];
+      return saved;
+    }
+    saved.colors = 'custom';
+    return saved;
+  }
+  ipc.on('ui.appearance', function(a) { appearance = a === 'light' ? 'light' : 'dark'; applyColors(); });
 
   function applySettings() {
-    var bg = SCHEMA.find(function(e){return e.key==='bg-color';}).value;
-    var op = SCHEMA.find(function(e){return e.key==='opacity';}).value;
-    document.body.style.background = bg;
-    document.documentElement.style.opacity = op;
+    applyColors();
+    document.documentElement.style.opacity = setting('opacity');
   }
 
   ipc.on('dock.settingChanged', function(d) {
@@ -123,7 +194,7 @@ html, body {
 
   ipc.call('fs.readText', { path: '/etc/dock/' + DOCK_ID + '.json' })
     .then(function(txt) {
-      var saved = JSON.parse(txt);
+      var saved = upgradeSaved(JSON.parse(txt) || {});
       SCHEMA.forEach(function(e) { if (saved[e.key] !== undefined) e.value = saved[e.key]; });
     })
     .catch(function() {})
@@ -131,6 +202,25 @@ html, body {
       applySettings();
       ipc.call('dock.registerSettings', { dockId: DOCK_ID, schema: SCHEMA }).catch(function(){});
     });
+
+  // ── Items (same in every dock) ───────────────────────────────────────────
+  // Apps are matched to their windows by command name; files, commands and
+  // dividers come from Settings › Dock. The layout runs an item by its id.
+  function isApp(item) { return item.kind === 'app' || item.kind === undefined; }
+  function windowFor(item) {
+    return isApp(item) ? openWindows.find(function(w) { return w.name === item.name; }) : null;
+  }
+  function launch(item) {
+    var key = item.id || item.name, now = Date.now();
+    if (launching[key] && now - launching[key] < 1200) return;
+    launching[key] = now;
+    ipc.call('wm.launch', item.id ? { id: item.id } : { name: item.name }).catch(function() {});
+  }
+  function unpinnedWindows() {
+    var pinned = launchItems.filter(isApp).map(function(i) { return i.name; });
+    return openWindows.filter(function(w) { return pinned.indexOf(w.name) === -1; });
+  }
+  function separator() { var s = document.createElement('div'); s.className = 'sep'; return s; }
 
   // Icon names come over IPC: text only (audit APP-14).
   function setIcon(el, icon, tail) {
@@ -141,27 +231,23 @@ html, body {
 
   function render() {
     dock.textContent = '';
+
     launchItems.forEach(function(item) {
-      var win = openWindows.find(function(w) { return w.name === item.name; });
+      if (item.kind === 'divider') { dock.appendChild(separator()); return; }
+      var win = windowFor(item);
       var el = document.createElement('div');
       el.className = 'item' + (win ? ' running' : '') + (win && win.active ? ' active' : '') + (win && win.minimized ? ' minimized' : '');
       el.title = item.label;
       setIcon(el, item.icon, 'dot');
       el.onclick = function() {
         if (win) { ipc.call('wm.toggleWindow', { pid: win.pid }); return; }
-        var now = Date.now();
-        if (launching[item.name] && now - launching[item.name] < 1200) return;
-        launching[item.name] = now;
-        ipc.call('wm.launch', { name: item.name });
+        launch(item);
       };
       dock.appendChild(el);
     });
 
-    var pinned = launchItems.map(function(i) { return i.name; });
-    var extras = openWindows.filter(function(w) { return pinned.indexOf(w.name) === -1; });
-    if (extras.length && launchItems.length) {
-      var sep = document.createElement('div'); sep.className = 'sep'; dock.appendChild(sep);
-    }
+    var extras = unpinnedWindows();
+    if (extras.length && launchItems.length) dock.appendChild(separator());
     extras.forEach(function(w) {
       var el = document.createElement('div');
       el.className = 'item running' + (w.active ? ' active' : '') + (w.minimized ? ' minimized' : '');
@@ -172,17 +258,22 @@ html, body {
     });
   }
 
+  // Bootstrap
   Promise.all([
     ipc.call('wm.getLaunchItems').catch(function() { return []; }),
     ipc.call('wm.getWindows').catch(function() { return []; })
   ]).then(function(results) {
-    launchItems = results[0] || [];
+    launchItems  = results[0] || [];
     openWindows  = results[1] || [];
     render();
   });
 
   ipc.on('wm.windowsChanged', function(wins) {
     openWindows = wins || [];
+    render();
+  });
+  ipc.on('wm.launchItemsChanged', function(items) {
+    launchItems = Array.isArray(items) ? items : [];
     render();
   });
 })();

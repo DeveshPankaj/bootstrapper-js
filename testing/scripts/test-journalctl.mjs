@@ -10,6 +10,8 @@ import { chromium } from 'playwright';
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(3000);
 
+  // heartbeat.service is off by default.
+  await page.evaluate(() => window.platform.host.callCommand('systemd.start', 'heartbeat'));
   console.log('=== Let heartbeat/cron units accumulate a few journal lines ===');
   await page.waitForTimeout(8000);
 

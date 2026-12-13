@@ -41,6 +41,9 @@ try {
     await until(() => page.evaluate(() => document.querySelectorAll('.vfs-desktop-icon').length > 0), 60000);
     await until(() => page.evaluate(() => { const s = document.getElementById('wos-background-spinner'); return s && !s.classList.contains('active'); }), 60000);
     await page.evaluate(() => window.platform.host.callCommand('set-appearance-mode', 'dark'));
+    // heartbeat.service is off by default; the service checks below use it running and enabled.
+    await page.evaluate(() => { window.platform.host.callCommand('systemd.enable', 'heartbeat'); window.platform.host.callCommand('systemd.start', 'heartbeat'); });
+    await until(() => page.evaluate(() => window.platform.host.callCommand('systemd.status', 'heartbeat').status === 'active'), 5000);
     check('the Task Manager app installs', await ensureApp(page, 'task-manager', 'ui.task-manager'));
 
     await page.evaluate(() => window.platform.host.openWindow('ui.terminal'));

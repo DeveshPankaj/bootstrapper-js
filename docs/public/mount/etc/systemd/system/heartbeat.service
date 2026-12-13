@@ -1,5 +1,5 @@
-# Sample unit - periodic liveness log, demonstrates Restart=always. Enabled
-# by default (see /etc/systemd/enabled.json) so it's running out of the box.
+# Sample unit - periodic liveness log, demonstrates Restart=always. Disabled
+# by default: enable it from Settings > Services or `systemctl enable heartbeat`.
 [Unit]
 Description=Heartbeat - periodic liveness log, demonstrates Restart=always
 

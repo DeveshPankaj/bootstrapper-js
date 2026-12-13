@@ -1,4 +1,4 @@
-import { ActivityDef, Command, Host, Platform, PlatformEvent, SettingsSectionDef, WidgetDef, provideBabel, setModulesPending } from "@shared/index";
+import { ActivityDef, Command, Host, Platform, PlatformEvent, SettingsSectionDef, WidgetDef, provideBabel, setModulesPending, setStartupPending } from "@shared/index";
 import { removeRecursive, VFS, readJsonFile, writeJsonFile } from "@shared/fs-utils";
 import { KEYBINDINGS_FILE, WIDGETS_DIR } from "@shared/constants";
 import { BehaviorSubject, Subject } from "rxjs";
@@ -93,11 +93,17 @@ const loadModules = async (modules: { [name: string]: Module }) => {
     return () => eventEmitter.next({ type: "loaded", payload: [], module: _module });
   };
 
+  const eagerStart = performance.now();
   const announceEager = await Promise.all(eager.map(loadModule));
   announceEager.forEach((announce) => announce());
+  try { performance.measure('wos:preload bundles', { start: eagerStart, end: performance.now() }) } catch (_) {}
 
+  // systemd's units (widgets, the user's shell and the apps it loads, cron) start
+  // once the desktop is on screen: they used to run first and held the desktop
+  // back by most of a second (testing/scripts/perf/debug-boot-timeline.mjs).
   if (!isLoadedOnceRef.current && (isLoadedOnceRef.current = true)) {
-    setTimeout(runInitCommands)
+    const startup = host.whenLandingReady().then(() => host.trackBackgroundTask(runInitCommands, 'starting services'))
+    setStartupPending(startup.then(() => setStartupPending(null)))
   }
 
   if (deferred.length) {
@@ -123,15 +129,37 @@ const loadModules = async (modules: { [name: string]: Module }) => {
 // bundle/iframe "module" loaded in parallel by loadModules() below, already
 // running by the time runInitCommands fires here - closer to kernel/module
 // loading than a systemd-managed userspace service.
-const runInitCommands = () => {
+const runInitCommands = async () => {
+  const t0 = performance.now();
   initIpc(host.getFS());
-  startSystemd();
+  await startSystemd();
+  try { performance.measure('wos:systemd start', { start: t0, end: performance.now() }) } catch (_) {}
+  await Promise.all([widgetsLoaded, whenAppsLoaded()]);
+  try { performance.measure('wos:apps loaded', { start: t0, end: performance.now() }) } catch (_) {}
+}
+
+// The shell's app loader (/opt/apps/pkg-manager/loader.js) loads one app per task
+// and publishes \`pkg.apps-ready\`. Startup counts as done once it settles, capped so
+// a broken loader can't keep openWindow waiting.
+const APPS_LOADED_CAP_MS = 20000
+const whenAppsLoaded = (): Promise<unknown> => {
+  const ready = host.getCommand('pkg.apps-ready')
+  if (!ready) return Promise.resolve()
+  let pending: unknown
+  try { pending = ready.exec() } catch (_) { return Promise.resolve() }
+  return Promise.race([
+    Promise.resolve(pending).catch(() => undefined),
+    new Promise((resolve) => setTimeout(resolve, APPS_LOADED_CAP_MS)),
+  ])
 }
 
 // Loads every `.js` file in `/etc/widgets/` and runs it via execString, so it
 // can call `platform.host.registerWidget(...)`. The widgets directory is
 // plain virtual-fs files editable through the file explorer.
-const loadWidgets = () => {
+// One widget per task (each goes through Babel), so the desktop stays responsive
+// while they load. Startup waits for the last call's promise (runInitCommands).
+let widgetsLoaded: Promise<void> = Promise.resolve();
+const loadWidgets = (): Promise<void> => (widgetsLoaded = (async () => {
   try {
     const fs = host.getFS();
     if (!fs.existsSync(WIDGETS_DIR)) return;
@@ -144,11 +172,12 @@ const loadWidgets = () => {
       } catch (err) {
         console.error(`Failed to load widget [${filepath}]`, err);
       }
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
   } catch (err) {
     console.error('Failed to load widgets', err);
   }
-};
+})());
 
 // Load default variables
 const platformEventEmitter = new Subject<PlatformEvent>();

@@ -64,29 +64,39 @@ export const backgroundBusy = (): boolean => pending.size > 0
 
 let landing: Promise<void> | null = null
 
+// How long to wait for the desktop icons once the layout is up, if the desktop
+// never says it's mounted (a broken or slow desktop variant).
+const DESKTOP_GRACE_MS = 3000
+
 /**
- * Resolves once the landing page is on screen (the layout has rendered), then
- * waits for an idle moment, so background work never competes with first paint.
- * Falls back to a timeout if the layout never appears (e.g. a broken layout).
+ * Resolves once the landing page is on screen — the layout has rendered and the
+ * desktop icons are mounted (the layout sets `data-wos-desktop` on <html>) — and
+ * then waits for an idle moment, so background work never competes with first
+ * paint. Falls back to a timeout if the layout never appears (e.g. a broken layout).
  */
 export function whenLandingReady(timeoutMs = 15000): Promise<void> {
     if (landing) return landing
     landing = new Promise<void>(resolve => {
+        let settled = false
+        let graceTimer: ReturnType<typeof setTimeout> | undefined
         const idle = () => {
+            if (settled) return
+            settled = true
+            observer.disconnect()
+            clearTimeout(timer)
+            clearTimeout(graceTimer)
             const ric = (window as any).requestIdleCallback as ((cb: () => void, o?: { timeout: number }) => void) | undefined
             if (ric) ric(() => resolve(), { timeout: 1500 })
             else setTimeout(resolve, 200)
         }
-        const ready = () => !!document.querySelector('.layout-default .content-area, .layout-default')
-        if (ready()) { idle(); return }
-        const observer = new MutationObserver(() => {
-            if (!ready()) return
-            observer.disconnect()
-            clearTimeout(timer)
-            idle()
-        })
-        const timer = setTimeout(() => { observer.disconnect(); resolve() }, timeoutMs)
-        observer.observe(document.documentElement, { childList: true, subtree: true })
+        const check = () => {
+            if (document.documentElement.hasAttribute('data-wos-desktop')) { idle(); return }
+            if (!graceTimer && document.querySelector('.layout-default')) graceTimer = setTimeout(idle, DESKTOP_GRACE_MS)
+        }
+        const observer = new MutationObserver(check)
+        const timer = setTimeout(() => { if (!settled) { settled = true; observer.disconnect(); clearTimeout(graceTimer); resolve() } }, timeoutMs)
+        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-wos-desktop'] })
+        check()
     })
     return landing
 }

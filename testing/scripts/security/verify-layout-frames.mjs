@@ -147,7 +147,16 @@ try {
   const reg = await ipcFrom(dock, 'dock.registerSettings', { dockId: '../../etc/pwned', schema: [{ key: 'x', label: 'x', type: 'toggle', value: false }] });
   const setRes = await page.evaluate(() => window.platform.host.callCommand('set-dock-setting', { key: 'x', value: true }));
   const pwned = await page.evaluate(() => window.fs.existsSync('/etc/pwned.json'));
-  check('set-dock-setting ignores a forged dockId', !pwned && setRes === false, `registerSettings ${JSON.stringify(reg)}, set → ${setRes}, /etc/pwned.json exists: ${pwned}`);
+  // The kernel pins the dock id to the dock it opened, so the write either is refused
+  // or lands in that dock's own file (/etc/dock/<id>.json).
+  const landed = await page.evaluate(() => {
+    const fs = window.fs;
+    let id = 'default';
+    try { id = JSON.parse(fs.readFileSync('/etc/managers.json', 'utf8')).dockManager || id; } catch (_) {}
+    const p = `/etc/dock/${id}.json`;
+    try { return JSON.parse(fs.readFileSync(p, 'utf8')).x === true ? p : null; } catch (_) { return null; }
+  });
+  check('set-dock-setting ignores a forged dockId', !pwned && (setRes === false || !!landed), `registerSettings ${JSON.stringify(reg)}, set → ${setRes} (${landed || 'not written'}), /etc/pwned.json exists: ${pwned}`);
 
   // ── Dock ids are validated before building /opt/apps/dock/<id>.html
   await writeVfs(page, { '/home/user1/evil-dock.html': '<p id="evil">evil</p>' });

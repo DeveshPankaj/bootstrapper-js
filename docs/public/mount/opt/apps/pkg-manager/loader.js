@@ -120,20 +120,37 @@ const loadApp = (appDir, mainFile) => {
 
 const loaded = new Set();
 
-const loadAvailableApps = (always = false) => {
+// One app per task. Each main file goes through Babel, and loading them all in
+// one go froze the desktop for about half a second right after it appeared.
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const loadPass = async (always) => {
   const before = loaded.size;
   const apps = listInstalledApps();
   const rank = (id) => { const i = LOAD_FIRST.indexOf(id); return i < 0 ? LOAD_FIRST.length : i; };
   for (const app of [...apps].sort((a, b) => rank(a.id) - rank(b.id))) {
     if (!app.mainFile.endsWith('.js') || loaded.has(app.mainFile)) continue;
-    loadApp(app.appDir, app.mainFile);
     loaded.add(app.mainFile);
+    loadApp(app.appDir, app.mainFile);
+    await nextTask();
   }
   // Apps loaded — hydrate persisted widgets now that their renderers are registered
   if (always || loaded.size !== before) { try { platform.host.callCommand('hydrate-widgets'); } catch (_) {} }
 };
 
-loadAvailableApps(true);
+// Passes run one after another, so an install announced during a pass can't
+// load an app twice.
+let queue = Promise.resolve();
+const loadAvailableApps = (always = false) => (queue = queue
+  .then(() => loadPass(always))
+  .catch((err) => console.warn('[pkg-loader] loading apps failed:', err)));
+
+// Settles once every installed app has registered. initd.run waits for it before
+// the deep link and the user's own startup script; the kernel waits for it before
+// it reports startup done (src/remote.ts).
+const ready = loadAvailableApps(true);
+exports.ready = ready;
+platform.host.registerCommand('pkg.apps-ready', () => ready, { callable: false });
 
 // On a first visit the kernel delivers preinstalled apps' files in the background,
 // after the landing page (src/kernel/vfs.ts); App Manager installs announce

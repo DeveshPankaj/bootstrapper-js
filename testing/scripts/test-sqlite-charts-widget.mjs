@@ -1,155 +1,89 @@
-/**
- * E2E test: SQLite Charts app — widget lifecycle
- *
- * Tests: open app, create sample db, select table, chart it,
- *        add as widget, verify persistence, remove widget, verify cleanup.
- *
- * Usage:  pnpm start   (in another terminal)
- *         node testing/scripts/test-sqlite-charts-widget.mjs
- */
+// SQLite Charts: a desktop widget's life. Open the app, open the sample database, chart a
+// table (average price by category), add it to the desktop, check it's saved in
+// /etc/widgets/instances.json, close the window (the widget stays), then remove it with
+// its close button (gone from the desktop and the file).
+// The app's own UI is covered by test-sqlite-charts.mjs.
+// Usage: BASE_URL=http://localhost:8090 node testing/scripts/test-sqlite-charts-widget.mjs
 import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+import { ensureApp } from './security/lib/harness.mjs';
 
-const URL = 'http://localhost:8080';
-const SCREENSHOT_DIR = 'testing/screenshots';
-
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-let passed = 0, failed = 0;
-const assert = (condition, label) => {
-  if (condition) { console.log(`  ✅ ${label}`); passed++; }
-  else { console.log(`  ❌ ${label}`); failed++; }
+const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
+const OUT = 'testing/screenshots';
+mkdirSync(OUT, { recursive: true });
+let failed = 0;
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, timeout = 15000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await sleep(150)) {
+    const v = await fn().catch(() => null);
+    if (v) return v;
+  }
+  return null;
 };
 
-(async () => {
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)));
+const instances = () => page.evaluate(() => {
+  try { return JSON.parse(window.platform.host.getFS().readFileSync('/etc/widgets/instances.json', 'utf8')).filter((w) => w.typeId === 'sqlite-chart'); } catch (_) { return []; }
+});
+const windows = () => page.evaluate(() => window.platform.host.callCommand('process.list').filter((p) => p.name === 'ui.sqlite-charts').map((p) => p.pid));
 
-  // Boot
-  await page.goto(URL, { waitUntil: 'networkidle', timeout: 15000 });
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.reload({ waitUntil: 'networkidle' });
-  await sleep(5000);
+try {
+  await page.goto(BASE);
+  await until(() => page.evaluate(() => document.querySelectorAll('.vfs-desktop-icon').length > 0), 60000);
+  await until(() => page.evaluate(() => { const s = document.getElementById('wos-background-spinner'); return s && !s.classList.contains('active'); }), 60000);
+  check('ui.sqlite-charts is registered', await ensureApp(page, 'sqlite-charts', 'ui.sqlite-charts'));
 
-  // --- Test 1: Command registered ---
-  console.log('\n1. SQLite Charts command');
-  const cmdExists = await page.evaluate(() => !!window.platform.host.getCommand('ui.sqlite-charts'));
-  assert(cmdExists, 'ui.sqlite-charts command registered');
-
-  // --- Test 2: Open app ---
-  console.log('\n2. Open app');
-  await page.evaluate(() => window.platform.host.execCommand("service('001-core.layout','open-window')(command('ui.sqlite-charts'))", window.platform));
-  await sleep(7000);
-  const winCount = await page.evaluate(() => document.querySelectorAll('.window:not(.hidden)').length);
-  assert(winCount >= 1, `Window opened (${winCount} visible)`);
-  const taskbarIcons = await page.evaluate(() => document.querySelectorAll('.taskbar-window-icon').length);
-  assert(taskbarIcons >= 1, `Taskbar shows running window (${taskbarIcons} icons)`);
-
-  // Find app frame
-  let appFrame = null;
-  for (const f of page.frames()) {
-    const t = await f.evaluate(() => document.body?.innerText?.slice(0, 300)).catch(() => '');
-    if (t.includes('Sample Database') || t.includes('SQLite Charts')) { appFrame = f; break; }
-  }
-  assert(!!appFrame, 'App frame found');
-  if (!appFrame) { await browser.close(); process.exit(1); }
-
-  // --- Test 3: Create sample DB ---
-  console.log('\n3. Create sample database');
-  await appFrame.locator('button:has-text("Create Sample")').click({ force: true });
-  await sleep(2000);
-
-  // Re-find frame
-  for (const f of page.frames()) {
-    if (await f.locator('text=products').count().catch(() => 0) > 0) { appFrame = f; break; }
-  }
-  const hasTables = await appFrame.locator('text=products').count() > 0;
-  assert(hasTables, 'Sample DB created with products table');
-
-  const dbExists = await page.evaluate(() => window.fs.existsSync('/home/user1/sample-charts.db'));
-  assert(dbExists, 'sample-charts.db written to VFS');
-
-  // --- Test 4: Select products, switch to chart ---
-  console.log('\n4. Chart products (category/price)');
-  await appFrame.locator('text=products').first().click({ force: true });
-  await sleep(300);
-  await appFrame.locator('.sc-tab:has-text("Chart")').click({ force: true });
-  await sleep(300);
-
-  const selects = await appFrame.locator('.sc-select').all();
-  if (selects.length >= 3) {
-    await selects[1].selectOption({ index: 1 }); // label = category
-    await selects[2].selectOption({ index: 2 }); // value = price
-  }
-  await sleep(300);
-
-  const chartBars = await appFrame.locator('.sc-chart-bar-row').count();
-  assert(chartBars > 0, `Bar chart rendered (${chartBars} bars)`);
-
-  // --- Test 5: Add widget ---
-  console.log('\n5. Add widget');
-  const widgetsBefore = await page.evaluate(() => document.querySelectorAll('.widgets-panel .widget').length);
-  await appFrame.locator('button:has-text("Add Widget")').click({ force: true });
-  await sleep(1000);
-
-  const widgetsAfter = await page.evaluate(() => document.querySelectorAll('.widgets-panel .widget').length);
-  assert(widgetsAfter > widgetsBefore, `Widget added to desktop (${widgetsBefore} → ${widgetsAfter})`);
-
-  const instances = await page.evaluate(() => {
-    try { return JSON.parse(window.fs.readFileSync('/etc/widgets/instances.json', 'utf-8')); } catch (_) { return []; }
+  await page.evaluate(() => window.platform.host.openWindow('ui.sqlite-charts'));
+  const f = await until(async () => {
+    for (const fr of page.frames()) if (await fr.evaluate(() => !!document.querySelector('.sc-welcome')).catch(() => false)) return fr;
+    return null;
   });
-  assert(instances.length > 0, `Widget persisted to instances.json (${instances.length} entries)`);
-  if (instances.length > 0) {
-    assert(instances[0].typeId === 'sqlite-chart', `Type is sqlite-chart`);
-    assert(!!instances[0].config.query, `Config has query: "${instances[0].config.query?.slice(0, 40)}..."`);
-    assert(instances[0].config.chartType === 'bar', `Chart type saved as bar`);
-  }
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/widget-added.png` });
+  check('the window opens', !!f && (await windows()).length === 1);
+  await until(() => f.evaluate(() => { const b = document.querySelector('[data-testid="sc-sample"]'); return b && !b.disabled; }), 60000);
+  await f.locator('[data-testid="sc-sample"]').evaluate((el) => el.click());
+  await until(() => f.evaluate(() => !!document.querySelector('.sc-table-row[data-table="products"]')));
+  check('the sample database is written to the vfs', await page.evaluate(() => window.platform.host.getFS().existsSync('/home/user1/sample-charts.db')));
 
-  // --- Test 6: Close window, check taskbar clears ---
-  console.log('\n6. Close window');
-  const pid = await page.evaluate(() => {
-    const w = document.querySelector('.window:not(.hidden)');
-    return w ? Number(w.getAttribute('data-pid')) : null;
-  });
-  if (pid) await page.evaluate(p => window.platform.host.callCommand('process.kill', p), pid);
-  await sleep(1000);
+  // Chart the products table: labels = category, value = price, averaged.
+  await f.locator('.sc-table-row[data-table="products"] .sc-table-name').evaluate((el) => el.click());
+  await until(() => f.evaluate(() => document.querySelectorAll('[data-testid="sc-table"] tbody tr').length === 12));
+  await f.locator('[data-testid="sc-view-chart"]').evaluate((el) => el.click());
+  await f.locator('[data-testid="sc-label-col"]').selectOption('1', { force: true });
+  const values = await f.evaluate(() => [...document.querySelectorAll('.sc-check input')].map((c) => c.checked));
+  check('price, the first column of numbers, is charted', values.join() === 'true,false', values.join());
+  await f.locator('[data-testid="sc-combine"]').selectOption('avg', { force: true });
+  await sleep(200);
+  const bars = await f.evaluate(() => [...document.querySelectorAll('[data-testid="sc-chart"] .sc-bar-row')].map((r) => r.firstChild.textContent));
+  check('average price by category: one bar per category', bars.join() === 'Home,Office,Electronics,Outdoor', bars.join());
 
-  const winsAfterClose = await page.evaluate(() => document.querySelectorAll('.window:not(.hidden)').length);
-  const taskbarAfterClose = await page.evaluate(() => document.querySelectorAll('.taskbar-window-icon').length);
-  assert(winsAfterClose === 0, 'Window removed from DOM');
-  assert(taskbarAfterClose === 0, 'Taskbar cleared');
+  const before = (await instances()).length;
+  await f.locator('[data-testid="sc-add-widget"]').evaluate((el) => el.click());
+  const saved = await until(async () => { const list = await instances(); return list.length > before ? list[list.length - 1] : null; }, 3000);
+  check('Add to Desktop saves the widget', !!saved && saved.config.chartType === 'bar' && saved.config.combine === 'avg' && saved.config.labelCol === 1 && saved.config.valueCol === 2 && saved.title === 'Average price by category', JSON.stringify({ title: saved?.title, ...saved?.config }));
+  const drawn = await until(() => page.evaluate((id) => document.querySelectorAll(`.widget[data-widget="${id}"] .sc-bar-row`).length || null, saved?.id), 30000);
+  check('the widget draws on the desktop', drawn === 4, String(drawn));
 
-  // Widget should still be there
-  const widgetStillThere = await page.evaluate(() => document.querySelectorAll('.widgets-panel .widget').length);
-  assert(widgetStillThere >= widgetsAfter, `Widget survives window close (${widgetStillThere} widgets)`);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/after-close.png` });
+  for (const pid of await windows()) await page.evaluate((p) => window.platform.host.callCommand('process.kill', p), pid);
+  await sleep(500);
+  check('the window closes', (await windows()).length === 0);
+  check('the widget stays after the window closes', await page.evaluate((id) => !!document.querySelector(`.widget[data-widget="${id}"] .sc-bar-row`), saved?.id));
+  await page.screenshot({ path: `${OUT}/sqlite-charts-widget-added.png` });
 
-  // --- Test 7: Remove widget via close button ---
-  console.log('\n7. Remove widget');
-  const closeBtn = await page.$('.widgets-panel .widget:last-child .widget-close');
-  assert(!!closeBtn, 'Widget close button exists');
-  if (closeBtn) {
-    await closeBtn.click({ force: true });
-    await sleep(500);
-  }
-
-  const widgetsAfterRemove = await page.evaluate(() => document.querySelectorAll('.widgets-panel .widget').length);
-  assert(widgetsAfterRemove < widgetStillThere, `Widget removed from desktop (${widgetStillThere} → ${widgetsAfterRemove})`);
-
-  const instancesAfterRemove = await page.evaluate(() => {
-    try { return JSON.parse(window.fs.readFileSync('/etc/widgets/instances.json', 'utf-8')).length; } catch (_) { return 0; }
-  });
-  assert(instancesAfterRemove === 0, `Widget removed from instances.json (${instancesAfterRemove} remaining)`);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/widget-removed.png` });
-
-  // --- Summary ---
-  console.log(`\n${'='.repeat(40)}`);
-  console.log(`Results: ${passed} passed, ${failed} failed`);
-  console.log(`Page errors: ${errors.length}`);
-  errors.forEach(e => console.log(`  ⚠️  ${e.slice(0, 150)}`));
-  console.log(failed === 0 ? '\n🎉 ALL TESTS PASSED' : '\n💥 SOME TESTS FAILED');
-
-  await browser.close();
-  process.exit(failed > 0 ? 1 : 0);
-})();
+  await page.evaluate((id) => document.querySelector(`.widget[data-widget="${id}"] .widget-close`).click(), saved?.id);
+  await sleep(400);
+  check('its close button removes it from the desktop', await page.evaluate((id) => !document.querySelector(`.widget[data-widget="${id}"]`), saved?.id));
+  check('…and from instances.json', !(await instances()).some((w) => w.id === saved?.id));
+} catch (e) {
+  check('script error', false, String((e && e.stack) || e));
+}
+check('no page errors', errors.length === 0, errors.join(' | '));
+await browser.close();
+console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED');
+process.exit(failed ? 1 : 0);

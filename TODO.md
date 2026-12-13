@@ -353,6 +353,53 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
     hostile `.md` file name, and check that no VS Code entry is left.
   - **Open:** `src/modules/modules.ts` still lets localStorage `__BOOTSTRAP_MODULES__` replace the bundle list.
     Nothing writes it, but a one-time script write would persist across boots (same class as BOOT-5).
+- **2026-12-13** — Settings › Dock (`/etc/settings/14-dock.js`), replacing the dock part of Managers.
+  - **Colors:** every dock style has Follow theme (default; light or dark with the desktop) or Custom (a
+    color and its opacity, icons in the contrasting tone). The docks used to stay dark: each one set its
+    saved `rgba()` background inline, which overrode the light CSS. Old saved backgrounds are read as Custom.
+  - **Items:** `/etc/taskbar.json` uses the context menu's item format: apps, files, DSL commands, command
+    calls and dividers. The page edits it like the context menu editor (inspector, drag, undo, JSON,
+    preview). The file is now `force_reload: false`.
+  - **Security (WIN-7):** docks get plain item data and launch by id; the layout re-reads the file and runs
+    only that item.
+  - **Tests:** `test-dock-settings.mjs` (32 checks), `dock-items.test.ts`. `verify-layout-frames.mjs` now
+    accepts a forged-dockId write that lands in the open dock's own file.
+- **2026-12-13** — `heartbeat.service` is off by default; a profile with the old default list loses it once.
+  Tests that use it now start it themselves: `test-task-manager.mjs`, `test-systemd.mjs`, `test-journalctl.mjs`.
+- **2026-12-13** — Faster landing: the desktop no longer waits for systemd.
+  - **Cause:** systemd's units (widgets, and the shell's loader running Babel on every core app) ran before the
+    layout rendered, about 740 ms on a repeat visit (`debug-boot-timeline.mjs`).
+  - **Fix:**
+    - Units start after landing, one per task. Widgets and apps load one per task, and `initd.run` awaits the
+      loader. `openWindow` waits for startup like for a pending bundle.
+    - Boot starts on `DOMContentLoaded`, and `remote.bundle.js` is preloaded.
+  - **Result:** local production build, `measure-boot.mjs`, label `after-2026-12-13` vs `baseline-2026-12-13`:
+
+    | Visit | Desktop ready before | After |
+    |---|---|---|
+    | First | 1770 ms | 650 ms |
+    | Repeat | 1335 ms | 834 ms |
+    | Second repeat | 1284 ms | 798 ms |
+
+    On the timeline, the icons now show at about 460 ms on a repeat visit, against 1176 ms before.
+  - **Regressions:** `run-regressions.mjs` 91/93. The other two were outdated by this change and pass after
+    their updates: `verify-layout-smoke.mjs` (dock styles are on Settings › Dock) and `test-task-manager.mjs`
+    (heartbeat).
+- **2026-12-13** — SQLite Charts 2.0 (registry `sqlite-charts`, `opt/apps/sqlite-charts/main.js`). No security
+  model change: database values still reach the page only as text (APP-14), and sql.js keeps its SRI (NET-12).
+  - **Look:** glass window, light and dark with the desktop, welcome screen with recent and found databases.
+  - **Charts:** Bar, Line, Share and Number, on one shared DOM renderer for the window and the desktop widget.
+    - **Palette:** checked with the dataviz validator against the card and widget surfaces in both modes.
+    - **First chart:** picked from the result. Months or dates make a line, repeated labels are added up,
+      and one row makes a number.
+    - **Controls:** labels, up to 4 values on one axis, how rows combine, order, and how many to show.
+    - **Reading values:** tooltips and a keyboard crosshair.
+  - **Queries:** writes mark the database Edited until Save or Revert, which the old version didn't track.
+    Each database's last query, view and chart come back when it opens again.
+  - **Widgets:** 1.x configs (`'pie'`) still draw, as Share.
+  - **Layout fix:** `add-persistent-widget` gave two widgets added in the same millisecond one id.
+  - **Tests:** `test-sqlite-charts.mjs` (new, 61 checks); `test-sqlite-charts-widget.mjs` rewritten for 2.0. Both are
+    in `run-regressions.mjs`.
 
 ---
 

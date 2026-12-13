@@ -12,8 +12,10 @@ export type IpcHandler = (data: unknown, source: Window) => unknown | Promise<un
 export type WmBridge = {
     getWindows: () => { pid: number; name: string; title: string; icon: string; minimized: boolean; active: boolean }[]
     toggleWindow: (pid: number) => void
-    getLaunchItems: () => { name: string; label: string; icon: string; cmd?: string }[]
-    launch?: (name: string) => void
+    /** The dock's items (src/core/layout/dock-items.ts): `name` is an app's command name, '' for other kinds. */
+    getLaunchItems: () => { id?: string; kind?: string; name: string; label: string; icon: string; cmd?: string }[]
+    /** Runs a dock item by id, or an app item by its command name. */
+    launch?: (key: string) => void
 }
 
 export type DockSettingEntry = {
@@ -21,7 +23,9 @@ export type DockSettingEntry = {
     label: string
     type: 'toggle' | 'color' | 'range' | 'select' | 'app-list'
     value: unknown
-    options?: string[]
+    options?: Array<string | { value: string; label: string }>
+    /** Shown only while another setting has this value (Settings › Dock). */
+    when?: { key: string; value: unknown }
     min?: number
     max?: number
     step?: number
@@ -327,12 +331,17 @@ export function initIpcBus(fs: typeof _fs) {
     registerIpcHandler('wm.toggleWindow', (d: any) => { window.__wosWmBridge?.toggleWindow(Number(d.pid)); return true })
     registerIpcHandler('wm.getLaunchItems', () => window.__wosWmBridge?.getLaunchItems() ?? [])
     // Launches only what the dock was offered (wm.getLaunchItems), not any
-    // command by name (audit WIN-7).
+    // command by name (audit WIN-7): an item by its id, or an app item by its
+    // command name.
     registerIpcHandler('wm.launch', (d: any) => {
-        const name = String(d?.name ?? '')
-        const offered = (window.__wosWmBridge?.getLaunchItems() ?? []).some(item => item.name === name)
-        if (!offered) throw new Error(`wm.launch: ${name} is not a launch item`)
-        window.__wosWmBridge?.launch?.(name)
+        const id = typeof d?.id === 'string' ? d.id : ''
+        const name = typeof d?.name === 'string' ? d.name : ''
+        const items = window.__wosWmBridge?.getLaunchItems() ?? []
+        const item = id ? items.find(i => i.id === id && i.kind !== 'divider')
+            : name ? items.find(i => i.name === name && (i.kind ?? 'app') === 'app')
+            : undefined
+        if (!item) throw new Error(`wm.launch: ${id || name} is not a launch item`)
+        window.__wosWmBridge?.launch?.(item.id ?? item.name)
         return true
     })
 

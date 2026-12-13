@@ -1,6 +1,5 @@
 [
   "cron.service",
   "widgets.service",
-  "shell.service",
-  "heartbeat.service"
+  "shell.service"
 ]

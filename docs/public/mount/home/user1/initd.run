@@ -5,8 +5,10 @@
  * If you want to add new programs to run on system initialization, refer to the '/.initd.run' file.
  */
 
-// Load all installed apps (reads /etc/pkg/installed.json, exec's JS apps)
-service('root', 'exec')('/opt/apps/pkg-manager/loader.js');
+// Load all installed apps (the /opt/apps folders). They load one at a time so the
+// desktop stays responsive; wait until all have registered.
+const pkg = service('root', 'exec')('/opt/apps/pkg-manager/loader.js');
+if (pkg && pkg.ready) await pkg.ready;
 
 // Deep links (#open=<command>&arg=...): cross-tab handoff + opening this tab's own link
 service('root', 'exec')('/usr/bin/deeplink.js');
