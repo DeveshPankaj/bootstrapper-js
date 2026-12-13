@@ -352,6 +352,51 @@ export function initIpcBus(fs: typeof _fs) {
         return true
     })
 
+    // Opens a link for a sandboxed page (decisions.md D3, `openExternal`). The page
+    // gets no allow-popups (a popup would stay sandboxed and break the site) and never
+    // allow-popups-to-escape-sandbox, so it asks the kernel instead: http(s) on another
+    // origin opens in a new tab with noopener,noreferrer, and mailto: hands the address
+    // to the mail app. Anything else, our own origin included, is refused. Only right
+    // after a click in the page (user activation reaches the OS window too, and the
+    // page must hold the focus: activation alone could come from a click anywhere in
+    // the OS), and at most once a second, so a page can't open tabs by itself.
+    const lastLinkOpen = new WeakMap<Window, number>()
+    // True when the focus chain from the OS document (window iframe → … → frame)
+    // ends at `source`: the user is interacting with that page.
+    const holdsFocus = (source: Window): boolean => {
+        let doc: Document | null = window.document
+        for (let depth = 0; doc && depth < 8; depth++) {
+            const el: Element | null = doc.activeElement
+            if (!el || el.tagName !== 'IFRAME') return false
+            const frame = el as HTMLIFrameElement
+            if (frame.contentWindow === source) return true
+            try { doc = frame.contentDocument } catch (_) { return false }
+        }
+        return false
+    }
+    registerIpcHandler('link.open', (d: any, source) => {
+        const raw = String(d?.url ?? '')
+        let url: URL
+        try { url = new URL(raw) } catch (_) { throw new Error('link.open: not a URL') }
+        const external = (url.protocol === 'https:' || url.protocol === 'http:') && url.origin !== window.location.origin
+        if (!external && url.protocol !== 'mailto:') throw new Error(`link.open: this link can't be opened: ${url.protocol}`)
+        if (raw.length > 4096) throw new Error('link.open: the link is too long')
+        const activation = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation
+        if ((activation && !activation.isActive) || !holdsFocus(source)) throw new Error('link.open: only after a click')
+        const now = Date.now()
+        if (now - (lastLinkOpen.get(source) ?? 0) < 1000) throw new Error('link.open: too many requests')
+        lastLinkOpen.set(source, now)
+        if (external) {
+            window.open(url.href, '_blank', 'noopener,noreferrer')
+        } else {
+            const a = window.document.createElement('a')
+            a.href = url.href
+            a.rel = 'noopener noreferrer'
+            a.click()
+        }
+        return true
+    })
+
     // Dock bridge handlers
     registerIpcHandler('dock.registerSettings', (d: any, source) => {
         // A dock frame the layout registered as `dock:<id>` is that dock,

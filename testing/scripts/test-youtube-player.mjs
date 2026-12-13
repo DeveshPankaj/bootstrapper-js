@@ -1,241 +1,264 @@
+// YouTube Player app (docs/public/mount/opt/apps/youtube-player/main.html):
+//   - a glass window that follows the light/dark mode;
+//   - link parsing (watch, youtu.be, embed, shorts, bare id, nocookie, list=) and the
+//     embed address (youtube-nocookie, enablejsapi, origin), invalid input left alone;
+//   - Recently played: saved to the vfs, capped, replaying an entry doesn't duplicate it;
+//   - playlists: Add several links at once (deduped), a new playlist from the sidebar,
+//     Play all, auto-advance when a video ends, Next, Repeat, play/pause commands to the
+//     player, reorder, remove with Undo, drag a recent video onto a playlist;
+//   - titles come from oEmbed and from the player.
+// YouTube itself is never contacted: the embed, oEmbed and thumbnails are routed to fakes.
+// The fake player speaks the embed API's postMessage protocol (listening → onReady,
+// infoDelivery; commands are recorded).
+// Screenshots: testing/screenshots/glass-ui/youtube-player-{dark,light}.png
+// Usage: BASE_URL=http://localhost:8090 node testing/scripts/test-youtube-player.mjs
+//        (a static server of docs/: node testing/scripts/perf/static-server.mjs 8090)
 import { chromium } from 'playwright';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import { mkdirSync } from 'node:fs';
+import { ensureApp } from './security/lib/harness.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const PORT = process.env.PORT || 8108;
-
-const APP_DIR = '/opt/apps/youtube-player';
-const MAIN_JS = fs.readFileSync(path.join(REPO_ROOT, 'docs/public/mount/opt/apps/youtube-player/main.js'), 'utf8');
-const MAIN_HTML = fs.readFileSync(path.join(REPO_ROOT, 'docs/public/mount/opt/apps/youtube-player/main.html'), 'utf8');
-
-const SCREENSHOT_DIR = path.join(REPO_ROOT, 'testing/screenshots');
-fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-
-let pass = 0;
-let fail = 0;
-function check(name, cond, extra) {
-  if (cond) {
-    pass++;
-    console.log(`PASS: ${name}`);
-  } else {
-    fail++;
-    console.log(`FAIL: ${name}${extra !== undefined ? ' -- ' + JSON.stringify(extra) : ''}`);
-  }
-}
-
-(async () => {
-  const browser = await chromium.launch();
-  const page = await browser.newPage();
-  const pageErrors = [];
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-
-  await page.goto(`http://localhost:${PORT}`);
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForTimeout(2000);
-  // Poll for boot to actually finish rather than a fixed sleep — under heavy parallel load
-  // (multiple dev servers/agents running at once) a fixed wait isn't always long enough.
-  for (let t0 = Date.now(); Date.now() - t0 < 60000; ) {
-    if (await page.evaluate(() => !!window.platform && !!window.platform.host).catch(() => false)) break;
-    await page.waitForTimeout(1000);
-  }
-
-  // Inject the app's files into the running VFS manually (it isn't in the
-  // shipped meta.json yet — this app is still being reviewed/wired in).
-  await page.evaluate(({ appDir, mainJs, mainHtml }) => {
-    const fs = window.platform.host.getFS();
-    function mkdirpSync(dirPath) {
-      const parts = dirPath.split('/').filter(Boolean);
-      let cur = '';
-      for (const part of parts) {
-        cur += '/' + part;
-        try { fs.mkdirSync(cur); } catch (e) { if (e.code !== 'EEXIST') throw e; }
-      }
-    }
-    mkdirpSync(appDir);
-    fs.writeFileSync(`${appDir}/main.js`, mainJs);
-    fs.writeFileSync(`${appDir}/main.html`, mainHtml);
-    // Also wipe any previous history file/dir from an earlier test run so
-    // the "persists correctly" check below reflects only this run.
-    function rmrf(p) {
-      try {
-        const st = fs.statSync(p);
-        if (st.isDirectory()) { fs.readdirSync(p).forEach((n) => rmrf(p + '/' + n)); fs.rmdirSync(p); }
-        else fs.unlinkSync(p);
-      } catch (_) {}
-    }
-    rmrf('/home/user1/.local/share/youtube-player');
-  }, { appDir: APP_DIR, mainJs: MAIN_JS, mainHtml: MAIN_HTML });
-
-  // Register the command, then open a window for it. Under heavy parallel load the
-  // layout module's 'open-window' service can still be registering during boot — retry
-  // instead of a single one-shot call.
-  await page.evaluate((appDir) => { window.platform.host.exec(window.platform, `${appDir}/main.js`); }, APP_DIR);
-  let frame = null;
-  for (let attempt = 0; attempt < 20 && !frame; attempt++) {
-    await page.evaluate(() => {
-      // execCommand's command string runs as an async IIFE, so a failure (the layout
-      // service not registered yet, this early in boot) rejects a Promise rather than
-      // throwing synchronously — catch that too, or it surfaces as an unhandled rejection.
-      try { Promise.resolve(window.platform.host.execCommand("service('001-core.layout', 'open-window') (command('ui.youtube-player'))", window.platform)).catch(() => {}); } catch (_) {}
-    });
-    await page.waitForTimeout(1000);
-    for (const fr of page.frames()) {
-      if (fr.url().includes('youtube-player/main.html')) { frame = fr; break; }
-    }
-  }
-  check('app window loads main.html in an iframe', !!frame);
-  if (!frame) {
-    console.log(`${pass} passed, ${fail} failed`);
-    await browser.close();
-    process.exit(1);
-  }
-
-  // Re-find the frame helper — per project testing conventions, frame refs
-  // found before a DOM-mutating action can go stale afterward.
-  function findFrame() {
-    for (const fr of page.frames()) {
-      if (fr.url().includes('youtube-player/main.html')) return fr;
+const BASE = (process.env.BASE_URL || `http://localhost:${process.env.PORT || 8090}`).replace(/\/$/, '');
+const OUT = 'testing/screenshots/glass-ui';
+mkdirSync(OUT, { recursive: true });
+let failed = 0;
+const check = (name, ok, detail = '') => {
+    if (!ok) failed++;
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : ''}`);
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const until = async (fn, timeout = 30000) => {
+    for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) {
+        const v = await fn().catch(() => null);
+        if (v) return v;
     }
     return null;
-  }
+};
+const lum = (css) => { const c = String(css).match(/[\d.]+/g).map(Number); return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; };
 
-  await frame.waitForFunction(() => !!window.__youtubePlayerApp, null, { timeout: 5000 }).catch(() => {});
+const DATA = '/home/user1/.local/share/youtube-player';
+const VIDEO_ID = 'dQw4w9WgXcQ';
+const PLAYLIST_ID = 'PLxyz1234567890';
+const [A, B, C] = ['M7lc1UVf-VE', 'jNQXAC9IVRw', 'kJQP7kiw5Fk'];
 
-  const VIDEO_ID = 'dQw4w9WgXcQ';
-  const PLAYLIST_ID = 'PLxyz1234567890';
+const FAKE_PLAYER = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;height:100vh;display:grid;place-items:center;background:linear-gradient(135deg,#1d1d28,#3a1f2b);color:#fff;font:600 18px system-ui">
+<div id="t"></div><script>
+const id = location.pathname.split('/').pop();
+document.getElementById('t').textContent = '▶ ' + id;
+window.__cmds = [];
+addEventListener('message', (e) => {
+  let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+  if (m.event === 'listening' && !window.__ready) {
+    window.__ready = true;
+    parent.postMessage(JSON.stringify({ event: 'onReady', info: null }), '*');
+    parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: 1, videoData: { video_id: id, title: 'Title ' + id, author: 'Channel' } } }), '*');
+  } else if (m.event === 'command') window.__cmds.push(m.func);
+});
+</script></body></html>`;
+const THUMB = (id) => `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><defs><linearGradient id="g" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="hsl(${[...id].reduce((h, c) => h + c.charCodeAt(0), 0) % 360},70%,55%)"/><stop offset="1" stop-color="#222"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/></svg>`;
 
-  const urlFormats = [
-    { label: 'watch?v= form', input: `https://www.youtube.com/watch?v=${VIDEO_ID}&feature=share` },
-    { label: 'youtu.be short form', input: `https://youtu.be/${VIDEO_ID}?t=42` },
-    { label: 'embed form', input: `https://www.youtube.com/embed/${VIDEO_ID}` },
-    { label: 'bare 11-char id', input: VIDEO_ID },
-    { label: 'params in reversed order', input: `https://www.youtube.com/watch?feature=share&v=${VIDEO_ID}` },
-    { label: 'nocookie domain', input: `https://www.youtube-nocookie.com/embed/${VIDEO_ID}` },
-  ];
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+await context.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: FAKE_PLAYER }));
+await context.route('https://www.youtube.com/oembed**', (route) => {
+    const id = new URL(new URL(route.request().url()).searchParams.get('url')).searchParams.get('v');
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ title: `Title ${id}`, author_name: 'Channel' }) });
+});
+await context.route('https://noembed.com/**', (route) => route.fulfill({ status: 404, body: '' }));
+await context.route('https://i.ytimg.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: THUMB(new URL(route.request().url()).pathname.split('/')[2] || 'x') }));
+await context.route('https://www.youtube.com/watch**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>YouTube</title>ok' }));
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', e => errors.push(String(e.message).slice(0, 200)));
+const setMode = async (m) => { await page.evaluate((x) => window.platform.host.callCommand('set-appearance-mode', x), m); await sleep(300); };
+const app = () => page.frames().find(f => f.url().includes('youtube-player/main.html'));
+const player = (id) => page.frames().find(f => f.url().startsWith(`https://www.youtube-nocookie.com/embed/${id}`));
+const embed = (src) => { try { const u = new URL(src); return { origin: u.origin, path: u.pathname, list: u.searchParams.get('list'), api: u.searchParams.get('enablejsapi'), from: u.searchParams.get('origin') }; } catch (_) { return { src }; } };
+const playingId = () => app().evaluate(() => (document.getElementById('video-frame').src.match(/\/embed\/([\w-]{11})/) || [])[1] || null);
+const vfsJSON = (p) => page.evaluate((p) => { const fs = window.platform.host.getFS(); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : null; }, p);
+// The player for `id` ends its video (as YouTube's embed reports it).
+const endVideo = async (id) => {
+    const f = await until(async () => player(id), 8000);
+    await until(() => f.evaluate(() => !!window.__ready), 8000);
+    await f.evaluate(() => parent.postMessage(JSON.stringify({ event: 'onStateChange', info: 0 }), '*'));
+};
 
-  for (const { label, input } of urlFormats) {
-    const f = findFrame();
-    const result = await f.evaluate((raw) => {
-      const parsed = window.__youtubePlayerApp.parseYouTubeInput(raw);
-      window.__youtubePlayerApp.loadFromInput(raw);
-      const src = document.getElementById('video-frame').src;
-      return { parsed, src };
-    }, input);
-    const expectedSrc = `https://www.youtube-nocookie.com/embed/${VIDEO_ID}`;
-    check(
-      `${label}: extracts video id ${VIDEO_ID}`,
-      result.parsed.videoId === VIDEO_ID,
-      result.parsed
-    );
-    check(
-      `${label}: embed src is correct`,
-      result.src === expectedSrc,
-      result.src
-    );
-  }
+try {
+    await page.goto(BASE);
+    await until(() => page.evaluate(() => document.querySelectorAll('.vfs-desktop-icon').length > 0), 60000);
+    await until(() => page.evaluate(() => { const s = document.getElementById('wos-background-spinner'); return s && !s.classList.contains('active'); }), 60000);
+    await setMode('dark');
+    await page.evaluate((dir) => {
+        const fs = window.platform.host.getFS();
+        const rmrf = (p) => { try { if (fs.statSync(p).isDirectory()) { fs.readdirSync(p).forEach((n) => rmrf(p + '/' + n)); fs.rmdirSync(p); } else fs.unlinkSync(p); } catch (_) {} };
+        rmrf(dir);
+    }, DATA);
+    check('the YouTube Player app installs', await ensureApp(page, 'youtube-player', 'ui.youtube-player'));
+    await page.evaluate(() => window.platform.host.openWindow('ui.youtube-player'));
+    if (!(await until(async () => app() && await app().evaluate(() => !!window.__youtubePlayerApp)))) throw new Error('the app window did not load main.html');
 
-  // Playlist form: video id + list param should both end up in the embed src.
-  {
-    const f = findFrame();
-    const raw = `https://www.youtube.com/watch?v=${VIDEO_ID}&list=${PLAYLIST_ID}&index=3`;
-    const result = await f.evaluate((raw) => {
-      const parsed = window.__youtubePlayerApp.parseYouTubeInput(raw);
-      window.__youtubePlayerApp.loadFromInput(raw);
-      const src = document.getElementById('video-frame').src;
-      return { parsed, src };
-    }, raw);
-    const expectedSrc = `https://www.youtube-nocookie.com/embed/${VIDEO_ID}?list=${PLAYLIST_ID}`;
-    check('playlist form: extracts both video id and playlist id', result.parsed.videoId === VIDEO_ID && result.parsed.playlistId === PLAYLIST_ID, result.parsed);
-    check('playlist form: embed src includes ?list=', result.src === expectedSrc, result.src);
-  }
+    const glass = await page.evaluate(() => document.querySelector('.window[data-name="ui.youtube-player"]')?.classList.contains('material-glass'));
+    check('a glass window', glass === true);
 
-  // Invalid input: inline error shown, iframe src untouched (not "loaded").
-  {
-    const f = findFrame();
-    // First load something valid so the iframe has a known-good src.
-    await f.evaluate((raw) => window.__youtubePlayerApp.loadFromInput(raw), `https://youtu.be/${VIDEO_ID}`);
-    const before = await f.evaluate(() => document.getElementById('video-frame').src);
-
-    const invalidInputs = ['not a youtube link at all', 'https://example.com/watch?v=123', 'short'];
-    for (const bad of invalidInputs) {
-      const result = await f.evaluate((raw) => {
-        const input = document.getElementById('url-input');
-        input.value = raw;
-        document.getElementById('play-btn').click();
-        return {
-          errorText: document.getElementById('error-row').textContent,
-          src: document.getElementById('video-frame').src,
-        };
-      }, bad);
-      check(`invalid input "${bad}" shows an inline error`, !!result.errorText && result.errorText.length > 0, result.errorText);
-      check(`invalid input "${bad}" does not change the embed src`, result.src === before, { before, after: result.src });
+    // ── Parsing and the embed address ──
+    const urlFormats = [
+        ['watch?v= form', `https://www.youtube.com/watch?v=${VIDEO_ID}&feature=share`],
+        ['youtu.be short form', `https://youtu.be/${VIDEO_ID}?t=42`],
+        ['embed form', `https://www.youtube.com/embed/${VIDEO_ID}`],
+        ['shorts form', `https://www.youtube.com/shorts/${VIDEO_ID}`],
+        ['bare 11-char id', VIDEO_ID],
+        ['params in reversed order', `https://www.youtube.com/watch?feature=share&v=${VIDEO_ID}`],
+        ['nocookie domain', `https://www.youtube-nocookie.com/embed/${VIDEO_ID}`],
+    ];
+    for (const [label, input] of urlFormats) {
+        const r = await app().evaluate((raw) => {
+            const parsed = window.__youtubePlayerApp.parseYouTubeInput(raw);
+            window.__youtubePlayerApp.loadFromInput(raw);
+            return { parsed, src: document.getElementById('video-frame').src };
+        }, input);
+        const e = embed(r.src);
+        check(`${label}: plays ${VIDEO_ID} in the nocookie player`, r.parsed.videoId === VIDEO_ID && e.origin === 'https://www.youtube-nocookie.com' && e.path === `/embed/${VIDEO_ID}` && e.api === '1' && e.from === new URL(BASE).origin, { parsed: r.parsed, embed: e });
     }
-  }
-
-  // History: after playing videos above, history should contain entries and
-  // be persisted to the VFS path documented in CLAUDE.md.
-  {
-    const historyFromVfs = await page.evaluate(() => {
-      const fs = window.platform.host.getFS();
-      const p = '/home/user1/.local/share/youtube-player/history.json';
-      if (!fs.existsSync(p)) return null;
-      return JSON.parse(fs.readFileSync(p, 'utf8'));
-    });
-    check('history.json exists at the documented VFS path', Array.isArray(historyFromVfs), historyFromVfs);
-    check('history.json is capped and non-empty', !!historyFromVfs && historyFromVfs.length > 0 && historyFromVfs.length <= 20, historyFromVfs && historyFromVfs.length);
-    if (historyFromVfs && historyFromVfs.length) {
-      const e = historyFromVfs[0];
-      check('history entries have expected shape (videoId, input, playedAt)',
-        typeof e.playedAt === 'number' && (typeof e.videoId === 'string' || e.videoId === null) && typeof e.input === 'string',
-        e);
+    {
+        const raw = `https://www.youtube.com/watch?v=${VIDEO_ID}&list=${PLAYLIST_ID}&index=3`;
+        const r = await app().evaluate((raw) => { window.__youtubePlayerApp.loadFromInput(raw); return { parsed: window.__youtubePlayerApp.parseYouTubeInput(raw), src: document.getElementById('video-frame').src }; }, raw);
+        check('a playlist link keeps both ids (list= in the embed)', r.parsed.playlistId === PLAYLIST_ID && embed(r.src).list === PLAYLIST_ID && embed(r.src).path === `/embed/${VIDEO_ID}`, embed(r.src));
     }
-  }
+    {
+        await app().evaluate((id) => window.__youtubePlayerApp.loadFromInput(`https://youtu.be/${id}`), VIDEO_ID);
+        const before = await app().evaluate(() => document.getElementById('video-frame').src);
+        for (const bad of ['not a youtube link at all', 'https://example.com/watch?v=123', 'short']) {
+            const r = await app().evaluate((raw) => {
+                document.getElementById('url-input').value = raw;
+                document.getElementById('play-btn').click();
+                return { error: document.getElementById('error-row').textContent, src: document.getElementById('video-frame').src };
+            }, bad);
+            check(`"${bad}" shows an error and leaves the player alone`, !!r.error && r.src === before, r);
+        }
+    }
 
-  // Clicking a history entry reloads that same video id, and — since it plays the exact
-  // same {videoId, playlistId} that row already represents — must move it to the top
-  // in place rather than adding a second, identical row (the reported bug).
-  {
-    const f = findFrame();
-    const beforeClick = await f.evaluate((expectedId) => Array.from(document.querySelectorAll('.hist-title')).filter((el) => el.textContent === expectedId).length, VIDEO_ID);
-    const clickResult = await f.evaluate((expectedId) => {
-      const items = Array.from(document.querySelectorAll('.hist-item'));
-      const target = items.find((el) => el.querySelector('.hist-title')?.textContent === expectedId);
-      if (!target) return { found: false };
-      // Clear the src first so we can prove the click actually re-set it.
-      document.getElementById('video-frame').src = 'about:blank';
-      target.click();
-      return { found: true, src: document.getElementById('video-frame').src };
-    }, VIDEO_ID);
-    check('a history entry for the video id exists in the list', clickResult.found, clickResult);
-    check('clicking a history entry reloads the same video id', clickResult.src === `https://www.youtube-nocookie.com/embed/${VIDEO_ID}`, clickResult.src);
+    // ── Recently played ──
+    {
+        const history = await vfsJSON(`${DATA}/history.json`);
+        check('history.json is saved, capped and non-empty', Array.isArray(history) && history.length > 0 && history.length <= 20, history && history.length);
+        const e = history?.[0];
+        check('history entries have the expected shape (videoId, input, playedAt)', !!e && typeof e.playedAt === 'number' && (typeof e.videoId === 'string' || e.videoId === null) && typeof e.input === 'string', e);
+        await app().evaluate(() => window.__youtubePlayerApp.select('history'));
+        const rows = (id) => app().evaluate((id) => document.querySelectorAll(`.hist-item[data-video-id="${id}"][data-playlist-id=""]`).length, id);
+        const beforeClick = await rows(VIDEO_ID);
+        const src = await app().evaluate((id) => {
+            document.getElementById('video-frame').src = 'about:blank';
+            document.querySelector(`.hist-item[data-video-id="${id}"][data-playlist-id=""]`).click();
+            return document.getElementById('video-frame').src;
+        }, VIDEO_ID);
+        check('clicking a history entry plays that video again', embed(src).path === `/embed/${VIDEO_ID}`, src);
+        await app().evaluate((id) => document.querySelector(`.hist-item[data-video-id="${id}"][data-playlist-id=""]`).click(), VIDEO_ID);
+        check('replaying an entry (twice) does not duplicate it', beforeClick === 1 && (await rows(VIDEO_ID)) === 1, { beforeClick, after: await rows(VIDEO_ID) });
+        const title = await until(() => app().evaluate((id) => { const t = document.querySelector(`.hist-item[data-video-id="${id}"] .hist-title`)?.textContent; return t && t.startsWith('Title') ? t : null; }, VIDEO_ID), 8000);
+        check('titles come from oEmbed / the player', title === `Title ${VIDEO_ID}`, String(title));
+    }
 
-    const afterClick = await f.evaluate((expectedId) => Array.from(document.querySelectorAll('.hist-title')).filter((el) => el.textContent === expectedId).length, VIDEO_ID);
-    check('clicking a history entry does not add a duplicate row for that exact entry', afterClick === beforeClick, { beforeClick, afterClick });
-    // Click the SAME row again (same identity twice in a row) — the clearest form of the
-    // reported bug — and confirm the count still doesn't grow.
-    await f.evaluate((expectedId) => {
-      const items = Array.from(document.querySelectorAll('.hist-item'));
-      const target = items.find((el) => el.querySelector('.hist-title')?.textContent === expectedId);
-      if (target) target.click();
-    }, VIDEO_ID);
-    const afterSecondClick = await f.evaluate((expectedId) => Array.from(document.querySelectorAll('.hist-title')).filter((el) => el.textContent === expectedId).length, VIDEO_ID);
-    check('clicking it again still does not duplicate it', afterSecondClick === beforeClick, { beforeClick, afterSecondClick });
-  }
+    // ── Playlists ──
+    await app().evaluate(() => { document.getElementById('url-input').focus(); });
+    await app().fill('#url-input', `https://youtu.be/${A} ${A}, https://www.youtube.com/watch?v=${B} not-a-link`);
+    await app().click('#add-btn', { force: true });
+    await sleep(300);
+    let lib = await vfsJSON(`${DATA}/playlists.json`);
+    const msg = await app().evaluate(() => document.getElementById('msg-row').textContent);
+    check('Add takes several links at once, deduped, into a new playlist', lib?.playlists?.length === 1 && JSON.stringify(lib.playlists[0].videos.map(v => v.id)) === JSON.stringify([A, B]) && msg.includes('Added 2 videos') && msg.includes('skipped'), { lib: lib?.playlists, msg });
 
-  check('no uncaught page errors during the run', pageErrors.length === 0, pageErrors);
+    await app().click('#new-list', { force: true });
+    await app().fill('.nav-input', 'Focus');
+    await app().press('.nav-input', 'Enter');
+    await sleep(200);
+    await app().fill('#url-input', `${A}\n${B}\n${C}`.replace(/\n/g, ' '));
+    await app().click('#add-btn', { force: true });
+    await sleep(300);
+    lib = await vfsJSON(`${DATA}/playlists.json`);
+    const focus = lib.playlists.find(p => p.name === 'Focus');
+    const active = await app().evaluate(() => document.querySelector('.nav.active .name')?.textContent);
+    check('a new playlist from the sidebar gets the next Add', active === 'Focus' && JSON.stringify(focus?.videos.map(v => v.id)) === JSON.stringify([A, B, C]), { active, focus });
 
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'youtube-player.png') });
-  const f = findFrame();
-  if (f) {
-    const frameEl = await f.frameElement();
-    await frameEl.screenshot({ path: path.join(SCREENSHOT_DIR, 'youtube-player-app.png') }).catch(() => {});
-  }
+    await app().click('.head .btn.primary', { force: true }); // Play all
+    await sleep(300);
+    const first = await playingId();
+    const nowTitle = await until(() => app().evaluate((id) => { const t = document.querySelector('#now-title b').textContent; return t === `Title ${id}` ? t : null; }, A), 8000);
+    const playingRow = await app().evaluate(() => document.querySelector('.track.is-playing')?.dataset.videoId);
+    check('Play all starts the first video, shown as now playing', first === A && !!nowTitle && playingRow === A, { first, nowTitle, playingRow });
 
-  console.log(`\n${pass} passed, ${fail} failed`);
-  await browser.close();
-  process.exit(fail === 0 ? 0 : 1);
-})();
+    await endVideo(A);
+    const second = await until(async () => ((await playingId()) === B ? B : null), 8000);
+    check('when a video ends, the next one plays', second === B, String(await playingId()));
+
+    await app().click('#next-btn', { force: true });
+    await sleep(200);
+    check('Next skips to the following video', (await playingId()) === C, String(await playingId()));
+
+    await endVideo(C);
+    await sleep(800);
+    check('at the end of the playlist (no Repeat) it stops', (await playingId()) === C, String(await playingId()));
+
+    await app().click('#repeat-btn', { force: true });
+    await app().click('#prev-btn', { force: true });
+    await sleep(200);
+    await app().click('#next-btn', { force: true });
+    await sleep(200);
+    await endVideo(C);
+    const wrapped = await until(async () => ((await playingId()) === A ? A : null), 8000);
+    check('with Repeat on, the last video ends into the first', wrapped === A, String(await playingId()));
+
+    {
+        const f = await until(async () => player(A), 8000);
+        await until(() => f.evaluate(() => !!window.__ready), 8000);
+        await sleep(300);
+        await app().click('#toggle-btn', { force: true });
+        await sleep(300);
+        const cmds = await f.evaluate(() => window.__cmds);
+        const label = await app().evaluate(() => document.getElementById('toggle-btn').getAttribute('aria-label'));
+        check('the play/pause button pauses the player (embed API command)', cmds.includes('pauseVideo') && label === 'Play', { cmds, label });
+    }
+    await page.screenshot({ path: `${OUT}/youtube-player-dark.png` });
+
+    await app().hover(`.track[data-video-id="${A}"]`, { force: true });
+    await app().click(`.track[data-video-id="${A}"] [aria-label="Move down"]`, { force: true });
+    await sleep(200);
+    lib = await vfsJSON(`${DATA}/playlists.json`);
+    check('Move down reorders the playlist (saved)', JSON.stringify(lib.playlists.find(p => p.name === 'Focus').videos.map(v => v.id)) === JSON.stringify([B, A, C]));
+
+    await app().click(`.track[data-video-id="${C}"] [aria-label="Remove from playlist"]`, { force: true });
+    await sleep(200);
+    const afterRemove = (await vfsJSON(`${DATA}/playlists.json`)).playlists.find(p => p.name === 'Focus').videos.length;
+    await app().click('#toast button', { force: true });
+    await sleep(200);
+    const afterUndo = (await vfsJSON(`${DATA}/playlists.json`)).playlists.find(p => p.name === 'Focus').videos.map(v => v.id);
+    check('Remove takes a video out, and Undo puts it back', afterRemove === 2 && JSON.stringify(afterUndo) === JSON.stringify([B, A, C]), { afterRemove, afterUndo });
+
+    // Drag a recently played video onto the other playlist in the sidebar.
+    await app().evaluate(() => window.__youtubePlayerApp.select('history'));
+    await app().evaluate(() => { window.__dt = new DataTransfer(); });
+    const fire = (sel, type) => app().evaluate(({ sel, type }) => document.querySelector(sel).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: window.__dt })), { sel, type });
+    const target = await app().evaluate(() => [...document.querySelectorAll('.lists .nav')].find(n => n.textContent.includes('My playlist')).dataset.list);
+    await fire(`.hist-item[data-video-id="${VIDEO_ID}"][data-playlist-id=""]`, 'dragstart');
+    await fire(`.lists .nav[data-list="${target}"]`, 'dragover');
+    await fire(`.lists .nav[data-list="${target}"]`, 'drop');
+    await fire(`.hist-item[data-video-id="${VIDEO_ID}"][data-playlist-id=""]`, 'dragend');
+    await sleep(200);
+    lib = await vfsJSON(`${DATA}/playlists.json`);
+    const mine = lib.playlists.find(p => p.name === 'My playlist').videos.map(v => v.id);
+    check('dragging a recent video onto a playlist adds it', mine.includes(VIDEO_ID) && mine.length === 3, mine);
+
+    await app().evaluate((id) => window.__youtubePlayerApp.select(id), lib.playlists.find(p => p.name === 'Focus').id);
+    await setMode('light');
+    const look = await app().evaluate(() => ({ attr: document.documentElement.getAttribute('data-appearance'), text: getComputedStyle(document.querySelector('.head h2')).color, bg: getComputedStyle(document.body).backgroundColor }));
+    check('follows light mode (transparent page, dark text)', look.attr === 'light' && lum(look.text) < 0.35 && look.bg === 'rgba(0, 0, 0, 0)', look);
+    await page.screenshot({ path: `${OUT}/youtube-player-light.png` });
+    await setMode('dark');
+
+    check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+} catch (err) {
+    failed++;
+    console.log('FAIL  unexpected error —', String(err.message).slice(0, 900));
+}
+
+await browser.close();
+console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED');
+process.exit(failed ? 1 : 0);

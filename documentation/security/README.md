@@ -3,7 +3,7 @@
 | Document | What it holds |
 |---|---|
 | [audit.md](audit.md) | Findings (KRN / BOOT / WIN / NET / APP), each with location, exploit, fix and test idea |
-| [decisions.md](decisions.md) | Design decisions D1–D16 — the sandbox architecture and why |
+| [decisions.md](decisions.md) | Design decisions D1–D18 — the sandbox architecture and why |
 | [runtime-spec.md](runtime-spec.md) | Phase-2 contract: app manifest, permissions, handshake, RPC methods, code delivery, SDK |
 | [/TODO.md](../../TODO.md) | The plan: phases, tasks, owners, progress |
 | `testing/scripts/security/` | Playwright regression suite — one test per finding |

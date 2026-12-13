@@ -52,7 +52,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/image-viewer/main.js",
-          "sha256": "2ba84f52cb569ccf6df6e2c4331c9fc2eb78d7afdfa32780a6d20f223bdf8238"
+          "sha256": "030caeb1553ced1a69fd232b2e6ff814691381b47e389e57685ac32a3e32d8b2"
         }
       ],
       "main": "main.js"
@@ -106,7 +106,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/app-drawer/main.js",
-          "sha256": "b4cd0457ae73b0c366ad70524ac1fce76064ea654488ee39e43273c5047425e7"
+          "sha256": "664f73b11323768d8ef8117ff4fa4be210386fc6c01112b73feaefa9da25519c"
         }
       ],
       "main": "main.js"
@@ -165,7 +165,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/spotlight/main.js",
-          "sha256": "67634dbfac286619a0430a2f23519cb253dd1e7934ddf52187dc7e0a007d005d"
+          "sha256": "d3a72dcef128f431a4a60803fdc7bdca0af2542fc9f69fd9bfc4fd2357c9a289"
         }
       ],
       "main": "main.js"
@@ -173,8 +173,8 @@
     {
       "id": "task-manager",
       "name": "Task Manager",
-      "description": "Monitor and manage running processes, memory usage, and system resources.",
-      "version": "1.0.0",
+      "description": "See the open windows and the system services: show, end or force quit a window, start, stop or restart a service and read its log, and watch memory, responsiveness, frame rate and storage live.",
+      "version": "2.0.0",
       "icon": "monitor_heart",
       "category": "System",
       "author": "bootstrapper-js",
@@ -183,7 +183,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/task-manager/main.js",
-          "sha256": "b4159d40217b34e9367e6d19dc89d13d41f62382c75cdf9137e95c8283b70c47"
+          "sha256": "d92393910be8b5062c25923e084254d842f0e782f47e219e730719b5bac22262"
         }
       ],
       "main": "main.js"
@@ -191,8 +191,8 @@
     {
       "id": "dev-utils",
       "name": "Dev Utils",
-      "description": "All-in-one developer utilities: JWT decoder, Base64, URL encode, SHA hash, UUID generator, color picker, and timestamp converter.",
-      "version": "1.0.0",
+      "description": "Developer tools in one window: JSON formatter and validator, Base64, URL encoding, JWT decoder, SHA hashes, UUIDs, timestamps, colors, and image and PDF helpers. Code editors by CodeMirror.",
+      "version": "2.0.0",
       "icon": "handyman",
       "category": "Dev",
       "author": "bootstrapper-js",
@@ -201,7 +201,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/dev-utils/main.js",
-          "sha256": "cd1e9cc3fbb310006bd5a2678b01eb66fe9e0f00188a89383e894a4bf1a33dfd"
+          "sha256": "d1b9e09cbec799166f4cb25a5db0a31e950b2ea86dbd381cd84574ed377944a7"
         }
       ],
       "main": "main.js"
@@ -530,8 +530,8 @@
     {
       "id": "csv-viewer",
       "name": "Spreadsheet",
-      "description": "CSV viewer with sortable columns and basic filtering.",
-      "version": "1.0.0",
+      "description": "View and edit CSV and TSV files: formulas, sorting, filters, copy and paste, undo. Unsaved edits are kept as a draft.",
+      "version": "2.0.0",
       "icon": "table_chart",
       "category": "Office",
       "author": "bootstrapper-js",
@@ -540,7 +540,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/csv-viewer/main.js",
-          "sha256": "c6bd5757deeaea45c35048685454e4678ea956f95c1beac6eceae2f6913d05dd"
+          "sha256": "2b46512bd697cde0f136027354841c2842892313db007a12ad1421a557769268"
         }
       ],
       "main": "main.js"
@@ -571,8 +571,8 @@
     {
       "id": "bookmarks",
       "name": "Bookmarks",
-      "description": "Browser bookmarks manager. Save, organize, and open URLs stored in the VFS.",
-      "version": "1.0.0",
+      "description": "Save links, files and folders, sorted into groups. Open links in a window, a new browser tab or an app that handles them (YouTube links in YouTube Player); search, list or grid view, drag to reorder.",
+      "version": "2.0.0",
       "icon": "bookmarks",
       "category": "Web",
       "author": "bootstrapper-js",
@@ -581,7 +581,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/bookmarks/main.js",
-          "sha256": "623b1ff4d7bc6738f3a2f87c272e1e3e5d344ee68db382af8733ca3642428d59"
+          "sha256": "133b4b54f67d6f07d4c79269adab07a0adb5d2c7be976cd1edf7a65b9e69ee0d"
         }
       ],
       "main": "main.js"
@@ -635,8 +635,8 @@
     {
       "id": "remote-machines",
       "name": "Remote Machines",
-      "description": "Machines reached over SSH through the workspace-ssh bridge: saved connections, terminals on the machine or inside its LXD / Incus containers, and a file browser that copies to and from Files.",
-      "version": "1.0.0",
+      "description": "Machines reached over SSH through the workspace-ssh bridge: saved connections, terminals on the machine or inside its LXD / Incus containers, a file browser that copies to and from Files, and a live monitor. Glass window, light and dark.",
+      "version": "2.0.0",
       "icon": "lan",
       "category": "Network",
       "author": "bootstrapper-js",
@@ -645,12 +645,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/remote-machines/main.js",
-          "sha256": "4860f3963bd6caa44b2d69307d54e82a5e1b15d153afa031be2e27adb34daac0"
+          "sha256": "2a55f8717e1c81416658413ed6fc4feb2281190ed26fc093f345e941f0efd81c"
         },
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/remote-machines/main.html",
-          "sha256": "10684aa57119347c8a38673d3c61fa9e1d9907bf5ffe8b3de6909f8fa9132f62"
+          "sha256": "c9ce5d76d5c7bbda2e00b8189d99fb485ca749c72c9e62aba4c0ffd22bf04a0b"
         }
       ],
       "main": "main.js"
@@ -658,8 +658,8 @@
     {
       "id": "youtube-player",
       "name": "YouTube Player",
-      "description": "Paste a YouTube video or playlist link and watch it in an embedded player, with a small recently-played history.",
-      "version": "1.0.0",
+      "description": "Watch YouTube links and build your own playlists: thumbnails and titles, play all, shuffle, repeat and auto-advance, plus a recently-played list.",
+      "version": "2.0.0",
       "icon": "smart_display",
       "category": "Media",
       "author": "bootstrapper-js",
@@ -668,12 +668,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/youtube-player/main.js",
-          "sha256": "93c9ea0aae43e8ad2ecaedf28567e2812186451c3a34df5c83a0b0192fd4c952"
+          "sha256": "baa0d1c631d3fbc767028b46ae93ece6ead6c691f5b6d045acb7e2ec21f4afaa"
         },
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/youtube-player/main.html",
-          "sha256": "5c2b49bf2e93b956b6bededa83944b60042f81de0753241c9ed358933e359d4c"
+          "sha256": "cc4eafc50ccf1011713cfb7e9c2b502ae1fd3198d30c094bc162f2a2ea940305"
         }
       ],
       "main": "main.js"
@@ -1154,8 +1154,8 @@
     {
       "id": "notebook",
       "name": "Notebook",
-      "description": "Jupyter-style Python notebook. Run code cells with Pyodide, render markdown, open/save .ipynb files from the VFS.",
-      "version": "1.0.0",
+      "description": "Jupyter-style Python notebook that runs in your browser (Pyodide): code and text cells, live output, results and tables, an outline, keyboard shortcuts, and .ipynb files from the VFS.",
+      "version": "2.0.0",
       "icon": "menu_book",
       "category": "Development",
       "author": "bootstrapper-js",
@@ -1164,12 +1164,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/notebook/main.js",
-          "sha256": "04954f8423cddac2608896e65c009c209969f24d54ad2d00f4214087e514de5e"
+          "sha256": "a29e0555109c09e3ed929a802ccda24c5a295fb7d690e58a46a741ce1cabecf8"
         },
         {
           "dest": "notebook.html",
           "src": "/public/mount/opt/apps/notebook/notebook.html",
-          "sha256": "387836b6b4b7d65bbdf3db0f58f7603822e1329fd774408f8ca67574a82e2926"
+          "sha256": "c4da560277eaddb7186f5b4d0a90320fd35aa3882b8e5a5441d77ceb6bfe01f2"
         }
       ],
       "main": "main.js"
@@ -1233,12 +1233,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/audio-player/main.js",
-          "sha256": "7755e84fce80f8571d6f073c356918f14ca8bb41a60503839f496e36ac880eb4"
+          "sha256": "2850ea49faed0b37718fbb31c8e1c690870887caaf41be6d1190fb20b7f76de8"
         },
         {
           "dest": "player.html",
           "src": "/public/mount/opt/apps/audio-player/player.html",
-          "sha256": "26011fa6a6132be7afbdf0e99fc5fb393816adbd59cf07a50e398e060f3cfd42"
+          "sha256": "7d0c6cf6a1e95c9c4829a144d56c2d166cc946f3a1150dcdce5b3eb95de29de2"
         }
       ],
       "main": "main.js"
@@ -1269,8 +1269,8 @@
     {
       "id": "vector-store",
       "name": "Vector Store",
-      "description": "In-browser vector database: add text rows, embed with Transformers.js, visualize in 3D (PCA), and run KNN semantic queries. Projects persisted to VFS.",
-      "version": "1.0.0",
+      "description": "In-browser vector store: add or import text, embed it with Transformers.js, explore it on a 3D map (PCA) and search it by meaning. Projects are saved in the VFS.",
+      "version": "2.1.0",
       "icon": "scatter_plot",
       "category": "AI",
       "author": "bootstrapper-js",
@@ -1279,12 +1279,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/vector-store/main.js",
-          "sha256": "07306b9668f08edb0fc65b4b1e0a36687f66f6f663e0476366366342437c4bb8"
+          "sha256": "1edd1da360a2e7f350b205de0f6d18e9b5696c6fcee94cb75878ec4365693ee2"
         },
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/vector-store/main.html",
-          "sha256": "ceed9e5ca1cd361ea8124a2184f55659c10deed10ff92ec73d5a7aed3461f3c1"
+          "sha256": "199ab904eb8b9ec70d285bfc467819d4d146f05c191fbff8803cac5867b1e898"
         }
       ],
       "main": "main.js"

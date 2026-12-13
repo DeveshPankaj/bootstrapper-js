@@ -43,6 +43,14 @@ Send SIGKILL to a running window. Immediately removes the window DOM with no cal
 platform.host.callCommand('process.sigkill', 42);
 ```
 
+### `process.focus(pid)`
+
+Show a running window: restore it if it's minimized and bring it to the front, as clicking it in the dock does. Task Manager's "Show" uses it.
+
+```javascript
+platform.host.callCommand('process.focus', 42);
+```
+
 ### `process.send-message(pid, message)`
 
 Send an arbitrary message to a running process. The message is:
@@ -308,15 +316,34 @@ Source: VFS app (python.html / python.js)
 
 ### `ui.task-manager(body, props)`
 
-Interactive process/task manager. Shows running processes, uptime, and services. Equivalent of a GUI `htop`.
+Task Manager. Lists systemd (PID 1), the open windows and the systemd services, sortable, searchable, flat or as a tree. A details pane shows a window (`process.focus`), ends it (`process.kill`) or force quits it (`process.sigkill`, after a confirmation). For a service it can start, stop or restart it, switch "Start at boot" (`systemd.enable`/`disable`) and show its log (`systemd.journal`). The Performance tab charts the desktop's JS heap, responsiveness (timer delay and long tasks) and frame rate over the last minute, and shows storage use.
 
-Source: VFS app (task-manager.js)
+Source: registry app (`/opt/apps/task-manager/main.js`)
 
 ### `ui.csv-viewer(body, props, path?)`
 
-CSV file viewer with a grid/table layout.
+Spreadsheet: view and edit a CSV or TSV file (`path`), or start with the welcome screen (New, Open, unsaved drafts, recent files) when there's none. It's the system default for `.csv` and declares `.csv` and `.tsv` (`fileExtensions`).
 
-Source: VFS app (csv-viewer.js)
+- A cell grid that renders only the rows and columns in view, with an optional frozen header row (guessed on open, remembered per file).
+- Type to edit, or use the formula bar. Copy, cut and paste use tab-separated text. Undo and redo. Rows and columns can be inserted and deleted.
+- Formulas (`=A1*2`, `=SUM(B2:B9)`, `=IF(C2>10,"big","small")`, …) run on the app's own parser, never `eval`. References follow inserted and deleted rows and columns and pasted cells.
+- Sorting by a column is an undoable edit. Column filters (`>5`, `=exact`, `<>x`) and a search narrow the rows shown, but Save always writes every row.
+- A file keeps its delimiter, line endings and BOM. Unsaved edits are kept as a draft in `~/.local/share/spreadsheet/recovery` and offered back when the file opens again.
+
+Source: registry app (`/opt/apps/csv-viewer/main.js`)
+
+### `ui.remote-machines(body, props)`
+
+Remote Machines: machines reached over SSH through the workspace-ssh bridge on your computer. It opens in a 1040×680 glass window that follows the OS light / dark appearance.
+
+- Saved machines, each with its host key confirmed on first contact. Sign-ins are encrypted in this browser when remembered.
+- A file browser with sorting, a filter, keyboard selection, uploads and downloads, and copies to and from Files. A connected machine is also mounted at `/mnt/ssh/<name>`.
+- Terminals on the machine or inside its LXD / Incus containers. Container start, stop and restart.
+- A live monitor (CPU, memory, swap, disk, network, load, each core, busiest processes) for Linux machines.
+
+See `documentation/apps/remote-machines.md`.
+
+Source: registry app (`/opt/apps/remote-machines/main.js`)
 
 ### `ui.diff(body, props)`
 

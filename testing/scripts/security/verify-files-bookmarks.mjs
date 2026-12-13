@@ -39,7 +39,7 @@ try {
   const openBookmarks = async () => {
     await closeAllWindows(page);
     await page.evaluate(() => window.platform.host.openWindow('ui.bookmarks'));
-    return findFrame(page, 'h2:text-is("Bookmarks")');
+    return findFrame(page, '.bm-root .bm-scroll');
   };
 
   // Normal click → Browser window with the URL.

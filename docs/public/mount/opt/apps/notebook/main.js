@@ -1,51 +1,87 @@
+// Notebook: a Jupyter-style Python notebook (Pyodide) in notebook.html, registered as
+// command('ui.notebook'). Opens .ipynb files from the vfs (main.js passes the path), and
+// reaches the vfs through the bridge below (window.__nbBridge in the page, also usable from
+// Python: `from js import window; window.__nbBridge.readFile(...)`).
 const platform = window.platform;
 const _APP_DIR = platform._appDir || '/opt/apps/notebook';
 const NOTEBOOK_HTML = `/(sw)${_APP_DIR}/notebook.html`;
 
 const run = (body, props, filePath) => {
   if (!body) {
-    platform.host.execCommand(
-      "service('001-core.layout','open-window')(command('ui.notebook'))",
-      platform
-    );
+    platform.host.openWindow('ui.notebook');
     return;
   }
 
   Object.assign(body.style, { margin: '0', padding: '0', overflow: 'hidden', height: '100%' });
+  // Spatial glass look, light or dark (Settings › Window Manager › Themes › Mode): the
+  // window paints the glass; the page is transparent and follows the mode.
+  if (typeof props.setWindowMaterial === 'function') props.setWindowMaterial('glass');
+  const appearance = () => (platform.host.getAppearance ? platform.host.getAppearance() : 'dark');
 
   const iframe = document.createElement('iframe');
-  iframe.src = NOTEBOOK_HTML;
-  iframe.style.cssText = 'width:100%;height:100%;border:none;display:block;';
+  // The hash only tells the page its first appearance, so it doesn't flash the wrong one.
+  iframe.src = `${NOTEBOOK_HTML}#${appearance()}`;
+  iframe.style.cssText = 'width:100%;height:100%;border:none;display:block;background:transparent;';
+  iframe.setAttribute('allowtransparency', 'true');
   body.appendChild(iframe);
 
-  const filename = filePath ? filePath.split('/').pop() : 'Untitled.ipynb';
-  props.setTitle(filename);
+  const applyAppearance = (a) => {
+    try { iframe.contentDocument && iframe.contentDocument.documentElement.setAttribute('data-appearance', a); } catch (_) {}
+  };
+  const appearanceSub = platform.host.appearance$?.subscribe(applyAppearance);
+
+  const path = typeof filePath === 'string' && filePath ? filePath : null;
+  props.setTitle(path ? path.split('/').pop() : 'Untitled.ipynb');
   props.setWindowView(true);
+  // Room for the outline and a readable cell column.
+  try {
+    const r = props.getBoundingClientRect();
+    const vw = platform.window.innerWidth, vh = platform.window.innerHeight;
+    const width = Math.min(1080, vw - 16), height = Math.min(760, vh - 16);
+    props.setBoundingClientRect({ left: Math.max(8, Math.min(r.left, vw - width - 8)), top: Math.max(8, Math.min(r.top, vh - height - 8)), width, height });
+  } catch (_) {}
 
   iframe.addEventListener('load', () => {
+    applyAppearance(appearance());
     const fs = platform.host.getFS();
 
     const bridge = {
-      readFile(path) {
-        try { return fs.readFileSync(path, 'utf8'); } catch { return null; }
+      readFile(p) {
+        try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
       },
-      writeFile(path, content) {
+      writeFile(p, content) {
         try {
-          const dir = path.slice(0, path.lastIndexOf('/'));
+          const dir = p.slice(0, p.lastIndexOf('/'));
           if (dir && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-          fs.writeFileSync(path, content, 'utf8');
+          fs.writeFileSync(p, content, 'utf8');
           return true;
         } catch (e) {
           console.error('[notebook] writeFile', e);
           return false;
         }
       },
-      existsFile(path) {
-        try { return fs.existsSync(path); } catch { return false; }
+      existsFile(p) {
+        try { return fs.existsSync(p); } catch { return false; }
+      },
+      isDir(p) {
+        try { return fs.statSync(p).isDirectory(); } catch { return false; }
+      },
+      // [{ name, isDir }] for the Open/Save dialogs, or null if it can't be read.
+      listDir(p) {
+        try {
+          return fs.readdirSync(p).map((name) => {
+            let isDir = false;
+            try { isDir = fs.statSync(p === '/' ? `/${name}` : `${p}/${name}`).isDirectory(); } catch {}
+            return { name, isDir };
+          });
+        } catch { return null; }
+      },
+      normalizePath(p) {
+        try { return platform.host.pathPolicy.normalizePath(String(p)); } catch { return null; }
       },
       // setTitle persists because props is a plain JS object (not a Pyodide borrowed proxy)
       setTitle(t) { props.setTitle(t); },
-      initialFile: filePath || null,
+      initialFile: path,
     };
 
     iframe.contentWindow.__nbBridge = bridge;
@@ -54,6 +90,10 @@ const run = (body, props, filePath) => {
       iframe.contentWindow.__nbInit(bridge);
     }
   });
+
+  const cleanup = () => appearanceSub?.unsubscribe();
+  if (typeof props.onDestroy === 'function') props.onDestroy(cleanup);
+  else body.ownerDocument.defaultView.addEventListener('pagehide', cleanup);
 };
 
 platform.host.registerCommand('ui.notebook', run, {

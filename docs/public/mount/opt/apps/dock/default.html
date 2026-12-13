@@ -15,19 +15,28 @@ html, body {
   align-items: flex-end;
   justify-content: center;
   padding-bottom: 8px;
-  font-family: system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
 }
+/* Spatial glass pill; light or dark with the desktop (the layout sends 'ui.appearance'). */
 #dock {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 6px 10px;
-  background: rgba(20, 20, 22, 0.78);
+  background: rgba(40, 40, 46, 0.80);
   backdrop-filter: blur(28px) saturate(160%);
   -webkit-backdrop-filter: blur(28px) saturate(160%);
-  border: 1px solid rgba(255,255,255,0.10);
-  border-radius: 18px;
+  border: none;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14), inset 0 1px 0 rgba(255,255,255,0.22);
+  border-radius: 22px;
 }
+:root[data-appearance="light"] #dock { background: rgba(250, 250, 252, 0.86); box-shadow: inset 0 0 0 1px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.9); }
+:root[data-appearance="light"] .sep { background: rgba(0,0,0,0.10); }
+:root[data-appearance="light"] .item:hover { background: rgba(0,0,0,0.06); }
+:root[data-appearance="light"] .item.active { background: rgba(0,0,0,0.08); }
+:root[data-appearance="light"] .item .icon { color: rgba(0,0,0,0.78); }
+:root[data-appearance="light"] .item.active .icon { color: #000; }
+:root[data-appearance="light"] .dot { background: rgba(0,0,0,0.6); }
 .sep {
   width: 1px;
   height: 32px;
@@ -42,7 +51,7 @@ html, body {
   align-items: center;
   gap: 2px;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 14px;
   padding: 4px 6px;
   transition: background 0.12s, transform 0.15s cubic-bezier(.34,1.56,.64,1);
   user-select: none;
@@ -119,6 +128,10 @@ html, body {
     dock.style.borderRadius = r + 'px';
     dock.style.opacity = op;
   }
+
+  ipc.on('ui.appearance', function(a) {
+    document.documentElement.setAttribute('data-appearance', a === 'light' ? 'light' : 'dark');
+  });
 
   ipc.on('dock.settingChanged', function(d) {
     var entry = SCHEMA.find(function(e){return e.key===d.key;});

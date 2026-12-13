@@ -1,340 +1,53 @@
+// Dev Utils: everyday developer tools in one window (JSON, Base64, URL, JWT, hashes, UUIDs,
+// timestamps, colors, and image / PDF helpers). A React app rendered into its window's
+// document. The text tools use CodeMirror 5, loaded into that document (see loadCodeMirror).
 const platform = window.platform;
 const React = platform.getService('React');
 const { createRoot } = platform.getService('ReactDOM');
-const { useState, useCallback, useRef, useEffect } = React;
+const { useState, useEffect, useRef, useMemo, useContext, createContext } = React;
 
-const FONT_URL = 'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0';
-
-const CSS = `
-* { box-sizing: border-box; }
-.du-root {
-  display: flex; height: 100%; font-family: system-ui, -apple-system, sans-serif;
-  font-size: 13.5px; color: #1c1c1e; background: #fff; overflow: hidden;
-}
-.du-sidebar {
-  width: 180px; flex-shrink: 0; padding: 12px 8px; border-right: 1px solid #e0dbd4;
-  display: flex; flex-direction: column; gap: 2px; background: #faf9f7; overflow-y: auto;
-}
-.du-sidebar-label {
-  font-size: 10px; font-weight: 600; color: #999; text-transform: uppercase;
-  letter-spacing: 0.06em; padding: 6px 10px 4px; margin-top: 4px;
-}
-.du-nav {
-  display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px;
-  cursor: pointer; color: #3a3a3c; font-size: 13px; font-weight: 500; user-select: none;
-}
-.du-nav:hover { background: #f0ede9; }
-.du-nav.active { background: #c4a478; color: #fff; }
-.du-nav .material-symbols-outlined { font-size: 18px; }
-.du-main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-.du-header {
-  padding: 14px 20px 10px; border-bottom: 1px solid #e0dbd4; flex-shrink: 0;
-  font-size: 15px; font-weight: 600;
-}
-.du-body { flex: 1; overflow-y: auto; padding: 16px 20px; }
-.du-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
-.du-label { font-size: 11px; font-weight: 600; color: #888; text-transform: uppercase; letter-spacing: 0.04em; }
-.du-input, .du-textarea {
-  width: 100%; padding: 8px 10px; border: 1px solid #d4d0ca; border-radius: 6px;
-  font-family: 'SF Mono', Menlo, monospace; font-size: 12.5px; color: #1c1c1e;
-  background: #faf9f7; outline: none; resize: vertical;
-}
-.du-input:focus, .du-textarea:focus { border-color: #c4a478; box-shadow: 0 0 0 2px rgba(196,164,120,.15); }
-.du-textarea { min-height: 80px; }
-.du-btn {
-  display: inline-flex; align-items: center; gap: 5px; padding: 6px 14px; border: 1px solid #d4d0ca;
-  border-radius: 6px; background: #fff; color: #3a3a3c; font-size: 12px; font-weight: 600;
-  cursor: pointer;
-}
-.du-btn:hover { background: #f5f2ee; }
-.du-btn.primary { background: #c4a478; color: #fff; border-color: #c4a478; }
-.du-btn.primary:hover { background: #b8956a; }
-.du-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.du-output {
-  background: #f5f2ee; border: 1px solid #e0dbd4; border-radius: 6px; padding: 10px 12px;
-  font-family: 'SF Mono', Menlo, monospace; font-size: 12px; white-space: pre-wrap;
-  word-break: break-all; min-height: 36px; color: #333;
-}
-.du-color-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.du-color-preview {
-  width: 48px; height: 48px; border-radius: 8px; border: 1px solid #d4d0ca;
-  flex-shrink: 0; cursor: pointer; position: relative;
-}
-.du-color-preview input[type=color] {
-  position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
-}
-.du-color-values { display: flex; flex-direction: column; gap: 4px; font-family: 'SF Mono', Menlo, monospace; font-size: 12px; }
-.du-dropzone {
-  border: 2px dashed #d4d0ca; border-radius: 8px; padding: 24px; text-align: center;
-  color: #999; font-size: 13px; cursor: pointer; transition: border-color .15s, background .15s;
-}
-.du-dropzone:hover, .du-dropzone.dragover { border-color: #c4a478; background: rgba(196,164,120,.06); }
-.du-dropzone input[type=file] { display: none; }
-.du-thumb-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.du-thumb {
-  width: 64px; height: 64px; border-radius: 6px; border: 1px solid #d4d0ca;
-  object-fit: cover; background: #f5f2ee;
-}
-.du-file-item {
-  display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #f5f2ee;
-  border-radius: 6px; font-size: 12px; margin-bottom: 4px;
-}
-.du-file-item .du-file-remove {
-  margin-left: auto; cursor: pointer; color: #c44; font-size: 16px; border: none; background: none; padding: 0 4px;
-}
-.du-preview-img {
-  max-width: 100%; max-height: 200px; border-radius: 6px; border: 1px solid #d4d0ca; margin-top: 8px; cursor: zoom-in;
-}
-.du-lightbox {
-  position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.85);
-  display: flex; align-items: center; justify-content: center; cursor: zoom-out;
-}
-.du-lightbox img {
-  max-width: none; max-height: none; transition: transform .15s ease; transform-origin: center;
-  border-radius: 4px; box-shadow: 0 4px 32px rgba(0,0,0,.5);
-}
-.du-lb-controls {
-  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10000;
-  display: flex; gap: 6px; background: rgba(30,30,30,.8); border-radius: 8px; padding: 6px 10px;
-}
-.du-lb-controls button {
-  border: none; background: transparent; color: #fff; font-size: 20px; cursor: pointer;
-  width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
-}
-.du-lb-controls button:hover { background: rgba(255,255,255,.15); }
-.du-lb-zoom { color: rgba(255,255,255,.6); font-size: 12px; display: flex; align-items: center; padding: 0 6px;
-}
-`;
-
-const TOOLS = [
-  { id: 'base64',    name: 'Base64',     icon: 'code' },
-  { id: 'url',       name: 'URL Encode', icon: 'link' },
-  { id: 'jwt',       name: 'JWT Decode', icon: 'token' },
-  { id: 'hash',      name: 'Hash',       icon: 'fingerprint' },
-  { id: 'uuid',      name: 'UUID',       icon: 'key' },
-  { id: 'timestamp', name: 'Timestamp',  icon: 'schedule' },
-  { id: 'color',     name: 'Color',      icon: 'palette' },
-  { id: 'json',      name: 'JSON',       icon: 'data_object' },
-  { id: 'resize',    name: 'Resize Image', icon: 'photo_size_select_large' },
-  { id: 'img2pdf',   name: 'Image → PDF',  icon: 'picture_as_pdf' },
-  { id: 'joinpdf',   name: 'Join PDFs',    icon: 'merge' },
+// ── CodeMirror ───────────────────────────────────────────────────────────────
+// Exact versions with SRI (audit APP-11), the same build the Notebook uses. They're loaded
+// into the window's own document, next to the editors they build, once per window.
+const CM_FILES = [
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css', 'sha384-zaeBlB/vwYsDRSlFajnDd7OydJ0cWk+c2OWybl3eSUf6hW2EbhlCsQPqKr3gkznT'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.css', 'sha384-lENpJzDaUuHSHqXgx1AS0L3FWb6wmvqGlEMJQ7c/13RO5V/IB/rSu3R/o9Cdh+js'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js', 'sha384-ZYmwuq4n2gOcNxMSiJ6jyTj+BbIrilr7p6dlq6q5nmSWKmsH9UU4K1qqjycMkfmR'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js', 'sha384-g0o+WW9mdIxA7LaaCKTkRm0M5TVT+Bb4s9eocxPsI2G0Xm0POG9iD6G6qP1IIsfS'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js', 'sha384-LjCI3E8qhhxXZvu7+FCvqx9eZYSowFvuJ7z54KsgI/BDPGKEuysqCg/vYiKHvC4Y'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js', 'sha384-69mJoUoPPF/C7qPs6lLjvXvrt6w225+rmxWqGO3a1glVjITdnnwPQOtG9FRTd2Ni'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/display/placeholder.min.js', 'sha384-l05Wp1XtebCkGEIvEqqocN2o/YCyo0osxmJkB2k1cKkA29Au//d29LAph5kRro5I'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldcode.min.js', 'sha384-W02BpSarmulrXSlX8vGo+pIMmj77J5/466I8FNZUadgZnzCRDW0voXoe9lVELNx6'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.js', 'sha384-Ac/3zEI5dlnDOqcbGRHTFqD6PaE02DrexbwN3Gkp05zzHS/Lml381fYFxc/Ltg8T'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/brace-fold.min.js', 'sha384-zzWC7M208QkDtoZg1qnzYyhUoRgjEG1H/k7m0G5OZM5BT/NYyLFGO9EAfSEhMHPt'],
 ];
+function loadCodeMirror(doc) {
+  const win = doc.defaultView;
+  if (win.__duCodeMirror) return win.__duCodeMirror;
+  const add = ([url, integrity]) => new Promise((ok, fail) => {
+    const css = url.endsWith('.css');
+    const el = doc.createElement(css ? 'link' : 'script');
+    el.integrity = integrity;
+    el.crossOrigin = 'anonymous';
+    el.onload = ok;
+    el.onerror = () => fail(new Error(`couldn't load ${url.split('/').pop()}`));
+    if (css) { el.rel = 'stylesheet'; el.href = url; } else { el.async = false; el.src = url; }
+    doc.head.appendChild(el);
+  });
+  const core = (u) => u.endsWith('.css') || u.endsWith('/codemirror.min.js');
+  const p = (async () => {
+    // Styles and the core first: the mode and the add-ons need the CodeMirror global.
+    await Promise.all(CM_FILES.filter(([u]) => core(u)).map(add));
+    await Promise.all(CM_FILES.filter(([u]) => !core(u)).map(add));
+    return win.CodeMirror;
+  })();
+  win.__duCodeMirror = p;
+  p.catch(() => { if (win.__duCodeMirror === p) win.__duCodeMirror = null; });
+  return p;
+}
 
-const Icon = ({ name }) => <span className="material-symbols-outlined" style={{ fontSize: 18 }}>{name}</span>;
-
-// ── Base64 ──
-const Base64Tool = () => {
-  const [input, setInput] = useState('');
-  const [output, setOutput] = useState('');
-  const encode = () => { try { setOutput(btoa(unescape(encodeURIComponent(input)))); } catch (e) { setOutput('Error: ' + e.message); } };
-  const decode = () => { try { setOutput(decodeURIComponent(escape(atob(input)))); } catch (e) { setOutput('Error: ' + e.message); } };
-  return <>
-    <div className="du-row"><div className="du-label">Input</div><textarea className="du-textarea" value={input} onChange={e => setInput(e.target.value)} placeholder="Enter text or base64..." /></div>
-    <div className="du-actions"><button className="du-btn primary" onClick={encode}>Encode</button><button className="du-btn primary" onClick={decode}>Decode</button></div>
-    <div className="du-row" style={{ marginTop: 12 }}><div className="du-label">Output</div><div className="du-output">{output || '—'}</div></div>
-  </>;
-};
-
-// ── URL Encode ──
-const UrlTool = () => {
-  const [input, setInput] = useState('');
-  const [output, setOutput] = useState('');
-  const encode = () => setOutput(encodeURIComponent(input));
-  const decode = () => { try { setOutput(decodeURIComponent(input)); } catch (e) { setOutput('Error: ' + e.message); } };
-  return <>
-    <div className="du-row"><div className="du-label">Input</div><textarea className="du-textarea" value={input} onChange={e => setInput(e.target.value)} placeholder="URL or encoded string..." /></div>
-    <div className="du-actions"><button className="du-btn primary" onClick={encode}>Encode</button><button className="du-btn primary" onClick={decode}>Decode</button></div>
-    <div className="du-row" style={{ marginTop: 12 }}><div className="du-label">Output</div><div className="du-output">{output || '—'}</div></div>
-  </>;
-};
-
-// ── JWT Decode ──
-const JwtTool = () => {
-  const [input, setInput] = useState('');
-  const [header, setHeader] = useState('');
-  const [payload, setPayload] = useState('');
-  const decode = () => {
-    try {
-      const parts = input.trim().split('.');
-      if (parts.length < 2) { setHeader('Invalid JWT'); setPayload(''); return; }
-      const decodeB64 = s => decodeURIComponent(escape(atob(s.replace(/-/g,'+').replace(/_/g,'/'))));
-      setHeader(JSON.stringify(JSON.parse(decodeB64(parts[0])), null, 2));
-      setPayload(JSON.stringify(JSON.parse(decodeB64(parts[1])), null, 2));
-    } catch (e) { setHeader('Error: ' + e.message); setPayload(''); }
-  };
-  return <>
-    <div className="du-row"><div className="du-label">JWT Token</div><textarea className="du-textarea" value={input} onChange={e => setInput(e.target.value)} placeholder="Paste JWT token..." /></div>
-    <div className="du-actions"><button className="du-btn primary" onClick={decode}>Decode</button></div>
-    {header && <div className="du-row" style={{ marginTop: 12 }}><div className="du-label">Header</div><div className="du-output">{header}</div></div>}
-    {payload && <div className="du-row"><div className="du-label">Payload</div><div className="du-output">{payload}</div></div>}
-  </>;
-};
-
-// ── Hash ──
-const HashTool = () => {
-  const [input, setInput] = useState('');
-  const [results, setResults] = useState({});
-  const compute = async () => {
-    const enc = new TextEncoder().encode(input);
-    const res = {};
-    for (const algo of ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512']) {
-      try {
-        const buf = await crypto.subtle.digest(algo, enc);
-        res[algo] = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-      } catch (_) { res[algo] = 'Not available'; }
-    }
-    setResults(res);
-  };
-  return <>
-    <div className="du-row"><div className="du-label">Input</div><textarea className="du-textarea" value={input} onChange={e => setInput(e.target.value)} placeholder="Text to hash..." /></div>
-    <div className="du-actions"><button className="du-btn primary" onClick={compute}>Compute</button></div>
-    {Object.keys(results).length > 0 && Object.entries(results).map(([algo, hash]) => (
-      <div className="du-row" key={algo} style={{ marginTop: 8 }}><div className="du-label">{algo}</div><div className="du-output">{hash}</div></div>
-    ))}
-  </>;
-};
-
-// ── UUID ──
-const UuidTool = () => {
-  const [uuids, setUuids] = useState([]);
-  const [count, setCount] = useState(1);
-  const generate = () => {
-    const list = [];
-    for (let i = 0; i < count; i++) list.push(crypto.randomUUID());
-    setUuids(list);
-  };
-  useEffect(() => { generate(); }, []);
-  return <>
-    <div className="du-row">
-      <div className="du-label">Count</div>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <input className="du-input" type="number" min="1" max="100" value={count} onChange={e => setCount(Math.max(1, +e.target.value))} style={{ width: 80 }} />
-        <button className="du-btn primary" onClick={generate}>Generate</button>
-      </div>
-    </div>
-    <div className="du-row"><div className="du-label">Result</div><div className="du-output">{uuids.join('\n') || '—'}</div></div>
-  </>;
-};
-
-// ── Timestamp ──
-const TimestampTool = () => {
-  const [ts, setTs] = useState(String(Math.floor(Date.now() / 1000)));
-  const [date, setDate] = useState('');
-  const [iso, setIso] = useState('');
-  const convert = useCallback(() => {
-    const v = ts.trim();
-    const ms = v.length > 12 ? +v : +v * 1000;
-    if (isNaN(ms)) { setDate('Invalid'); setIso(''); return; }
-    const d = new Date(ms);
-    setDate(d.toString());
-    setIso(d.toISOString());
-  }, [ts]);
-  useEffect(() => { convert(); }, []);
-  const setNow = () => { const n = Math.floor(Date.now() / 1000); setTs(String(n)); };
-  useEffect(() => { convert(); }, [ts]);
-  return <>
-    <div className="du-row">
-      <div className="du-label">Unix Timestamp (s or ms)</div>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <input className="du-input" value={ts} onChange={e => setTs(e.target.value)} style={{ flex: 1 }} />
-        <button className="du-btn" onClick={setNow}>Now</button>
-      </div>
-    </div>
-    <div className="du-row"><div className="du-label">Local</div><div className="du-output">{date || '—'}</div></div>
-    <div className="du-row"><div className="du-label">ISO 8601</div><div className="du-output">{iso || '—'}</div></div>
-  </>;
-};
-
-// ── Color Picker ──
-const ColorTool = () => {
-  const [hex, setHex] = useState('#c4a478');
-  const hexToRgb = h => {
-    const r = parseInt(h.slice(1,3),16), g = parseInt(h.slice(3,5),16), b = parseInt(h.slice(5,7),16);
-    return { r, g, b };
-  };
-  const rgbToHsl = ({ r, g, b }) => {
-    r /= 255; g /= 255; b /= 255;
-    const max = Math.max(r,g,b), min = Math.min(r,g,b), l = (max+min)/2;
-    let h = 0, s = 0;
-    if (max !== min) {
-      const d = max - min;
-      s = l > 0.5 ? d/(2-max-min) : d/(max+min);
-      if (max===r) h = ((g-b)/d + (g<b?6:0))/6;
-      else if (max===g) h = ((b-r)/d+2)/6;
-      else h = ((r-g)/d+4)/6;
-    }
-    return { h: Math.round(h*360), s: Math.round(s*100), l: Math.round(l*100) };
-  };
-  const rgb = hexToRgb(hex);
-  const hsl = rgbToHsl(rgb);
-  return <>
-    <div className="du-color-row">
-      <div className="du-color-preview" style={{ background: hex }}>
-        <input type="color" value={hex} onChange={e => setHex(e.target.value)} />
-      </div>
-      <div className="du-color-values">
-        <div><strong>HEX:</strong> {hex}</div>
-        <div><strong>RGB:</strong> rgb({rgb.r}, {rgb.g}, {rgb.b})</div>
-        <div><strong>HSL:</strong> hsl({hsl.h}, {hsl.s}%, {hsl.l}%)</div>
-      </div>
-    </div>
-    <div className="du-row" style={{ marginTop: 16 }}>
-      <div className="du-label">Hex Input</div>
-      <input className="du-input" value={hex} onChange={e => { const v = e.target.value; if (/^#[0-9a-f]{0,6}$/i.test(v)) setHex(v); }} style={{ width: 140 }} />
-    </div>
-  </>;
-};
-
-// ── JSON Formatter ──
-const JsonTool = () => {
-  const [input, setInput] = useState('');
-  const [output, setOutput] = useState('');
-  const format = () => { try { setOutput(JSON.stringify(JSON.parse(input), null, 2)); } catch (e) { setOutput('Error: ' + e.message); } };
-  const minify = () => { try { setOutput(JSON.stringify(JSON.parse(input))); } catch (e) { setOutput('Error: ' + e.message); } };
-  return <>
-    <div className="du-row"><div className="du-label">Input JSON</div><textarea className="du-textarea" style={{ minHeight: 120 }} value={input} onChange={e => setInput(e.target.value)} placeholder='{"key": "value"}' /></div>
-    <div className="du-actions"><button className="du-btn primary" onClick={format}>Format</button><button className="du-btn primary" onClick={minify}>Minify</button></div>
-    <div className="du-row" style={{ marginTop: 12 }}><div className="du-label">Output</div><div className="du-output" style={{ minHeight: 80 }}>{output || '—'}</div></div>
-  </>;
-};
-
-// ── Image Lightbox ──
-const Lightbox = ({ src, onClose }) => {
-  const [zoom, setZoom] = useState(1);
-  const zoomIn = e => { e.stopPropagation(); setZoom(z => Math.min(z + 0.25, 5)); };
-  const zoomOut = e => { e.stopPropagation(); setZoom(z => Math.max(z - 0.25, 0.25)); };
-  const reset = e => { e.stopPropagation(); setZoom(1); };
-  useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose(); else if (e.key === '+' || e.key === '=') { e.preventDefault(); setZoom(z => Math.min(z + 0.25, 5)); } else if (e.key === '-') { e.preventDefault(); setZoom(z => Math.max(z - 0.25, 0.25)); } else if (e.key === '0') setZoom(1); };
-    const onWheel = e => { e.preventDefault(); setZoom(z => Math.max(0.25, Math.min(5, z + (e.deltaY > 0 ? -0.15 : 0.15)))); };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('wheel', onWheel, { passive: false });
-    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('wheel', onWheel); };
-  }, [onClose]);
-  return <>
-    <div className="du-lightbox" onClick={onClose}>
-      <img src={src} style={{ transform: `scale(${zoom})` }} onClick={e => e.stopPropagation()} />
-    </div>
-    <div className="du-lb-controls">
-      <button onClick={zoomOut} title="Zoom out (-)">−</button>
-      <div className="du-lb-zoom">{Math.round(zoom * 100)}%</div>
-      <button onClick={zoomIn} title="Zoom in (+)">+</button>
-      <button onClick={reset} title="Reset (0)">⊙</button>
-      <button onClick={onClose} title="Close (Esc)">✕</button>
-    </div>
-  </>;
-};
-
-const PreviewImg = ({ src, style, className }) => {
-  const [open, setOpen] = useState(false);
-  return <>
-    <img className={className || 'du-preview-img'} src={src} style={style} onClick={() => setOpen(true)} />
-    {open && <Lightbox src={src} onClose={() => setOpen(false)} />}
-  </>;
-};
-
-// ── CDN loader helper ──
-// Exact versions + SRI (audit APP-11).
+// ── jsPDF / pdf-lib ──────────────────────────────────────────────────────────
+// Exact versions + SRI (audit APP-11). These load into the desktop's document, as before.
 const loadScript = (url, integrity) => {
   const win = document.defaultView || window;
   if (win.__loadedScripts?.[url]) return Promise.resolve();
@@ -346,28 +59,781 @@ const loadScript = (url, integrity) => {
   });
 };
 
-// ── Drop zone component ──
-const DropZone = ({ accept, multiple, onFiles, label }) => {
-  const ref = useRef(null);
-  const [over, setOver] = useState(false);
-  const pick = () => ref.current?.click();
-  const onDrop = e => { e.preventDefault(); setOver(false); onFiles(Array.from(e.dataTransfer.files)); };
-  return React.createElement('div', {
-    className: 'du-dropzone' + (over ? ' dragover' : ''),
-    onClick: pick, onDragOver: e => { e.preventDefault(); setOver(true); },
-    onDragLeave: () => setOver(false), onDrop
+// ── Small helpers ────────────────────────────────────────────────────────────
+const DocCtx = createContext(null);
+const ToastCtx = createContext(() => {});
+const cls = (...a) => a.filter(Boolean).join(' ');
+const fmtBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
+const utf8Len = (s) => new TextEncoder().encode(s).length;
+const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+function useDebounced(value, ms) {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}
+async function copyToClipboard(doc, text) {
+  try { await doc.defaultView.navigator.clipboard.writeText(text); return true; } catch (_) {}
+  const ta = doc.createElement('textarea');
+  ta.value = text; ta.style.cssText = 'position:fixed;opacity:0';
+  doc.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = doc.execCommand('copy'); } catch (_) {}
+  ta.remove();
+  return ok;
+}
+function download(doc, blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = doc.createElement('a');
+  a.href = url; a.download = name;
+  doc.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+function relTime(ms) {
+  const s = (ms - Date.now()) / 1000, a = Math.abs(s);
+  if (a < 45) return rtf.format(Math.round(s), 'second');
+  if (a < 2700) return rtf.format(Math.round(s / 60), 'minute');
+  if (a < 64800) return rtf.format(Math.round(s / 3600), 'hour');
+  if (a < 2592000) return rtf.format(Math.round(s / 86400), 'day');
+  if (a < 31536000) return rtf.format(Math.round(s / 2592000), 'month');
+  return rtf.format(Math.round(s / 31536000), 'year');
+}
+
+// ── UI pieces ────────────────────────────────────────────────────────────────
+const Icon = ({ name, size }) => <span className="ms" aria-hidden="true" style={size ? { fontSize: size } : undefined}>{name}</span>;
+const Btn = ({ icon, children, kind, ...rest }) => (
+  <button type="button" className={cls('du-btn', kind)} {...rest}>{icon && <Icon name={icon} />}{children}</button>
+);
+const IconBtn = ({ icon, title, ...rest }) => (
+  <button type="button" className="du-icon-btn" title={title} aria-label={title} {...rest}><Icon name={icon} /></button>
+);
+const Badge = ({ kind, children, title }) => <span className={cls('du-badge', kind)} title={title}>{children}</span>;
+const Seg = ({ value, onChange, options, label }) => (
+  <div className="du-seg" role="radiogroup" aria-label={label}>
+    {options.map(([v, text]) => (
+      <button key={v} type="button" role="radio" aria-checked={value === v} className={cls(value === v && 'active')} onClick={() => onChange(v)}>{text}</button>
+    ))}
+  </div>
+);
+const Toggle = ({ checked, onChange, children, disabled }) => (
+  <label className={cls('du-toggle', disabled && 'disabled')}>
+    <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    <span className="du-switch" aria-hidden="true" />{children}
+  </label>
+);
+const CopyBtn = ({ text, title = 'Copy' }) => {
+  const doc = useContext(DocCtx);
+  const notify = useContext(ToastCtx);
+  return <IconBtn icon="content_copy" title={title} disabled={!text} onClick={async () => notify((await copyToClipboard(doc, String(text))) ? 'Copied' : "Couldn't copy")} />;
+};
+const Pane = ({ title, badge, actions, grow = true, className, foot, children }) => (
+  <section className={cls('du-pane', grow && 'grow', className)}>
+    <header className="du-pane-head">
+      <span className="du-pane-title">{title}</span>{badge}<span className="du-spacer" />{actions}
+    </header>
+    {children}
+    {foot && <footer className="du-pane-foot">{foot}</footer>}
+  </section>
+);
+const KV = ({ rows }) => (
+  <div className="du-kv">
+    {rows.map(([k, v, note], i) => (
+      <div className="du-kv-row" key={k + i}>
+        <span className="du-kv-key">{k}</span>
+        <span className="du-kv-val">{v}{note && <span className="du-kv-note">{note}</span>}</span>
+        <CopyBtn text={v} title={`Copy ${k}`} />
+      </div>
+    ))}
+  </div>
+);
+
+// Colours a token's header, payload and signature. CodeMirror overlays can't keep state,
+// so the part is the number of dots before the current position.
+const JWT_OVERLAY = {
+  token(stream) {
+    if (stream.eat('.')) return 'jwt-dot';
+    const part = (stream.string.slice(0, stream.pos).match(/\./g) || []).length;
+    stream.eatWhile(/[^.]/);
+    return ['jwt-header', 'jwt-payload', 'jwt-sig'][Math.min(part, 2)];
   },
-    React.createElement('input', { ref, type: 'file', accept: accept || '', multiple: !!multiple, onChange: e => { onFiles(Array.from(e.target.files)); e.target.value = ''; } }),
-    React.createElement('span', { className: 'material-symbols-outlined', style: { fontSize: 28, display: 'block', marginBottom: 6 } }, 'upload_file'),
-    label || 'Drop files here or click to browse'
+};
+// A CodeMirror editor. Falls back to a plain textarea if the editor can't be loaded.
+const CodeEditor = ({ value, onChange, mode, readOnly, placeholder, lineNumbers, wrap = true, fold, errorLine = -1, overlay, error, label }) => {
+  const doc = useContext(DocCtx);
+  const host = useRef(null);
+  const cmRef = useRef(null);
+  const errHandle = useRef(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const [state, setState] = useState('loading');
+  useEffect(() => {
+    let alive = true, cm = null, ro = null;
+    loadCodeMirror(doc).then((CM) => {
+      if (!alive || !host.current) return;
+      const gutters = [lineNumbers && 'CodeMirror-linenumbers', fold && 'CodeMirror-foldgutter'].filter(Boolean);
+      cm = CM(host.current, {
+        value: value || '', mode: mode || null, theme: 'du', readOnly: !!readOnly,
+        lineNumbers: !!lineNumbers, lineWrapping: wrap, placeholder: placeholder || '',
+        matchBrackets: !!mode && !readOnly, autoCloseBrackets: !readOnly && !!mode, foldGutter: !!fold, gutters,
+        tabSize: 2, indentUnit: 2, viewportMargin: 30, screenReaderLabel: label,
+        extraKeys: { Tab: (c) => (c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection(' '.repeat(c.getOption('indentUnit')))), 'Shift-Tab': (c) => c.indentSelection('subtract') },
+      });
+      if (overlay) cm.addOverlay(overlay);
+      cm.on('change', (c, ch) => { if (ch.origin !== 'setValue') onChangeRef.current && onChangeRef.current(c.getValue()); });
+      cmRef.current = cm;
+      ro = new doc.defaultView.ResizeObserver(() => cm.refresh());
+      ro.observe(host.current);
+      setState('ready');
+    }).catch((e) => { console.warn('[dev-utils] editor unavailable:', e); if (alive) setState('failed'); });
+    return () => { alive = false; if (ro) ro.disconnect(); cmRef.current = null; };
+  }, []);
+  useEffect(() => {
+    const cm = cmRef.current;
+    if (!cm || value == null || cm.getValue() === value) return;
+    const cursor = cm.getCursor();
+    cm.setValue(value);
+    if (!readOnly) cm.setCursor(cursor);
+  }, [value, state]);
+  useEffect(() => { if (cmRef.current) cmRef.current.setOption('placeholder', placeholder || ''); }, [placeholder, state]);
+  useEffect(() => {
+    const cm = cmRef.current;
+    if (!cm || (cm.getOption('lineNumbers') === !!lineNumbers && cm.getOption('foldGutter') === !!fold)) return;
+    cm.setOption('lineNumbers', !!lineNumbers);
+    cm.setOption('gutters', [lineNumbers && 'CodeMirror-linenumbers', fold && 'CodeMirror-foldgutter'].filter(Boolean));
+    cm.setOption('foldGutter', !!fold);
+  }, [lineNumbers, fold, state]);
+  useEffect(() => {
+    const cm = cmRef.current;
+    if (!cm) return;
+    if (errHandle.current) { cm.removeLineClass(errHandle.current, 'background', 'du-err-line'); errHandle.current = null; }
+    if (errorLine >= 0 && errorLine < cm.lineCount()) errHandle.current = cm.addLineClass(errorLine, 'background', 'du-err-line');
+  }, [errorLine, value, state]);
+  return (
+    <div className={cls('du-cm', readOnly && 'ro')}>
+      {state === 'failed'
+        ? <textarea className="du-fallback" value={value || ''} readOnly={readOnly} placeholder={placeholder} aria-label={label} spellCheck={false} onChange={(e) => onChange && onChange(e.target.value)} />
+        : <div ref={host} className="du-cm-host" />}
+      {state === 'loading' && <div className="du-cm-note">Loading the editor…</div>}
+      {error && <div className="du-cm-error" role="alert"><Icon name="error" />{error}</div>}
+    </div>
   );
 };
 
-// ── Resize Image ──
+const DropZone = ({ accept, multiple, onFiles, label, hint }) => {
+  const ref = useRef(null);
+  const [over, setOver] = useState(false);
+  return (
+    <div
+      className={cls('du-dropzone', over && 'dragover')}
+      role="button" tabIndex={0}
+      onClick={() => ref.current?.click()}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ref.current?.click(); } }}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); onFiles(Array.from(e.dataTransfer.files)); }}
+    >
+      <input ref={ref} type="file" accept={accept || ''} multiple={!!multiple} onChange={(e) => { onFiles(Array.from(e.target.files)); e.target.value = ''; }} />
+      <Icon name="upload_file" size={30} />
+      <b>{label || 'Drop files here or click to browse'}</b>
+      {hint && <small>{hint}</small>}
+    </div>
+  );
+};
+
+// ── JSON ─────────────────────────────────────────────────────────────────────
+const sortDeep = (v) => Array.isArray(v) ? v.map(sortDeep)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortDeep(v[k])])) : v;
+function jsonStats(v) {
+  let keys = 0, items = 0, depth = 0;
+  const walk = (x, d) => {
+    depth = Math.max(depth, d);
+    if (Array.isArray(x)) { items += x.length; x.forEach((y) => walk(y, d + 1)); }
+    else if (x && typeof x === 'object') { const k = Object.keys(x); keys += k.length; k.forEach((y) => walk(x[y], d + 1)); }
+  };
+  walk(v, 0);
+  return { keys, items, depth };
+}
+// Where invalid JSON goes wrong. Browsers' JSON.parse messages differ, and some don't give a
+// position at all, so a small scanner finds the first error itself.
+function findJsonError(s) {
+  let i = 0;
+  const fail = (message) => { throw { pos: i, message }; };
+  const ws = () => { while (i < s.length && ' \t\n\r'.includes(s[i])) i++; };
+  const shown = () => (i >= s.length ? 'Unexpected end of the text' : `Unexpected ${JSON.stringify(s[i])}`);
+  const string = () => {
+    i++;
+    while (i < s.length) {
+      const c = s[i];
+      if (c === '"') { i++; return; }
+      if (c === '\\') {
+        if (s[i + 1] === 'u' ? !/^[0-9a-fA-F]{4}$/.test(s.slice(i + 2, i + 6)) : !'"\\/bfnrt'.includes(s[i + 1] || '!')) fail('Invalid escape in a string');
+        i += s[i + 1] === 'u' ? 6 : 2;
+        continue;
+      }
+      if (c < ' ') fail(c === '\n' ? 'Line break inside a string (write it as \\n)' : 'Control character inside a string');
+      i++;
+    }
+    fail('A string is never closed (missing ")');
+  };
+  const value = (depth) => {
+    if (depth > 5000) fail('Nested too deeply');
+    ws();
+    const c = s[i];
+    if (c === '{' || c === '[') {
+      const close = c === '{' ? '}' : ']';
+      i++; ws();
+      if (s[i] === close) { i++; return; }
+      for (;;) {
+        ws();
+        if (s[i] === close) fail(`Trailing comma before ${close}`);
+        if (c === '{') {
+          if (s[i] !== '"') fail(s[i] === "'" ? 'Keys need double quotes, not single quotes' : 'Expected a key in double quotes');
+          string(); ws();
+          if (s[i] !== ':') fail('Expected : after the key');
+          i++;
+        }
+        value(depth + 1); ws();
+        if (s[i] === ',') { i++; continue; }
+        if (s[i] === close) { i++; return; }
+        fail(i >= s.length ? `Missing ${close}` : `Expected , or ${close}`);
+      }
+    }
+    if (c === '"') return string();
+    if (c === "'") fail('Strings need double quotes, not single quotes');
+    if (c === '-' || (c >= '0' && c <= '9')) {
+      const m = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/.exec(s.slice(i, i + 400));
+      if (!m) fail('Invalid number');
+      i += m[0].length;
+      return;
+    }
+    for (const w of ['true', 'false', 'null']) if (s.startsWith(w, i)) { i += w.length; return; }
+    fail(shown());
+  };
+  try {
+    value(0); ws();
+    if (i < s.length) fail('Unexpected text after the JSON value');
+    return null;
+  } catch (e) { if (e && typeof e.pos === 'number') return e; throw e; }
+}
+function jsonError(text, e) {
+  let found = null;
+  try { found = findJsonError(text); } catch (_) { /* too deep for the scanner: use the browser's message */ }
+  if (!found) return { message: e.message, line: 0, col: 0 };
+  const before = text.slice(0, found.pos);
+  return { message: found.message, line: before.split('\n').length, col: found.pos - before.lastIndexOf('\n') };
+}
+const JSON_SAMPLE = '{"name":"Dev Utils","version":2,"tools":["json","base64","url","jwt","hash"],"window":{"material":"glass","size":{"width":1000,"height":700}},"offline":false,"maintainer":null}';
+const JsonTool = () => {
+  const doc = useContext(DocCtx);
+  const [input, setInput] = useState('');
+  const [minify, setMinify] = useState(false);
+  const [indent, setIndent] = useState('2');
+  const [sortKeys, setSortKeys] = useState(false);
+  const src = useDebounced(input, 150);
+  const res = useMemo(() => {
+    if (!src.trim()) return null;
+    try {
+      let v = JSON.parse(src);
+      if (sortKeys) v = sortDeep(v);
+      const text = minify ? JSON.stringify(v) : JSON.stringify(v, null, indent === 'tab' ? '\t' : +indent);
+      return { ok: true, text, stats: jsonStats(v) };
+    } catch (e) { return { ok: false, ...jsonError(src, e) }; }
+  }, [src, minify, indent, sortKeys]);
+  const badge = !res ? null : res.ok ? <Badge kind="ok">Valid</Badge> : <Badge kind="err">Invalid</Badge>;
+  const foot = !res ? 'Paste or type JSON. It is checked as you type.'
+    : res.ok ? `${plural(res.stats.keys, 'key')} · ${plural(res.stats.items, 'array item')} · ${res.stats.depth} ${res.stats.depth === 1 ? 'level' : 'levels'} deep · ${fmtBytes(utf8Len(src))} → ${fmtBytes(utf8Len(res.text))}`
+      : <span className="du-err-text">{res.line ? `Line ${res.line}, column ${res.col}: ` : ''}{res.message}</span>;
+  return (
+    <div className="du-tool">
+      <div className="du-bar">
+        <Seg value={minify ? 'min' : 'fmt'} onChange={(v) => setMinify(v === 'min')} options={[['fmt', 'Format'], ['min', 'Minify']]} label="Output style" />
+        <label className={cls('du-select', minify && 'disabled')}>
+          <select value={indent} disabled={minify} onChange={(e) => setIndent(e.target.value)} aria-label="Indent">
+            <option value="2">2 spaces</option><option value="4">4 spaces</option><option value="tab">Tabs</option>
+          </select>
+          <Icon name="expand_more" />
+        </label>
+        <Toggle checked={sortKeys} onChange={setSortKeys}>Sort keys</Toggle>
+        <span className="du-spacer" />
+        {!input && <Btn icon="auto_awesome" onClick={() => setInput(JSON_SAMPLE)}>Try a Sample</Btn>}
+      </div>
+      <div className="du-split h">
+        <Pane title="Input" badge={badge} foot={foot}
+          actions={<>
+            <IconBtn icon="format_align_left" title="Replace the input with the output" disabled={!res || !res.ok} onClick={() => setInput(res.text)} />
+            <IconBtn icon="backspace" title="Clear" disabled={!input} onClick={() => setInput('')} />
+          </>}>
+          <CodeEditor value={input} onChange={setInput} mode={{ name: 'javascript', json: true }} lineNumbers fold placeholder='{"paste": "JSON here"}' errorLine={res && !res.ok && res.line ? res.line - 1 : -1} label="JSON input" />
+        </Pane>
+        <Pane title="Output"
+          actions={<>
+            <IconBtn icon="download" title="Download as .json" disabled={!res || !res.ok} onClick={() => download(doc, new Blob([res.text], { type: 'application/json' }), 'formatted.json')} />
+            <CopyBtn text={res && res.ok ? res.text : ''} />
+          </>}>
+          <CodeEditor value={res && res.ok ? res.text : ''} readOnly mode={{ name: 'javascript', json: true }} lineNumbers={!minify} fold={!minify} placeholder={res && !res.ok ? 'Fix the input to see the output.' : 'Formatted JSON appears here.'} label="JSON output" />
+        </Pane>
+      </div>
+    </div>
+  );
+};
+
+// ── Base64 ───────────────────────────────────────────────────────────────────
+function bytesToB64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+const toUrlSafe = (b) => b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function b64ToBytes(s) {
+  let t = s.trim().replace(/^data:[^,]*;base64,/i, '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+  if (/[^A-Za-z0-9+/=]/.test(t)) throw new Error("This isn't Base64: it has characters other than A–Z, a–z, 0–9, + / (or - _) and =.");
+  if (/=[^=]/.test(t) || t.length % 4 === 1) throw new Error("This isn't valid Base64: the padding or the length is wrong.");
+  t += '='.repeat((4 - (t.length % 4)) % 4);
+  let bin;
+  try { bin = atob(t); } catch (_) { throw new Error("This isn't valid Base64."); }
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+function b64ToUtf8(s) {
+  const bytes = b64ToBytes(s);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch (_) { throw new Error(`The decoded ${plural(bytes.length, 'byte')} aren't UTF-8 text (binary data?).`); }
+}
+const Base64Tool = () => {
+  const [mode, setMode] = useState('encode');
+  const [urlSafe, setUrlSafe] = useState(false);
+  const [input, setInput] = useState('');
+  const [file, setFile] = useState(null);
+  const [asDataUrl, setAsDataUrl] = useState(false);
+  const fileRef = useRef(null);
+  const out = useMemo(() => {
+    if (file) return { text: asDataUrl ? `data:${file.type || 'application/octet-stream'};base64,${file.b64}` : urlSafe ? toUrlSafe(file.b64) : file.b64 };
+    if (!input) return { text: '' };
+    try { return { text: mode === 'encode' ? (urlSafe ? toUrlSafe(bytesToB64(new TextEncoder().encode(input))) : bytesToB64(new TextEncoder().encode(input))) : b64ToUtf8(input) }; }
+    catch (e) { return { text: '', error: e.message }; }
+  }, [mode, urlSafe, input, file, asDataUrl]);
+  const pickFile = async (f) => {
+    if (!f) return;
+    setFile({ name: f.name, size: f.size, type: f.type, b64: bytesToB64(new Uint8Array(await f.arrayBuffer())) });
+    setMode('encode');
+  };
+  const swap = () => { setInput(out.text); setMode(mode === 'encode' ? 'decode' : 'encode'); };
+  const inTitle = file ? 'File' : mode === 'encode' ? 'Text' : 'Base64';
+  const outTitle = file || mode === 'encode' ? 'Base64' : 'Text';
+  return (
+    <div className="du-tool">
+      <div className="du-bar">
+        <Seg value={mode} onChange={(m) => { setFile(null); setMode(m); }} options={[['encode', 'Encode'], ['decode', 'Decode']]} label="Direction" />
+        <Toggle checked={urlSafe} onChange={setUrlSafe} disabled={!!file && asDataUrl}>URL-safe (- _ , no padding)</Toggle>
+        {file && <Toggle checked={asDataUrl} onChange={setAsDataUrl}>As a data: URL</Toggle>}
+        <span className="du-spacer" />
+        <Btn icon="upload_file" onClick={() => fileRef.current.click()}>Encode a File…</Btn>
+        <input ref={fileRef} type="file" hidden onChange={(e) => { pickFile(e.target.files[0]); e.target.value = ''; }} />
+      </div>
+      <div className="du-split">
+        <Pane title={inTitle} foot={file ? null : input ? `${plural(input.length, 'character')} · ${fmtBytes(utf8Len(input))}` : null}
+          actions={!file && <IconBtn icon="backspace" title="Clear" disabled={!input} onClick={() => setInput('')} />}>
+          {file
+            ? <div className="du-file-card"><Icon name="draft" size={28} /><div><b>{file.name}</b><span>{fmtBytes(file.size)}{file.type ? ` · ${file.type}` : ''}</span></div><IconBtn icon="close" title="Remove the file" onClick={() => setFile(null)} /></div>
+            : <CodeEditor value={input} onChange={setInput} placeholder={mode === 'encode' ? 'Text to encode…' : 'Base64 to decode…'} label="Input" />}
+        </Pane>
+        <Pane title={outTitle} badge={out.error && <Badge kind="err">Not valid</Badge>}
+          foot={out.text ? `${plural(out.text.length, 'character')}` : null}
+          actions={<>
+            {!file && <IconBtn icon="swap_vert" title="Use as input (and switch direction)" disabled={!out.text} onClick={swap} />}
+            <CopyBtn text={out.text} />
+          </>}>
+          <CodeEditor value={out.text} readOnly error={out.error} placeholder="The result appears here as you type." label="Output" />
+        </Pane>
+      </div>
+    </div>
+  );
+};
+
+// ── URL ──────────────────────────────────────────────────────────────────────
+const UrlTool = () => {
+  const [mode, setMode] = useState('encode');
+  const [whole, setWhole] = useState(false);
+  const [input, setInput] = useState('');
+  const out = useMemo(() => {
+    if (!input) return { text: '' };
+    try {
+      if (mode === 'encode') return { text: whole ? encodeURI(input) : encodeURIComponent(input) };
+      return { text: whole ? decodeURI(input) : decodeURIComponent(input.replace(/\+/g, '%20')) };
+    } catch (_) { return { text: '', error: 'Malformed: every % must start a valid UTF-8 escape like %20 or %C3%A9.' }; }
+  }, [mode, whole, input]);
+  // The parts of whichever side is a URL (the input as typed, or a fully encoded one decoded).
+  const parsed = useMemo(() => {
+    for (const src of [input.trim(), out.text.trim()]) {
+      if (!/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(src)) continue;
+      try { return new URL(src); } catch (_) { /* try the other side */ }
+    }
+    return null;
+  }, [input, out.text]);
+  const params = parsed ? [...parsed.searchParams.entries()] : [];
+  return (
+    <div className="du-tool">
+      <div className="du-bar">
+        <Seg value={mode} onChange={setMode} options={[['encode', 'Encode'], ['decode', 'Decode']]} label="Direction" />
+        <Toggle checked={whole} onChange={setWhole}>Whole URL (keep : / ? # & =)</Toggle>
+      </div>
+      <div className="du-split">
+        <Pane title="Input" actions={<IconBtn icon="backspace" title="Clear" disabled={!input} onClick={() => setInput('')} />}>
+          <CodeEditor value={input} onChange={setInput} placeholder={mode === 'encode' ? 'Text or a URL to encode…' : 'Percent-encoded text to decode…'} label="Input" />
+        </Pane>
+        <Pane title="Output" badge={out.error && <Badge kind="err">Not valid</Badge>}
+          actions={<>
+            <IconBtn icon="swap_vert" title="Use as input (and switch direction)" disabled={!out.text} onClick={() => { setInput(out.text); setMode(mode === 'encode' ? 'decode' : 'encode'); }} />
+            <CopyBtn text={out.text} />
+          </>}>
+          <CodeEditor value={out.text} readOnly error={out.error} placeholder="The result appears here as you type." label="Output" />
+        </Pane>
+        {parsed && (
+          <Pane title="URL Parts" grow={false} badge={params.length ? <Badge>{plural(params.length, 'parameter')}</Badge> : null}>
+            <KV rows={[
+              ['Protocol', parsed.protocol.replace(/:$/, '')],
+              ['Host', parsed.hostname],
+              ...(parsed.port ? [['Port', parsed.port]] : []),
+              ['Path', decodeURIComponentSafe(parsed.pathname)],
+              ...params.map(([k, v]) => [`?${k}`, v]),
+              ...(parsed.hash ? [['Fragment', decodeURIComponentSafe(parsed.hash.slice(1))]] : []),
+            ]} />
+          </Pane>
+        )}
+      </div>
+    </div>
+  );
+};
+function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch (_) { return s; } }
+
+// ── JWT ──────────────────────────────────────────────────────────────────────
+const b64url = (obj) => toUrlSafe(bytesToB64(new TextEncoder().encode(JSON.stringify(obj))));
+function sampleJwt() {
+  const now = Math.floor(Date.now() / 1000);
+  return [b64url({ alg: 'HS256', typ: 'JWT' }), b64url({ sub: '1234567890', name: 'Ada Lovelace', admin: true, iat: now - 3600, exp: now + 86400 }), 'c2lnbmF0dXJlLW5vdC1jaGVja2Vk'].join('.');
+}
+function decodeJwt(token) {
+  const t = token.trim().replace(/^Bearer\s+/i, '');
+  const parts = t.split('.');
+  if (parts.length === 5) throw new Error('This is an encrypted token (JWE): its payload can only be read with the key.');
+  if (parts.length !== 3 && parts.length !== 2) throw new Error('A JWT has three parts separated by dots: header.payload.signature.');
+  let header, payload, payloadText;
+  try { header = JSON.parse(b64ToUtf8(parts[0])); } catch (_) { throw new Error("The header (the first part) isn't Base64URL-encoded JSON."); }
+  try { payloadText = b64ToUtf8(parts[1]); } catch (_) { throw new Error("The payload (the second part) isn't Base64URL-encoded text."); }
+  try { payload = JSON.parse(payloadText); } catch (_) { payload = null; }
+  return { header, payload, payloadText, signature: parts[2] || '' };
+}
+const JwtTool = () => {
+  const [input, setInput] = useState('');
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
+  const res = useMemo(() => {
+    if (!input.trim()) return null;
+    try { return { ok: true, ...decodeJwt(input) }; } catch (e) { return { ok: false, error: e.message }; }
+  }, [input]);
+  const p = res && res.ok && res.payload && typeof res.payload === 'object' ? res.payload : null;
+  const at = (k) => (p && typeof p[k] === 'number' ? p[k] * 1000 : null);
+  const exp = at('exp'), nbf = at('nbf');
+  let status = null;
+  if (res && res.ok) {
+    if (exp && exp < now) status = <Badge kind="err">Expired {relTime(exp)}</Badge>;
+    else if (nbf && nbf > now) status = <Badge kind="warn">Not valid until {relTime(nbf)}</Badge>;
+    else if (exp) status = <Badge kind="ok">Valid, expires {relTime(exp)}</Badge>;
+    else status = <Badge>No expiry</Badge>;
+  }
+  const claims = [];
+  if (p) {
+    for (const [k, name] of [['iss', 'Issuer'], ['sub', 'Subject'], ['aud', 'Audience'], ['jti', 'Token ID']]) if (p[k] != null) claims.push([name, Array.isArray(p[k]) ? p[k].join(', ') : String(p[k])]);
+    for (const [k, name] of [['iat', 'Issued'], ['nbf', 'Not before'], ['exp', 'Expires']]) {
+      const ms = at(k);
+      if (ms) claims.push([name, new Date(ms).toLocaleString(), ` · ${relTime(ms)} · ${p[k]}`]);
+    }
+  }
+  return (
+    <div className="du-tool">
+      <Pane title="Token" grow={false} className="du-token"
+        badge={res ? (res.ok ? <><Badge>{String(res.header.alg || 'no alg')}</Badge>{status}</> : <Badge kind="err">Not a JWT</Badge>) : null}
+        actions={<>
+          {!input && <Btn icon="auto_awesome" onClick={() => setInput(sampleJwt())}>Try a Sample</Btn>}
+          <IconBtn icon="backspace" title="Clear" disabled={!input} onClick={() => setInput('')} />
+        </>}>
+        <CodeEditor value={input} onChange={setInput} overlay={JWT_OVERLAY} error={res && !res.ok ? res.error : null} placeholder="Paste a token (header.payload.signature). It's decoded here and never sent anywhere." label="JWT" />
+      </Pane>
+      <div className="du-split h">
+        <Pane title="Header" actions={<CopyBtn text={res && res.ok ? JSON.stringify(res.header, null, 2) : ''} />}>
+          <CodeEditor value={res && res.ok ? JSON.stringify(res.header, null, 2) : ''} readOnly mode={{ name: 'javascript', json: true }} placeholder="Algorithm and token type." label="Header" />
+        </Pane>
+        <Pane title="Payload" actions={<CopyBtn text={res && res.ok ? (res.payload ? JSON.stringify(res.payload, null, 2) : res.payloadText) : ''} />}>
+          <CodeEditor value={res && res.ok ? (res.payload ? JSON.stringify(res.payload, null, 2) : res.payloadText) : ''} readOnly mode={{ name: 'javascript', json: true }} placeholder="The claims: who, what and until when." label="Payload" />
+        </Pane>
+      </div>
+      {res && res.ok && (
+        <Pane title="Claims" grow={false} foot="The signature isn't checked: decoding doesn't prove the token is genuine.">
+          {claims.length ? <KV rows={claims} /> : <div className="du-empty-line">No registered claims (iss, sub, aud, iat, nbf, exp).</div>}
+        </Pane>
+      )}
+    </div>
+  );
+};
+
+// ── Hash ─────────────────────────────────────────────────────────────────────
+const ALGOS = ['SHA-1', 'SHA-256', 'SHA-384', 'SHA-512'];
+const HashTool = () => {
+  const [input, setInput] = useState('');
+  const [file, setFile] = useState(null);
+  const [upper, setUpper] = useState(false);
+  const [compare, setCompare] = useState('');
+  const [hashes, setHashes] = useState({});
+  const fileRef = useRef(null);
+  const src = useDebounced(input, 120);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (!file && !src) { setHashes({}); return; }
+      const data = file ? file.buf : new TextEncoder().encode(src);
+      const out = {};
+      for (const a of ALGOS) { try { out[a] = hex(await crypto.subtle.digest(a, data)); } catch (_) { out[a] = ''; } }
+      if (alive) setHashes(out);
+    })();
+    return () => { alive = false; };
+  }, [src, file]);
+  const want = compare.trim().toLowerCase().replace(/^sha-?\d+[:=-]/, '');
+  const match = want ? ALGOS.find((a) => hashes[a] === want) : null;
+  const show = (h) => (upper ? h.toUpperCase() : h);
+  return (
+    <div className="du-tool">
+      <div className="du-bar">
+        <Toggle checked={upper} onChange={setUpper}>Uppercase</Toggle>
+        <span className="du-spacer" />
+        <Btn icon="upload_file" onClick={() => fileRef.current.click()}>Hash a File…</Btn>
+        <input ref={fileRef} type="file" hidden onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) setFile({ name: f.name, size: f.size, buf: await f.arrayBuffer() }); }} />
+      </div>
+      <Pane title={file ? 'File' : 'Text'} className="du-hash-in" foot={!file && input ? `${fmtBytes(utf8Len(input))} of UTF-8` : null}
+        actions={!file && <IconBtn icon="backspace" title="Clear" disabled={!input} onClick={() => setInput('')} />}>
+        {file
+          ? <div className="du-file-card"><Icon name="draft" size={28} /><div><b>{file.name}</b><span>{fmtBytes(file.size)}</span></div><IconBtn icon="close" title="Remove the file" onClick={() => setFile(null)} /></div>
+          : <CodeEditor value={input} onChange={setInput} placeholder="Text to hash. It never leaves this window." label="Text to hash" />}
+      </Pane>
+      <Pane title="Digests" grow={false}
+        badge={want ? (match ? <Badge kind="ok">Matches {match}</Badge> : <Badge kind="err">No match</Badge>) : null}
+        actions={<label className="du-compare"><Icon name="compare_arrows" /><input value={compare} onChange={(e) => setCompare(e.target.value)} placeholder="Compare with a hash…" aria-label="Expected hash" spellCheck={false} /></label>}>
+        <div className="du-kv">
+          {ALGOS.map((a) => (
+            <div className={cls('du-kv-row', match === a && 'match')} key={a}>
+              <span className="du-kv-key">{a}</span>
+              <span className="du-kv-val mono">{hashes[a] ? show(hashes[a]) : <span className="du-dim">—</span>}</span>
+              <CopyBtn text={hashes[a] ? show(hashes[a]) : ''} title={`Copy ${a}`} />
+            </div>
+          ))}
+        </div>
+      </Pane>
+    </div>
+  );
+};
+
+// ── UUID ─────────────────────────────────────────────────────────────────────
+const UuidTool = () => {
+  const [count, setCount] = useState(5);
+  const [upper, setUpper] = useState(false);
+  const [hyphens, setHyphens] = useState(true);
+  const [list, setList] = useState(() => Array.from({ length: 5 }, () => crypto.randomUUID()));
+  const fmt = (u) => { const s = hyphens ? u : u.replace(/-/g, ''); return upper ? s.toUpperCase() : s; };
+  const n = Math.max(1, Math.min(100, Math.floor(+count) || 1));
+  const all = list.map(fmt).join('\n');
+  return (
+    <div className="du-tool">
+      <div className="du-bar">
+        <label className="du-num">How many<input type="number" min="1" max="100" value={count} onChange={(e) => setCount(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') setList(Array.from({ length: n }, () => crypto.randomUUID())); }} /></label>
+        <Toggle checked={upper} onChange={setUpper}>Uppercase</Toggle>
+        <Toggle checked={hyphens} onChange={setHyphens}>Hyphens</Toggle>
+        <span className="du-spacer" />
+        <Btn kind="primary" icon="refresh" onClick={() => setList(Array.from({ length: n }, () => crypto.randomUUID()))}>Generate</Btn>
+      </div>
+      <Pane title="Version 4 UUIDs" grow={false} badge={<Badge>{list.length}</Badge>} actions={<CopyBtn text={all} title="Copy all" />}>
+        <div className="du-list">
+          {list.map((u, i) => (
+            <div className="du-list-row" key={u}><span className="du-list-n">{i + 1}</span><span className="mono">{fmt(u)}</span><CopyBtn text={fmt(u)} /></div>
+          ))}
+        </div>
+      </Pane>
+    </div>
+  );
+};
+
+// ── Timestamp ────────────────────────────────────────────────────────────────
+function parseWhen(s) {
+  const v = s.trim();
+  if (!v) return null;
+  if (/^-?\d+(\.\d+)?$/.test(v)) {
+    const n = +v, digits = v.replace(/^-/, '').split('.')[0].length;
+    const [ms, unit] = digits > 16 ? [n / 1e6, 'nanoseconds'] : digits > 14 ? [n / 1e3, 'microseconds'] : digits > 11 ? [n, 'milliseconds'] : [n * 1000, 'seconds'];
+    return isFinite(new Date(ms).getTime()) ? { ms, unit } : { error: 'That number is out of the range a date can have.' };
+  }
+  const ms = Date.parse(v);
+  return isNaN(ms) ? { error: "That isn't a Unix time or a date this browser can read (try 2026-12-09T10:30:00Z)." } : { ms, unit: 'date' };
+}
+const pad = (n) => String(n).padStart(2, '0');
+const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const TimestampTool = () => {
+  const [now, setNow] = useState(Date.now());
+  const [input, setInput] = useState(() => String(Math.floor(Date.now() / 1000)));
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const res = parseWhen(input);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return (
+    <div className="du-tool">
+      <Pane title="Now" grow={false} className="du-now" actions={<Btn icon="south" onClick={() => setInput(String(Math.floor(now / 1000)))}>Convert</Btn>}>
+        <div className="du-now-row">
+          <div><span>Unix seconds</span><b className="mono">{Math.floor(now / 1000)}</b><CopyBtn text={String(Math.floor(now / 1000))} /></div>
+          <div><span>Milliseconds</span><b className="mono">{now}</b><CopyBtn text={String(now)} /></div>
+          <div><span>ISO 8601</span><b className="mono">{new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z')}</b><CopyBtn text={new Date(now).toISOString()} /></div>
+        </div>
+      </Pane>
+      <div className="du-bar">
+        <label className="du-field grow">
+          <Icon name="schedule" />
+          <input className="mono" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Unix time (s, ms, µs or ns) or a date" aria-label="Unix time or date" spellCheck={false} />
+          {res && res.unit && <Badge>{res.unit === 'date' ? 'date' : `in ${res.unit}`}</Badge>}
+        </label>
+        <input className="du-datetime" type="datetime-local" step="1" aria-label="Pick a date and time" value={res && res.ms != null ? toLocalInput(res.ms) : ''} onChange={(e) => { const ms = new Date(e.target.value).getTime(); if (!isNaN(ms)) setInput(new Date(ms).toISOString()); }} />
+      </div>
+      <Pane title="Converted" grow={false} badge={res && res.error ? <Badge kind="err">Can't read it</Badge> : null}>
+        {!res ? <div className="du-empty-line">Type a Unix time or a date.</div>
+          : res.error ? <div className="du-empty-line du-err-text">{res.error}</div>
+            : <KV rows={[
+              ['Unix seconds', String(Math.floor(res.ms / 1000))],
+              ['Milliseconds', String(Math.round(res.ms))],
+              ['ISO 8601', new Date(res.ms).toISOString()],
+              ['Local', new Date(res.ms).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' }), ` · ${zone}`],
+              ['UTC', new Date(res.ms).toUTCString()],
+              ['Relative', relTime(res.ms)],
+            ]} />}
+      </Pane>
+    </div>
+  );
+};
+
+// ── Color ────────────────────────────────────────────────────────────────────
+function parseColor(doc, str) {
+  const ctx = parseColor.ctx || (parseColor.ctx = doc.createElement('canvas').getContext('2d'));
+  ctx.fillStyle = '#010203'; ctx.fillStyle = str; const a = ctx.fillStyle;
+  ctx.fillStyle = '#040506'; ctx.fillStyle = str; const b = ctx.fillStyle;
+  if (a !== b) return null; // an invalid value leaves the sentinel in place
+  if (a.startsWith('#')) return { r: parseInt(a.slice(1, 3), 16), g: parseInt(a.slice(3, 5), 16), b: parseInt(a.slice(5, 7), 16), a: 1 };
+  const [r, g, bl, al = 1] = a.replace(/^rgba?\(|\)$/g, '').split(',').map(Number);
+  return { r, g, b: bl, a: al };
+}
+const toHex2 = (n) => Math.round(n).toString(16).padStart(2, '0');
+const rgbHex = ({ r, g, b, a }) => `#${toHex2(r)}${toHex2(g)}${toHex2(b)}${a < 1 ? toHex2(a * 255) : ''}`;
+function rgbToHsl({ r, g, b }) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  let h = 0, s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) / 6 : max === g ? ((b - r) / d + 2) / 6 : ((r - g) / d + 4) / 6;
+  }
+  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+const luminance = ({ r, g, b }) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+const contrast = (c1, c2) => { const a = luminance(c1), b = luminance(c2); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+const mix = (c, t, w) => ({ r: c.r + (t.r - c.r) * w, g: c.g + (t.g - c.g) * w, b: c.b + (t.b - c.b) * w, a: 1 });
+const ColorTool = () => {
+  const doc = useContext(DocCtx);
+  const [text, setText] = useState('#5e9bff');
+  const [last, setLast] = useState(() => parseColor(doc, '#5e9bff'));
+  const parsed = useMemo(() => parseColor(doc, text.trim()), [text]);
+  useEffect(() => { if (parsed) setLast(parsed); }, [parsed]);
+  const c = parsed || last;
+  const hsl = rgbToHsl(c);
+  const solid = { ...c, a: 1 };
+  const W = { r: 255, g: 255, b: 255 }, K = { r: 0, g: 0, b: 0 };
+  const level = (r) => (r >= 7 ? 'AAA' : r >= 4.5 ? 'AA' : r >= 3 ? 'AA large' : 'Fails');
+  const rows = [
+    ['HEX', rgbHex(c)],
+    ['RGB', c.a < 1 ? `rgba(${c.r}, ${c.g}, ${c.b}, ${+c.a.toFixed(2)})` : `rgb(${c.r}, ${c.g}, ${c.b})`],
+    ['HSL', c.a < 1 ? `hsla(${hsl.h}, ${hsl.s}%, ${hsl.l}%, ${+c.a.toFixed(2)})` : `hsl(${hsl.h}, ${hsl.s}%, ${hsl.l}%)`],
+  ];
+  const steps = [0.8, 0.6, 0.4, 0.2, 0, -0.2, -0.4, -0.6, -0.8].map((w) => rgbHex(w > 0 ? mix(solid, W, w) : w < 0 ? mix(solid, K, -w) : solid));
+  return (
+    <div className="du-tool">
+      <div className="du-color-top">
+        <label className="du-swatch" title="Pick a color" style={{ '--c': rgbHex(c) }}>
+          <input type="color" value={rgbHex(solid).slice(0, 7)} onChange={(e) => setText(e.target.value)} aria-label="Pick a color" />
+        </label>
+        <div className="du-color-side">
+          <label className="du-field">
+            <Icon name="palette" />
+            <input className="mono" value={text} onChange={(e) => setText(e.target.value)} placeholder="#5e9bff, rgb(94 155 255), hsl(…), tomato" aria-label="Color" spellCheck={false} />
+            {!parsed && <Badge kind="err">Not a color</Badge>}
+          </label>
+          <div className="du-contrast">
+            {[['On white', W, '#fff', '#000'], ['On black', K, '#000', '#fff']].map(([label, bg, bgc]) => {
+              const r = contrast(solid, bg);
+              return (
+                <div key={label} className="du-contrast-card" style={{ background: bgc }}>
+                  <span style={{ color: rgbHex(solid) }}>Aa</span>
+                  <div><b>{r.toFixed(2)} : 1</b><small>{label} · {level(r)}</small></div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      <Pane title="Formats" grow={false}><KV rows={rows} /></Pane>
+      <Pane title="Tints and Shades" grow={false}>
+        <div className="du-steps">
+          {steps.map((h, i) => <button key={i} type="button" className={cls('du-step', i === 4 && 'base')} style={{ background: h }} title={h} aria-label={`Use ${h}`} onClick={() => setText(h)} />)}
+        </div>
+      </Pane>
+    </div>
+  );
+};
+
+// ── Image lightbox ───────────────────────────────────────────────────────────
+const Lightbox = ({ src, onClose }) => {
+  const doc = useContext(DocCtx);
+  const [zoom, setZoom] = useState(1);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === '+' || e.key === '=') { e.preventDefault(); setZoom((z) => Math.min(z + 0.25, 5)); }
+      else if (e.key === '-') { e.preventDefault(); setZoom((z) => Math.max(z - 0.25, 0.25)); }
+      else if (e.key === '0') setZoom(1);
+    };
+    const onWheel = (e) => { e.preventDefault(); setZoom((z) => Math.max(0.25, Math.min(5, z + (e.deltaY > 0 ? -0.15 : 0.15)))); };
+    doc.addEventListener('keydown', onKey);
+    doc.addEventListener('wheel', onWheel, { passive: false });
+    return () => { doc.removeEventListener('keydown', onKey); doc.removeEventListener('wheel', onWheel); };
+  }, [onClose]);
+  return <>
+    <div className="du-lightbox" onClick={onClose}>
+      <img src={src} style={{ transform: `scale(${zoom})` }} onClick={(e) => e.stopPropagation()} alt="" />
+    </div>
+    <div className="du-lb-controls">
+      <IconBtn icon="remove" title="Zoom out (-)" onClick={() => setZoom((z) => Math.max(z - 0.25, 0.25))} />
+      <span className="du-lb-zoom">{Math.round(zoom * 100)}%</span>
+      <IconBtn icon="add" title="Zoom in (+)" onClick={() => setZoom((z) => Math.min(z + 0.25, 5))} />
+      <IconBtn icon="fit_screen" title="Actual size (0)" onClick={() => setZoom(1)} />
+      <IconBtn icon="close" title="Close (Esc)" onClick={onClose} />
+    </div>
+  </>;
+};
+const PreviewImg = ({ src }) => {
+  const [open, setOpen] = useState(false);
+  return <>
+    <img className="du-preview-img" src={src} onClick={() => setOpen(true)} alt="" title="Click to zoom" />
+    {open && <Lightbox src={src} onClose={() => setOpen(false)} />}
+  </>;
+};
+
+// ── Resize image ─────────────────────────────────────────────────────────────
 const ResizeTool = () => {
+  const doc = useContext(DocCtx);
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState('');
-  const [origSize, setOrigSize] = useState({ w: 0, h: 0 });
+  const [orig, setOrig] = useState({ w: 0, h: 0 });
   const [mode, setMode] = useState('percent');
   const [pct, setPct] = useState(50);
   const [w, setW] = useState(0);
@@ -375,291 +841,636 @@ const ResizeTool = () => {
   const [lock, setLock] = useState(true);
   const [result, setResult] = useState('');
   const [resultSize, setResultSize] = useState(null);
-  const previewTimerRef = useRef(null);
   const imgRef = useRef(null);
-
   const loadFile = (files) => {
-    const f = files[0]; if (!f || !f.type.startsWith('image/')) return;
+    const f = files[0];
+    if (!f || !f.type.startsWith('image/')) return;
     setFile(f); setResult(''); setResultSize(null);
     const url = URL.createObjectURL(f);
-    setPreview(url);
+    setPreview((old) => { if (old) URL.revokeObjectURL(old); return url; });
     const img = new Image();
-    img.onload = () => {
-      imgRef.current = img;
-      setOrigSize({ w: img.width, h: img.height }); setW(img.width); setH(img.height);
-    };
+    img.onload = () => { imgRef.current = img; setOrig({ w: img.width, h: img.height }); setW(img.width); setH(img.height); };
     img.src = url;
   };
-
-  const targetW = () => mode === 'percent' ? Math.round((origSize.w * pct) / 100) : w;
-  const targetH = () => mode === 'percent' ? Math.round((origSize.h * pct) / 100) : h;
-
-  const doResize = useCallback(() => {
-    if (!imgRef.current) return;
-    const nw = targetW(), nh = targetH();
-    if (nw < 1 || nh < 1) return;
-    const cv = document.createElement('canvas'); cv.width = nw; cv.height = nh;
-    cv.getContext('2d').drawImage(imgRef.current, 0, 0, nw, nh);
-    cv.toBlob(blob => {
-      if (!blob) return;
-      setResult(prev => { if (prev) URL.revokeObjectURL(prev); return URL.createObjectURL(blob); });
-      setResultSize({ w: nw, h: nh, bytes: blob.size });
-    }, file?.type || 'image/png');
-  }, [file, mode, pct, w, h, origSize]);
-
+  const tw = mode === 'percent' ? Math.round((orig.w * pct) / 100) : w;
+  const th = mode === 'percent' ? Math.round((orig.h * pct) / 100) : h;
   useEffect(() => {
-    if (!file) return;
-    clearTimeout(previewTimerRef.current);
-    previewTimerRef.current = setTimeout(doResize, 200);
-    return () => clearTimeout(previewTimerRef.current);
-  }, [doResize, file]);
-
-  const download = () => {
-    if (!result) return;
-    const a = document.createElement('a');
-    a.href = result; a.download = 'resized_' + (file?.name || 'image.png'); a.click();
-  };
-
-  const setWidth = v => { setW(v); if (lock && origSize.w) setH(Math.round(v * origSize.h / origSize.w)); };
-  const setHeight = v => { setH(v); if (lock && origSize.h) setW(Math.round(v * origSize.w / origSize.h)); };
-
-  return <>
-    <DropZone accept="image/*" onFiles={loadFile} label="Drop an image or click to browse" />
-    {preview && <>
-      <div className="du-row" style={{ marginTop: 12 }}>
-        <div className="du-label">Mode</div>
-        <div className="du-actions">
-          <button className={'du-btn' + (mode === 'percent' ? ' primary' : '')} onClick={() => setMode('percent')}>By %</button>
-          <button className={'du-btn' + (mode === 'pixels' ? ' primary' : '')} onClick={() => setMode('pixels')}>By Pixels</button>
-        </div>
-      </div>
-      {mode === 'percent' ? (
-        <div className="du-row">
-          <div className="du-label">Scale (%)</div>
-          <input className="du-input" type="number" min="1" max="500" value={pct} onChange={e => setPct(+e.target.value)} style={{ width: 100 }} />
-        </div>
-      ) : (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
-          <div className="du-row" style={{ flex: 1 }}><div className="du-label">Width</div><input className="du-input" type="number" min="1" value={w} onChange={e => setWidth(+e.target.value)} /></div>
-          <button className={'du-btn' + (lock ? ' primary' : '')} onClick={() => setLock(!lock)} style={{ marginBottom: 16, fontSize: 16 }}>{lock ? '🔗' : '🔓'}</button>
-          <div className="du-row" style={{ flex: 1 }}><div className="du-label">Height</div><input className="du-input" type="number" min="1" value={h} onChange={e => setHeight(+e.target.value)} /></div>
-        </div>
-      )}
-      <div style={{ display: 'flex', gap: 16, marginTop: 12, flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 140 }}>
-          <div className="du-label" style={{ marginBottom: 4 }}>Original ({origSize.w} x {origSize.h}) — {file ? (file.size < 1048576 ? (file.size / 1024).toFixed(1) + ' KB' : (file.size / 1048576).toFixed(1) + ' MB') : ''}</div>
-          <PreviewImg src={preview} style={{ maxHeight: 180 }} />
-        </div>
-        <div style={{ flex: 1, minWidth: 140 }}>
-          <div className="du-label" style={{ marginBottom: 4 }}>Preview ({targetW()} x {targetH()}){resultSize ? ` — ${(resultSize.bytes / 1024).toFixed(1)} KB` : ''}</div>
-          {result ? <PreviewImg src={result} style={{ maxHeight: 180 }} /> : <div className="du-output" style={{ height: 80, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Generating…</div>}
-        </div>
-      </div>
-      <div className="du-actions" style={{ marginTop: 10 }}>
-        {result && <button className="du-btn primary" onClick={download}><Icon name="download" /> Download</button>}
-      </div>
-    </>}
-  </>;
-};
-
-// ── Image to PDF ──
-const Img2PdfTool = () => {
-  const [files, setFiles] = useState([]);
-  const [previews, setPreviews] = useState([]);
-  const [status, setStatus] = useState('');
-
-  const addFiles = (newFiles) => {
-    const imgs = newFiles.filter(f => f.type.startsWith('image/'));
-    setFiles(prev => [...prev, ...imgs]);
-    setPreviews(prev => [...prev, ...imgs.map(f => URL.createObjectURL(f))]);
-  };
-  const removeFile = (i) => {
-    URL.revokeObjectURL(previews[i]);
-    setFiles(prev => prev.filter((_, j) => j !== i));
-    setPreviews(prev => prev.filter((_, j) => j !== i));
-  };
-
-  const convert = async () => {
-    if (!files.length) return;
-    setStatus('Loading jsPDF…');
-    const doc = document.ownerDocument || document;
-    await loadScript.call(null, 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/');
-    const jsPDF = (window.jspdf || window.top.jspdf || {}).jsPDF;
-    if (!jsPDF) { setStatus('Failed to load jsPDF'); return; }
-
-    setStatus('Generating PDF…');
-    const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: 'a4' });
-    const pageW = pdf.internal.pageSize.getWidth();
-    const pageH = pdf.internal.pageSize.getHeight();
-    const pad = 20;
-
-    for (let i = 0; i < files.length; i++) {
-      if (i > 0) pdf.addPage();
-      setStatus(`Processing image ${i + 1}/${files.length}…`);
-      const dataUrl = await new Promise(ok => {
-        const reader = new FileReader();
-        reader.onload = () => ok(reader.result);
-        reader.readAsDataURL(files[i]);
-      });
-      const img = await new Promise(ok => { const im = new Image(); im.onload = () => ok(im); im.src = dataUrl; });
-      const scale = Math.min((pageW - pad * 2) / img.width, (pageH - pad * 2) / img.height, 1);
-      const iw = img.width * scale, ih = img.height * scale;
-      const x = (pageW - iw) / 2, y = (pageH - ih) / 2;
-      pdf.addImage(dataUrl, 'JPEG', x, y, iw, ih);
-    }
-
-    const blob = pdf.output('blob');
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'images.pdf'; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    setStatus(`Done — ${files.length} image(s), ${(blob.size / 1024).toFixed(0)} KB`);
-  };
-
-  return <>
-    <DropZone accept="image/*" multiple onFiles={addFiles} label="Drop images or click to browse (multiple)" />
-    {files.length > 0 && <>
-      <div style={{ marginTop: 8 }}>
-        {files.map((f, i) => (
-          <div className="du-file-item" key={i}>
-            <img className="du-thumb" src={previews[i]} style={{ width: 32, height: 32 }} />
-            <span>{f.name}</span>
-            <span style={{ color: '#999', fontSize: 11 }}>({(f.size / 1024).toFixed(0)} KB)</span>
-            <button className="du-file-remove" onClick={() => removeFile(i)}>×</button>
-          </div>
-        ))}
-      </div>
-      <div className="du-actions" style={{ marginTop: 8 }}>
-        <button className="du-btn primary" onClick={convert}>Convert to PDF</button>
-        <button className="du-btn" onClick={() => { previews.forEach(URL.revokeObjectURL); setFiles([]); setPreviews([]); setStatus(''); }}>Clear All</button>
-      </div>
-      {status && <div style={{ marginTop: 8, fontSize: 12, color: '#888' }}>{status}</div>}
-    </>}
-  </>;
-};
-
-// ── Join PDFs ──
-const JoinPdfTool = () => {
-  const [files, setFiles] = useState([]);
-  const [status, setStatus] = useState('');
-
-  const addFiles = (newFiles) => {
-    const pdfs = newFiles.filter(f => f.type === 'application/pdf' || f.name.endsWith('.pdf'));
-    setFiles(prev => [...prev, ...pdfs]);
-  };
-  const removeFile = (i) => setFiles(prev => prev.filter((_, j) => j !== i));
-  const moveFile = (i, dir) => {
-    setFiles(prev => {
-      const a = [...prev]; const j = i + dir;
-      if (j < 0 || j >= a.length) return a;
-      [a[i], a[j]] = [a[j], a[i]]; return a;
-    });
-  };
-
-  const merge = async () => {
-    if (files.length < 2) { setStatus('Need at least 2 PDFs'); return; }
-    setStatus('Loading pdf-lib…');
-    await loadScript('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', 'sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI');
-    const libWin = window.PDFLib ? window : window.top;
-    const PDFDocument = (libWin.PDFLib || {}).PDFDocument;
-    if (!PDFDocument) { setStatus('Failed to load pdf-lib'); return; }
-
-    setStatus('Merging…');
-    const merged = await PDFDocument.create();
-    for (let i = 0; i < files.length; i++) {
-      setStatus(`Processing ${i + 1}/${files.length}: ${files[i].name}`);
-      // the File (and so its ArrayBuffer) belongs to this window's realm, pdf-lib to the
-      // document it was loaded into: hand it bytes from pdf-lib's own realm (its instanceof check)
-      const buf = new libWin.Uint8Array(await files[i].arrayBuffer());
-      try {
-        const src = await PDFDocument.load(buf);
-        const pages = await merged.copyPages(src, src.getPageIndices());
-        pages.forEach(p => merged.addPage(p));
-      } catch (e) {
-        setStatus(`Error in ${files[i].name}: ${e.message}`);
-        return;
-      }
-    }
-
-    const out = await merged.save();
-    const blob = new Blob([out], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'merged.pdf'; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    setStatus(`Done — ${merged.getPageCount()} pages, ${(blob.size / 1024).toFixed(0)} KB`);
-  };
-
-  return <>
-    <DropZone accept=".pdf,application/pdf" multiple onFiles={addFiles} label="Drop PDFs or click to browse" />
-    {files.length > 0 && <>
-      <div style={{ marginTop: 8 }}>
-        {files.map((f, i) => (
-          <div className="du-file-item" key={i}>
-            <Icon name="description" />
-            <span>{f.name}</span>
-            <span style={{ color: '#999', fontSize: 11 }}>({(f.size / 1024).toFixed(0)} KB)</span>
-            <button className="du-file-remove" onClick={() => moveFile(i, -1)} style={{ color: '#555', marginLeft: 'auto' }} title="Move up">↑</button>
-            <button className="du-file-remove" onClick={() => moveFile(i, 1)} style={{ color: '#555' }} title="Move down">↓</button>
-            <button className="du-file-remove" onClick={() => removeFile(i)}>×</button>
-          </div>
-        ))}
-      </div>
-      <div className="du-actions" style={{ marginTop: 8 }}>
-        <button className="du-btn primary" onClick={merge}>Merge PDFs</button>
-        <button className="du-btn" onClick={() => { setFiles([]); setStatus(''); }}>Clear All</button>
-      </div>
-      {status && <div style={{ marginTop: 8, fontSize: 12, color: '#888' }}>{status}</div>}
-    </>}
-  </>;
-};
-
-const TOOL_COMPONENTS = { base64: Base64Tool, url: UrlTool, jwt: JwtTool, hash: HashTool, uuid: UuidTool, timestamp: TimestampTool, color: ColorTool, json: JsonTool, resize: ResizeTool, img2pdf: Img2PdfTool, joinpdf: JoinPdfTool };
-
-const App = () => {
-  const [active, setActive] = useState('base64');
-  const ToolComponent = TOOL_COMPONENTS[active];
+    if (!file || !imgRef.current || tw < 1 || th < 1) return;
+    const t = setTimeout(() => {
+      const cv = doc.createElement('canvas'); cv.width = tw; cv.height = th;
+      const ctx = cv.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(imgRef.current, 0, 0, tw, th);
+      cv.toBlob((blob) => {
+        if (!blob) return;
+        setResult((prev) => { if (prev) URL.revokeObjectURL(prev); return URL.createObjectURL(blob); });
+        setResultSize({ w: tw, h: th, bytes: blob.size });
+      }, file.type || 'image/png', 0.92);
+    }, 200);
+    return () => clearTimeout(t);
+  }, [file, tw, th, orig]);
+  const setWidth = (v) => { setW(v); if (lock && orig.w) setH(Math.round((v * orig.h) / orig.w)); };
+  const setHeight = (v) => { setH(v); if (lock && orig.h) setW(Math.round((v * orig.w) / orig.h)); };
+  const save = () => { const a = doc.createElement('a'); a.href = result; a.download = 'resized_' + (file?.name || 'image.png'); doc.body.appendChild(a); a.click(); a.remove(); };
   return (
-    <div className="du-root">
-      <nav className="du-sidebar">
-        <div className="du-sidebar-label">Dev Utils</div>
-        {TOOLS.map(t => (
-          <div key={t.id} className={`du-nav${active === t.id ? ' active' : ''}`} onClick={() => setActive(t.id)}>
-            <Icon name={t.icon} />{t.name}
-          </div>
-        ))}
-      </nav>
-      <div className="du-main">
-        <div className="du-header">{TOOLS.find(t => t.id === active)?.name}</div>
-        <div className="du-body"><ToolComponent key={active} /></div>
-      </div>
+    <div className="du-tool">
+      <DropZone accept="image/*" onFiles={loadFile} label={file ? 'Drop another image, or click to browse' : 'Drop an image or click to browse'} hint="PNG, JPEG, WebP, GIF…" />
+      {preview && <>
+        <div className="du-bar">
+          <Seg value={mode} onChange={setMode} options={[['percent', 'By Percent'], ['pixels', 'By Pixels']]} label="Resize by" />
+          {mode === 'percent'
+            ? <label className="du-num">Scale<input type="number" min="1" max="500" value={pct} onChange={(e) => setPct(Math.max(1, +e.target.value || 1))} /><span>%</span></label>
+            : <>
+              <label className="du-num">Width<input type="number" min="1" value={w} onChange={(e) => setWidth(Math.max(1, +e.target.value || 1))} /></label>
+              <IconBtn icon={lock ? 'link' : 'link_off'} title={lock ? 'Keep the aspect ratio (on)' : 'Keep the aspect ratio (off)'} onClick={() => setLock(!lock)} />
+              <label className="du-num">Height<input type="number" min="1" value={h} onChange={(e) => setHeight(Math.max(1, +e.target.value || 1))} /></label>
+            </>}
+          <span className="du-spacer" />
+          <Btn kind="primary" icon="download" disabled={!result} onClick={save}>Download</Btn>
+        </div>
+        <div className="du-split h">
+          <Pane title={`Original · ${orig.w} × ${orig.h}`} badge={<Badge>{fmtBytes(file.size)}</Badge>}>
+            <div className="du-img-box"><PreviewImg src={preview} /></div>
+          </Pane>
+          <Pane title={`Resized · ${tw} × ${th}`} badge={resultSize ? <Badge kind={resultSize.bytes <= file.size ? 'ok' : 'warn'}>{fmtBytes(resultSize.bytes)}</Badge> : null}>
+            <div className="du-img-box">{result ? <PreviewImg src={result} /> : <span className="du-dim">Generating…</span>}</div>
+          </Pane>
+        </div>
+      </>}
     </div>
   );
 };
 
-const run = (...args) => {
-  const [body, props] = args;
+// ── Image → PDF ──────────────────────────────────────────────────────────────
+const FileList = ({ files, thumbs, onMove, onRemove, icon }) => (
+  <div className="du-files">
+    {files.map((f, i) => (
+      <div className="du-file-item" key={f.name + i}>
+        {thumbs ? <img className="du-thumb" src={thumbs[i]} alt="" /> : <Icon name={icon} />}
+        <span className="du-file-name">{f.name}</span>
+        <span className="du-dim">{fmtBytes(f.size)}</span>
+        <IconBtn icon="arrow_upward" title="Move up" disabled={i === 0} onClick={() => onMove(i, -1)} />
+        <IconBtn icon="arrow_downward" title="Move down" disabled={i === files.length - 1} onClick={() => onMove(i, 1)} />
+        <IconBtn icon="close" title="Remove" onClick={() => onRemove(i)} />
+      </div>
+    ))}
+  </div>
+);
+const moveIn = (arr, i, d) => { const a = [...arr], j = i + d; if (j < 0 || j >= a.length) return a; [a[i], a[j]] = [a[j], a[i]]; return a; };
+const Img2PdfTool = () => {
+  const [files, setFiles] = useState([]);
+  const [previews, setPreviews] = useState([]);
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const addFiles = (more) => {
+    const imgs = more.filter((f) => f.type.startsWith('image/'));
+    setFiles((p) => [...p, ...imgs]);
+    setPreviews((p) => [...p, ...imgs.map((f) => URL.createObjectURL(f))]);
+  };
+  const removeFile = (i) => { URL.revokeObjectURL(previews[i]); setFiles((p) => p.filter((_, j) => j !== i)); setPreviews((p) => p.filter((_, j) => j !== i)); };
+  const move = (i, d) => { setFiles((p) => moveIn(p, i, d)); setPreviews((p) => moveIn(p, i, d)); };
+  const convert = async () => {
+    if (!files.length) return;
+    setBusy(true);
+    try {
+      setStatus('Loading jsPDF…');
+      await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/');
+      const jsPDF = (window.jspdf || window.top.jspdf || {}).jsPDF;
+      if (!jsPDF) { setStatus("Couldn't load jsPDF."); return; }
+      setStatus('Generating PDF…');
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: 'a4' });
+      const pageW = pdf.internal.pageSize.getWidth(), pageH = pdf.internal.pageSize.getHeight(), padding = 20;
+      for (let i = 0; i < files.length; i++) {
+        if (i > 0) pdf.addPage();
+        setStatus(`Processing image ${i + 1} of ${files.length}…`);
+        const dataUrl = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(files[i]); });
+        const img = await new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.src = dataUrl; });
+        const scale = Math.min((pageW - padding * 2) / img.width, (pageH - padding * 2) / img.height, 1);
+        const iw = img.width * scale, ih = img.height * scale;
+        pdf.addImage(dataUrl, 'JPEG', (pageW - iw) / 2, (pageH - ih) / 2, iw, ih);
+      }
+      const blob = pdf.output('blob');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'images.pdf'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setStatus(`Done — ${files.length} image(s), ${(blob.size / 1024).toFixed(0)} KB`);
+    } catch (e) { setStatus(`Couldn't make the PDF: ${e.message || e}`); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="du-tool">
+      <DropZone accept="image/*" multiple onFiles={addFiles} label="Drop images or click to browse" hint="Each image gets its own A4 page, in this order." />
+      {files.length > 0 && (
+        <Pane title="Pages" grow={false} badge={<Badge>{files.length}</Badge>} foot={status || null}
+          actions={<>
+            <Btn onClick={() => { previews.forEach((u) => URL.revokeObjectURL(u)); setFiles([]); setPreviews([]); setStatus(''); }}>Clear All</Btn>
+            <Btn kind="primary" disabled={busy} onClick={convert}>Convert to PDF</Btn>
+          </>}>
+          <FileList files={files} thumbs={previews} onMove={move} onRemove={removeFile} />
+        </Pane>
+      )}
+    </div>
+  );
+};
+
+// ── Join PDFs ────────────────────────────────────────────────────────────────
+const JoinPdfTool = () => {
+  const [files, setFiles] = useState([]);
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const addFiles = (more) => setFiles((p) => [...p, ...more.filter((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))]);
+  const merge = async () => {
+    if (files.length < 2) { setStatus('Add at least two PDFs.'); return; }
+    setBusy(true);
+    try {
+      setStatus('Loading pdf-lib…');
+      await loadScript('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', 'sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI');
+      const libWin = window.PDFLib ? window : window.top;
+      const PDFDocument = (libWin.PDFLib || {}).PDFDocument;
+      if (!PDFDocument) { setStatus("Couldn't load pdf-lib."); return; }
+      setStatus('Merging…');
+      const merged = await PDFDocument.create();
+      for (let i = 0; i < files.length; i++) {
+        setStatus(`Processing ${i + 1} of ${files.length}: ${files[i].name}`);
+        // the File (and so its ArrayBuffer) belongs to this window's realm, pdf-lib to the
+        // document it was loaded into: hand it bytes from pdf-lib's own realm (its instanceof check)
+        const buf = new libWin.Uint8Array(await files[i].arrayBuffer());
+        try {
+          const src = await PDFDocument.load(buf);
+          const pages = await merged.copyPages(src, src.getPageIndices());
+          pages.forEach((p) => merged.addPage(p));
+        } catch (e) { setStatus(`Couldn't read ${files[i].name}: ${e.message}`); return; }
+      }
+      const out = await merged.save();
+      const blob = new Blob([out], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'merged.pdf'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setStatus(`Done — ${merged.getPageCount()} pages, ${(blob.size / 1024).toFixed(0)} KB`);
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="du-tool">
+      <DropZone accept=".pdf,application/pdf" multiple onFiles={addFiles} label="Drop PDFs or click to browse" hint="They're joined in the order below." />
+      {files.length > 0 && (
+        <Pane title="Documents" grow={false} badge={<Badge>{files.length}</Badge>} foot={status || null}
+          actions={<>
+            <Btn onClick={() => { setFiles([]); setStatus(''); }}>Clear All</Btn>
+            <Btn kind="primary" disabled={busy || files.length < 2} onClick={merge}>Merge PDFs</Btn>
+          </>}>
+          <FileList files={files} icon="picture_as_pdf" onMove={(i, d) => setFiles((p) => moveIn(p, i, d))} onRemove={(i) => setFiles((p) => p.filter((_, j) => j !== i))} />
+        </Pane>
+      )}
+    </div>
+  );
+};
+
+// ── App ──────────────────────────────────────────────────────────────────────
+const TOOLS = [
+  { id: 'json', name: 'JSON', icon: 'data_object', group: 'Text', hue: 210, desc: 'Check, format, minify and sort JSON.', C: JsonTool },
+  { id: 'base64', name: 'Base64', icon: 'code', group: 'Text', hue: 265, desc: 'Encode text or a file as Base64, or decode it back.', C: Base64Tool },
+  { id: 'url', name: 'URL Encode', icon: 'link', group: 'Text', hue: 190, desc: "Percent-encode or decode text, and see a URL's parts.", C: UrlTool },
+  { id: 'jwt', name: 'JWT Decode', icon: 'token', group: 'Text', hue: 320, desc: "Read a JSON Web Token's header, payload and dates.", C: JwtTool },
+  { id: 'hash', name: 'Hash', icon: 'fingerprint', group: 'Text', hue: 150, desc: 'SHA-1, SHA-256, SHA-384 and SHA-512 of text or a file.', C: HashTool },
+  { id: 'uuid', name: 'UUID', icon: 'key', group: 'Generate & Convert', hue: 35, desc: 'Random version 4 UUIDs.', C: UuidTool },
+  { id: 'timestamp', name: 'Timestamp', icon: 'schedule', group: 'Generate & Convert', hue: 0, desc: 'Convert between Unix time and dates, in your time zone and UTC.', C: TimestampTool },
+  { id: 'color', name: 'Color', icon: 'palette', group: 'Generate & Convert', hue: 290, desc: 'Convert colors between HEX, RGB and HSL, and check their contrast.', C: ColorTool },
+  { id: 'resize', name: 'Resize Image', icon: 'photo_size_select_large', group: 'Files', hue: 170, desc: 'Scale an image by percent or to a size, then download it.', C: ResizeTool },
+  { id: 'img2pdf', name: 'Image → PDF', icon: 'picture_as_pdf', group: 'Files', hue: 5, desc: 'Put images on A4 pages of one PDF.', C: Img2PdfTool },
+  { id: 'joinpdf', name: 'Join PDFs', icon: 'merge', group: 'Files', hue: 225, desc: 'Merge PDFs into one, in the order you choose.', C: JoinPdfTool },
+];
+let lastTool = 'json';
+
+const App = ({ doc }) => {
+  const [active, setActive] = useState(lastTool);
+  const [visited, setVisited] = useState(() => [lastTool]);
+  const [query, setQuery] = useState('');
+  // The message stays while the toast fades out, so the pill doesn't shrink as it goes.
+  const [toast, setToast] = useState({ m: '', show: false });
+  const toastTimer = useRef(0);
+  const notify = (m) => { setToast({ m, show: true }); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast((t) => ({ ...t, show: false })), 1600); };
+  const open = (id) => { lastTool = id; setActive(id); setVisited((v) => (v.includes(id) ? v : [...v, id])); };
+  const q = query.trim().toLowerCase();
+  const shown = TOOLS.filter((t) => !q || t.name.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q));
+  const groups = [...new Set(shown.map((t) => t.group))];
+  const tool = TOOLS.find((t) => t.id === active);
+  return (
+    <DocCtx.Provider value={doc}>
+      <ToastCtx.Provider value={notify}>
+        <div className="du-root">
+          <nav className="du-sidebar" aria-label="Tools">
+            <label className="du-search">
+              <Icon name="search" />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tools" aria-label="Search tools" spellCheck={false}
+                onKeyDown={(e) => { if (e.key === 'Enter' && shown[0]) open(shown[0].id); if (e.key === 'Escape') setQuery(''); }} />
+            </label>
+            <div className="du-nav-list">
+              {groups.map((g) => (
+                <div key={g} className="du-nav-group">
+                  <div className="du-sidebar-label">{g}</div>
+                  {shown.filter((t) => t.group === g).map((t) => (
+                    <button key={t.id} type="button" className={cls('du-nav', active === t.id && 'active')} aria-current={active === t.id ? 'page' : undefined} onClick={() => open(t.id)}>
+                      <Icon name={t.icon} />{t.name}
+                    </button>
+                  ))}
+                </div>
+              ))}
+              {!shown.length && <div className="du-empty-line">No tool matches.</div>}
+            </div>
+          </nav>
+          <main className="du-main">
+            <header className="du-header">
+              <span className="du-tile" style={{ '--hue': tool.hue }}><Icon name={tool.icon} /></span>
+              <div><h1>{tool.name}</h1><p>{tool.desc}</p></div>
+            </header>
+            {TOOLS.filter((t) => visited.includes(t.id)).map((t) => (
+              <div key={t.id} className="du-body" hidden={t.id !== active}><t.C /></div>
+            ))}
+          </main>
+          <div className={cls('du-toast', toast.show && 'show')} role="status" aria-live="polite">{toast.m}</div>
+        </div>
+      </ToastCtx.Provider>
+    </DocCtx.Provider>
+  );
+};
+
+// ── Styles ───────────────────────────────────────────────────────────────────
+const CSS = `
+/* Spatial glass look (the same --vs-* tokens as Settings, Files and Notebook). The window
+   paints the frosted material (props.setWindowMaterial('glass')); this page is transparent.
+   data-appearance comes from platform.host.appearance$ (light / dark). */
+:root {
+  --vs-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+  --vs-text: rgba(255, 255, 255, 0.96);
+  --vs-text-2: rgba(255, 255, 255, 0.66);
+  --vs-text-3: rgba(255, 255, 255, 0.44);
+  --vs-fill: rgba(255, 255, 255, 0.075);
+  --vs-fill-2: rgba(255, 255, 255, 0.13);
+  --vs-fill-3: rgba(255, 255, 255, 0.21);
+  --vs-recessed: rgba(0, 0, 0, 0.20);
+  --vs-stroke: rgba(255, 255, 255, 0.13);
+  --vs-separator: rgba(255, 255, 255, 0.09);
+  --vs-sidebar: rgba(255, 255, 255, 0.045);
+  --vs-selected-rim: rgba(255, 255, 255, 0.6);
+  --vs-strong: rgba(255, 255, 255, 0.94);
+  --vs-on-strong: #1c1c1e;
+  --vs-scroll: rgba(255, 255, 255, 0.22);
+  --vs-menu-bg: rgba(58, 58, 64, 0.82);
+  --vs-dialog-bg: rgba(54, 54, 60, 0.88);
+  --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.22);
+  --green: #30d158;
+  --amber: #ffd60a;
+  --red: #ff6961;
+  --option-bg: #2c2c2e;
+  --option-text: #ffffff;
+  --jwt-header: #ff7b8a; --jwt-payload: #d59bff; --jwt-sig: #5fd8e6;
+  /* Syntax colours (Xcode-like, as in Notepad and Notebook) */
+  --hl-keyword: #ff8ac0; --hl-string: #ff9a8a; --hl-number: #f0e08a; --hl-comment: #b4bec8;
+  --hl-type: #8fe6ff; --hl-function: #8ef0d4; --hl-property: #c6f5ea; --hl-tag: #ff8ac0;
+  --hl-selection: rgba(255, 255, 255, 0.22); --hl-match: rgba(255, 255, 255, 0.2);
+}
+:root[data-appearance="light"] {
+  --vs-text: rgba(0, 0, 0, 0.86);
+  --vs-text-2: rgba(0, 0, 0, 0.56);
+  --vs-text-3: rgba(0, 0, 0, 0.38);
+  --vs-fill: rgba(255, 255, 255, 0.50);
+  --vs-fill-2: rgba(0, 0, 0, 0.06);
+  --vs-fill-3: rgba(255, 255, 255, 0.88);
+  --vs-recessed: rgba(0, 0, 0, 0.055);
+  --vs-stroke: rgba(0, 0, 0, 0.07);
+  --vs-separator: rgba(0, 0, 0, 0.08);
+  --vs-sidebar: rgba(255, 255, 255, 0.28);
+  --vs-selected-rim: rgba(0, 0, 0, 0.22);
+  --vs-strong: #1c1c1e;
+  --vs-on-strong: #ffffff;
+  --vs-scroll: rgba(0, 0, 0, 0.22);
+  --vs-menu-bg: rgba(250, 250, 252, 0.88);
+  --vs-dialog-bg: rgba(246, 246, 249, 0.92);
+  --accent: #007aff;
+  --accent-soft: rgba(0, 122, 255, 0.15);
+  --green: #248a3d;
+  --amber: #b25000;
+  --red: #d70015;
+  --option-bg: #ffffff;
+  --option-text: #1c1c1e;
+  --jwt-header: #d70015; --jwt-payload: #8944ab; --jwt-sig: #0071a4;
+  --hl-keyword: #ad3da4; --hl-string: #c41a16; --hl-number: #1c00cf; --hl-comment: #707f8c;
+  --hl-type: #0b4f79; --hl-function: #326d74; --hl-property: #3e6d74; --hl-tag: #ad3da4;
+  --hl-selection: rgba(10, 100, 214, 0.18); --hl-match: rgba(10, 100, 214, 0.16);
+}
+html, body { height: 100%; margin: 0; background: transparent; }
+*, *::before, *::after { box-sizing: border-box; }
+* { scrollbar-width: thin; scrollbar-color: var(--vs-scroll) transparent; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font-family: inherit; font-size: 13px; color: inherit; }
+option { background: var(--option-bg); color: var(--option-text); }
+input[type=checkbox], input[type=range] { accent-color: var(--accent); }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  src: url(https://fonts.gstatic.com/s/materialsymbolsoutlined/v138/kJEhBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oFsLjBuVY.woff2) format('woff2');
+}
+.ms {
+  font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal;
+  font-size: 18px; line-height: 1; letter-spacing: normal; text-transform: none;
+  display: inline-block; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400; user-select: none;
+  width: 1em; height: 1em; overflow: hidden; flex-shrink: 0;
+}
+
+.du-root { display: flex; height: 100%; overflow: hidden; font-family: var(--vs-font); font-size: 13px; color: var(--vs-text); -webkit-font-smoothing: antialiased; }
+
+/* Sidebar */
+.du-sidebar { width: 208px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 10px 10px; background: var(--vs-sidebar); border-right: 1px solid var(--vs-separator); }
+.du-search, .du-field, .du-compare {
+  display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px;
+  background: var(--vs-recessed); color: var(--vs-text-3);
+}
+.du-search .ms, .du-field .ms, .du-compare .ms { font-size: 16px; }
+.du-search input, .du-field input, .du-compare input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--vs-text); font-size: 12.5px; }
+.du-search input::placeholder, .du-field input::placeholder, .du-compare input::placeholder { color: var(--vs-text-3); }
+.du-search:focus-within, .du-field:focus-within, .du-compare:focus-within { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+.du-nav-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.du-nav-group { display: flex; flex-direction: column; gap: 1px; }
+.du-sidebar-label { padding: 8px 10px 4px; color: var(--vs-text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.du-nav {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--vs-text); font-size: 13px; text-align: left; cursor: pointer;
+  transition: background 0.15s var(--vs-ease);
+}
+.du-nav .ms { color: var(--vs-text-2); }
+.du-nav:hover { background: var(--vs-fill); }
+.du-nav.active { background: var(--vs-fill-3); box-shadow: inset 0 0 0 1px var(--vs-stroke); font-weight: 500; }
+.du-nav.active .ms { color: var(--accent); font-variation-settings: 'FILL' 1, 'wght' 400; }
+.du-nav:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+
+/* Main */
+.du-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.du-header { display: flex; align-items: center; gap: 12px; padding: 16px 20px 12px; }
+.du-tile {
+  --hue: 210; display: grid; place-items: center; flex-shrink: 0; width: 38px; height: 38px; border-radius: 11px; color: #fff;
+  background: linear-gradient(140deg, hsl(var(--hue) 78% 62%), hsl(calc(var(--hue) + 35) 70% 46%));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+.du-tile .ms { font-size: 21px; }
+.du-header h1 { margin: 0; font-size: 17px; font-weight: 600; }
+.du-header p { margin: 1px 0 0; color: var(--vs-text-3); font-size: 12px; }
+.du-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 20px; display: flex; flex-direction: column; }
+.du-tool { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.du-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.du-spacer { flex: 1; }
+.du-split { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 880px) { .du-split.h { flex-direction: row; } .du-split.h > .du-pane { flex: 1 1 0; min-width: 0; } }
+
+/* Controls */
+.du-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; height: 30px; padding: 0 13px;
+  border: 0; border-radius: 999px; background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+  color: var(--vs-text); font-size: 12.5px; font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background 0.18s var(--vs-ease), transform 0.18s var(--vs-ease), opacity 0.18s;
+}
+.du-btn .ms { font-size: 17px; margin-left: -3px; }
+.du-btn:hover:not(:disabled) { background: var(--vs-fill-3); }
+.du-btn:active:not(:disabled) { transform: scale(0.97); }
+.du-btn:disabled { opacity: 0.4; cursor: default; }
+.du-btn.primary { background: var(--accent); box-shadow: none; color: #fff; font-weight: 600; }
+.du-btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.du-icon-btn {
+  display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--vs-text-2); cursor: pointer;
+}
+.du-icon-btn .ms { font-size: 17px; }
+.du-icon-btn:hover:not(:disabled) { background: var(--vs-fill-2); color: var(--vs-text); }
+.du-icon-btn:disabled { opacity: 0.3; cursor: default; }
+.du-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--vs-recessed); }
+.du-seg button {
+  height: 26px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--vs-text-2);
+  font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background 0.18s var(--vs-ease), color 0.18s var(--vs-ease);
+}
+.du-seg button:hover { color: var(--vs-text); }
+.du-seg button.active { background: var(--vs-fill-3); color: var(--vs-text); box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 1px 3px rgba(0, 0, 0, 0.12); }
+.du-toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--vs-text-2); font-size: 12.5px; cursor: pointer; user-select: none; }
+.du-toggle.disabled { opacity: 0.45; cursor: default; }
+.du-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.du-switch { position: relative; width: 30px; height: 18px; flex-shrink: 0; border-radius: 999px; background: var(--vs-fill-3); box-shadow: inset 0 0 0 1px var(--vs-stroke); transition: background 0.2s var(--vs-ease); }
+.du-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.2s var(--vs-ease); }
+.du-toggle input:checked + .du-switch { background: var(--green); }
+.du-toggle input:checked + .du-switch::after { transform: translateX(12px); }
+.du-toggle input:focus-visible + .du-switch { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+.du-select { position: relative; display: inline-flex; align-items: center; }
+.du-select select {
+  height: 30px; padding: 0 30px 0 12px; border: 0; border-radius: 999px; outline: none; appearance: none; cursor: pointer;
+  background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text); font-size: 12.5px;
+}
+.du-select .ms { position: absolute; right: 9px; font-size: 16px; color: var(--vs-text-2); pointer-events: none; }
+.du-select.disabled { opacity: 0.45; }
+.du-num { display: inline-flex; align-items: center; gap: 8px; color: var(--vs-text-2); font-size: 12.5px; }
+.du-num input {
+  width: 76px; height: 30px; padding: 0 10px; border: 0; border-radius: 10px; outline: none;
+  background: var(--vs-recessed); color: var(--vs-text); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.du-num input:focus { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+.du-field.grow { flex: 1; min-width: 240px; height: 34px; }
+.du-datetime { height: 34px; padding: 0 10px; border: 0; border-radius: 999px; outline: none; background: var(--vs-recessed); color: var(--vs-text); font-size: 12.5px; }
+:root:not([data-appearance="light"]) .du-datetime::-webkit-calendar-picker-indicator { filter: invert(1); }
+.du-badge {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; white-space: nowrap;
+  background: var(--vs-fill-2); color: var(--vs-text-2); font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: 0;
+}
+.du-badge.ok { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); }
+.du-badge.err { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
+.du-badge.warn { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+/* On dark glass a tinted pill is too faint (the glass is mid-grey over a light wallpaper): use solid ones. */
+:root:not([data-appearance="light"]) .du-badge.ok { background: rgba(36, 138, 61, 0.92); color: #fff; }
+:root:not([data-appearance="light"]) .du-badge.err { background: rgba(200, 30, 40, 0.9); color: #fff; }
+:root:not([data-appearance="light"]) .du-badge.warn { background: rgba(255, 214, 10, 0.92); color: #1c1c1e; }
+.du-dim { color: var(--vs-text-3); }
+.du-err-text { color: var(--red); }
+.du-empty-line { padding: 14px; color: var(--vs-text-3); font-size: 12.5px; }
+
+/* Panes */
+.du-pane { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+.du-pane.grow { flex: 1 1 0; min-height: 150px; }
+.du-pane-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 8px 5px 14px; border-bottom: 1px solid var(--vs-separator); }
+.du-pane-title { color: var(--vs-text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
+.du-pane-foot { padding: 7px 14px; border-top: 1px solid var(--vs-separator); color: var(--vs-text-3); font-size: 11.5px; }
+.du-token { flex-shrink: 0; }
+.du-token .du-cm { min-height: 92px; flex: none; height: 92px; }
+.du-hash-in { flex: 1 1 0; min-height: 130px; }
+
+/* Editors */
+.du-cm { position: relative; flex: 1; min-height: 100px; }
+.du-cm-host { position: absolute; inset: 0; }
+.du-cm-host .CodeMirror { height: 100%; background: transparent; color: var(--vs-text); font: 12.5px/1.6 var(--mono); }
+.du-cm .CodeMirror-lines { padding: 8px 0; }
+.du-cm .CodeMirror pre.CodeMirror-line, .du-cm .CodeMirror pre.CodeMirror-line-like { padding: 0 14px; }
+.du-cm .CodeMirror-gutters { background: transparent; border-right: 0; }
+.du-cm .CodeMirror-linenumber { min-width: 24px; padding: 0 4px 0 10px; color: var(--vs-text-3); font-size: 11.5px; }
+.du-cm .CodeMirror-foldgutter { width: 14px; }
+.du-cm .CodeMirror-foldgutter-open, .du-cm .CodeMirror-foldgutter-folded { color: var(--vs-text-3); cursor: pointer; }
+.du-cm .CodeMirror-foldmarker { padding: 0 4px; border-radius: 4px; background: var(--vs-fill-2); color: var(--vs-text-2); text-shadow: none; font-family: var(--mono); }
+.du-cm .CodeMirror-cursor { border-left: 2px solid var(--accent); }
+.du-cm.ro .CodeMirror-cursor { display: none !important; }
+.du-cm .CodeMirror-selected, .du-cm .CodeMirror-focused .CodeMirror-selected { background: var(--hl-selection) !important; }
+.du-cm .CodeMirror-line::selection, .du-cm .CodeMirror-line > span::selection, .du-cm .CodeMirror-line > span > span::selection { background: var(--hl-selection); }
+.du-cm .CodeMirror-placeholder { color: var(--vs-text-3) !important; font-family: var(--vs-font); }
+.du-cm .CodeMirror-matchingbracket { color: inherit !important; background: var(--hl-match); border-radius: 2px; }
+.du-cm .CodeMirror-nonmatchingbracket { color: var(--red) !important; }
+.du-cm .du-err-line { background: color-mix(in srgb, var(--red) 16%, transparent); }
+.cm-s-du .cm-string, .cm-s-du .cm-string-2 { color: var(--hl-string); }
+.cm-s-du .cm-number { color: var(--hl-number); }
+.cm-s-du .cm-atom, .cm-s-du .cm-keyword { color: var(--hl-keyword); font-weight: 600; }
+.cm-s-du .cm-property { color: var(--hl-property); }
+.cm-s-du .cm-string.cm-property { color: var(--hl-type); }
+.cm-s-du .cm-comment { color: var(--hl-comment); font-style: italic; }
+.cm-s-du .cm-variable, .cm-s-du .cm-def { color: var(--vs-text); }
+.cm-s-du .cm-operator, .cm-s-du .cm-punctuation, .cm-s-du .cm-bracket { color: var(--vs-text-2); }
+.cm-s-du .cm-error { color: var(--red); background: none; }
+.cm-s-du .cm-jwt-header { color: var(--jwt-header); }
+.cm-s-du .cm-jwt-payload { color: var(--jwt-payload); }
+.cm-s-du .cm-jwt-sig { color: var(--jwt-sig); }
+.cm-s-du .cm-jwt-dot { color: var(--vs-text); font-weight: 700; }
+.du-fallback {
+  position: absolute; inset: 0; width: 100%; height: 100%; padding: 10px 14px; border: 0; outline: none; resize: none;
+  background: transparent; color: var(--vs-text); font: 12.5px/1.6 var(--mono);
+}
+.du-cm-note { position: absolute; left: 14px; top: 10px; color: var(--vs-text-3); font-size: 12px; pointer-events: none; }
+.du-cm-error {
+  position: absolute; left: 10px; right: 10px; top: 10px; z-index: 5; display: flex; align-items: flex-start; gap: 6px;
+  padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); font-size: 12.5px; line-height: 1.4;
+}
+.du-cm-error .ms { font-size: 17px; }
+:root:not([data-appearance="light"]) .du-cm-error { background: rgba(200, 30, 40, 0.9); color: #fff; }
+/* Code sits in a recessed well in dark mode, so the syntax colours stand out from the glass. */
+:root:not([data-appearance="light"]) .du-pane:has(.du-cm) { background: rgba(0, 0, 0, 0.24); }
+
+/* Key / value rows */
+.du-kv { display: flex; flex-direction: column; }
+.du-kv-row { display: grid; grid-template-columns: 120px 1fr auto; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px 4px 14px; }
+.du-kv-row + .du-kv-row { border-top: 1px solid var(--vs-separator); }
+.du-kv-row.match { background: color-mix(in srgb, var(--green) 12%, transparent); }
+.du-kv-key { color: var(--vs-text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-kv-val { min-width: 0; font-family: var(--mono); font-size: 12.5px; word-break: break-all; user-select: text; }
+.du-kv-note { color: var(--vs-text-3); font-family: var(--vs-font); font-size: 12px; word-break: normal; }
+.du-list { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+.du-list-row { display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 2px 8px 2px 14px; }
+.du-list-row + .du-list-row { border-top: 1px solid var(--vs-separator); }
+.du-list-row .mono { flex: 1; user-select: text; }
+.du-list-n { min-width: 22px; color: var(--vs-text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; text-align: right; }
+.du-compare { height: 28px; width: 240px; }
+
+/* Timestamp */
+.du-now-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.du-now-row > div { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 4px; padding: 10px 8px 10px 14px; }
+.du-now-row > div + div { border-left: 1px solid var(--vs-separator); }
+.du-now-row span { grid-column: 1; color: var(--vs-text-3); font-size: 11.5px; }
+.du-now-row b { grid-column: 1; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-now-row .du-icon-btn { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+
+/* Color */
+.du-color-top { display: flex; gap: 16px; align-items: stretch; }
+.du-swatch {
+  position: relative; flex-shrink: 0; width: 132px; height: 132px; border-radius: 22px; cursor: pointer; overflow: hidden;
+  background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.du-swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.du-color-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.du-color-side .du-field { height: 36px; }
+.du-contrast { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.du-contrast-card { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+.du-contrast-card > span { font-size: 30px; font-weight: 700; }
+.du-contrast-card b { display: block; font-size: 14px; color: #888; }
+.du-contrast-card small { color: #888; font-size: 11.5px; }
+.du-steps { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; padding: 12px 14px; }
+.du-step { height: 36px; border: 0; border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.25); cursor: pointer; transition: transform 0.15s var(--vs-ease); }
+.du-step:hover { transform: translateY(-2px); }
+.du-step.base { box-shadow: inset 0 0 0 2px var(--vs-text); }
+
+/* Files */
+.du-dropzone {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; flex-shrink: 0; padding: 26px 16px; border: 1.5px dashed var(--vs-stroke);
+  border-radius: 18px; color: var(--vs-text-2); text-align: center; cursor: pointer; outline: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+.du-dropzone .ms { color: var(--vs-text-3); }
+.du-dropzone small { color: var(--vs-text-3); font-size: 11.5px; }
+.du-dropzone:hover, .du-dropzone.dragover, .du-dropzone:focus-visible { border-color: var(--accent); background: var(--accent-soft); color: var(--vs-text); }
+.du-dropzone input[type=file] { display: none; }
+.du-files { display: flex; flex-direction: column; max-height: 360px; overflow-y: auto; }
+.du-file-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 8px 4px 14px; }
+.du-file-item + .du-file-item { border-top: 1px solid var(--vs-separator); }
+.du-file-item > .ms { color: var(--red); }
+.du-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.du-thumb { width: 34px; height: 34px; flex-shrink: 0; border-radius: 8px; object-fit: cover; background: var(--vs-fill-2); }
+.du-file-card { display: flex; align-items: center; gap: 12px; margin: auto; padding: 14px 10px 14px 16px; border-radius: 14px; background: var(--vs-fill-2); }
+.du-file-card > div { display: flex; flex-direction: column; min-width: 0; }
+.du-file-card span:not(.ms) { color: var(--vs-text-3); font-size: 12px; }
+.du-img-box { flex: 1; min-height: 160px; display: grid; place-items: center; padding: 12px; }
+.du-preview-img { max-width: 100%; max-height: 260px; border-radius: 10px; cursor: zoom-in; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2); }
+.du-lightbox { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.82); cursor: zoom-out; }
+.du-lightbox img { transform-origin: center; transition: transform 0.15s ease; border-radius: 6px; box-shadow: 0 4px 32px rgba(0, 0, 0, 0.5); }
+.du-lb-controls {
+  position: fixed; left: 50%; bottom: 20px; z-index: 10000; display: flex; align-items: center; gap: 2px; padding: 4px 6px; transform: translateX(-50%);
+  border-radius: 999px; background: rgba(40, 40, 44, 0.85); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); color: #fff;
+}
+.du-lb-controls .du-icon-btn { color: rgba(255, 255, 255, 0.85); }
+.du-lb-controls .du-icon-btn:hover { background: rgba(255, 255, 255, 0.15); color: #fff; }
+.du-lb-zoom { min-width: 44px; color: rgba(255, 255, 255, 0.7); font-size: 12px; text-align: center; }
+
+/* Toast */
+.du-toast {
+  position: fixed; left: 50%; bottom: 18px; z-index: 300; padding: 7px 16px; border-radius: 999px; transform: translate(-50%, 12px);
+  background: var(--vs-menu-bg); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 10px 30px rgba(0, 0, 0, 0.28); color: var(--vs-text);
+  font-size: 12.5px; opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 0.2s var(--vs-ease), transform 0.2s var(--vs-ease), visibility 0s linear 0.2s;
+}
+.du-toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 0.2s var(--vs-ease), transform 0.2s var(--vs-ease); }
+`;
+
+// ── Window ───────────────────────────────────────────────────────────────────
+const run = (body, props) => {
   if (!body) {
-    platform.host.execCommand("service('001-core.layout','open-window')(command('ui.dev-utils'))", platform);
+    platform.host.openWindow('ui.dev-utils');
     return;
   }
-  const container = platform.window.document.createElement('div');
-  container.style.cssText = 'height:100%;display:flex;flex-direction:column;overflow:hidden;';
-  const root = createRoot(container);
-  body.appendChild(container);
   const doc = body.ownerDocument;
-  const link = doc.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = FONT_URL;
-  doc.head.appendChild(link);
   const win = doc.defaultView;
-  const styles = new win.CSSStyleSheet();
-  styles.replace(CSS);
-  doc.adoptedStyleSheets = [...(doc.adoptedStyleSheets || []), styles];
-  root.render(<App />);
-  props.setHeaderStyles({ background: '#ffffff', color: '#555555', boxShadow: 'none', borderBottom: '1px solid #f0ede9' });
+  props.setTitle?.('Dev Utils');
+  // Spatial glass look, light or dark (Settings › Window Manager › Themes › Mode).
+  if (typeof props.setWindowMaterial === 'function') props.setWindowMaterial('glass');
+  const sheet = new win.CSSStyleSheet();
+  sheet.replaceSync(CSS);
+  doc.adoptedStyleSheets = [...(doc.adoptedStyleSheets || []), sheet];
+  const setMode = (a) => doc.documentElement.setAttribute('data-appearance', a === 'light' ? 'light' : 'dark');
+  setMode(platform.host.getAppearance ? platform.host.getAppearance() : 'dark');
+  const appearanceSub = platform.host.appearance$?.subscribe(setMode);
+  body.style.cssText = 'margin:0;height:100%;overflow:hidden;';
+  const container = doc.createElement('div');
+  container.style.cssText = 'height:100%;';
+  body.appendChild(container);
+  const root = createRoot(container);
+  root.render(<App doc={doc} />);
   props.setWindowView(true);
-  props.onDestroy(() => setTimeout(() => root.unmount(), 0));
+  // Room for side-by-side editors.
+  try {
+    const r = props.getBoundingClientRect();
+    const vw = platform.window.innerWidth, vh = platform.window.innerHeight;
+    const width = Math.min(1040, vw - 16), height = Math.min(720, vh - 16);
+    props.setBoundingClientRect({ left: Math.max(8, Math.min(r.left, vw - width - 8)), top: Math.max(8, Math.min(r.top, vh - height - 8)), width, height });
+  } catch (_) {}
+  props.onDestroy(() => {
+    appearanceSub?.unsubscribe();
+    setTimeout(() => root.unmount(), 0);
+  });
 };
 
 platform.host.registerCommand('ui.dev-utils', run, {

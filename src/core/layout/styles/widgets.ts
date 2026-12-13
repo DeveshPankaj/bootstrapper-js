@@ -13,12 +13,15 @@ export const WIDGETS_CSS = `
         position: absolute;
         min-width: 9rem;
         pointer-events: auto;
-        padding: 0.75rem 1rem;
-        background: var(--wm-window-bg, rgba(255, 255, 255, 0.15));
-        backdrop-filter: blur(var(--wm-blur, 10px));
-        border-radius: var(--wm-radius, 8px);
-        box-shadow: var(--wm-shadow, 0 8px 32px rgba(31, 38, 135, 0.37));
-        color: var(--wm-header-color, #1d1d1f);
+        padding: 0.8rem 1.1rem;
+        /* Spatial glass card (--vs-* tokens, light or dark with the desktop). */
+        background: var(--vs-surface, rgba(64, 64, 72, 0.58));
+        backdrop-filter: blur(30px) saturate(170%);
+        -webkit-backdrop-filter: blur(30px) saturate(170%);
+        border-radius: 22px;
+        box-shadow: var(--vs-surface-shadow, 0 18px 50px rgba(0, 0, 0, 0.28)), inset 0 0 0 1px var(--vs-surface-rim, rgba(255, 255, 255, 0.18));
+        color: var(--vs-text, #fff);
+        font-family: var(--vs-font, -apple-system, BlinkMacSystemFont, sans-serif);
         cursor: grab;
         user-select: none;
     }
@@ -36,8 +39,9 @@ export const WIDGETS_CSS = `
         width: 18px;
         height: 18px;
         border-radius: 50%;
-        background: rgba(255, 59, 48, 0.8);
-        color: #fff;
+        background: var(--vs-fill-3, rgba(255, 255, 255, 0.21));
+        color: var(--vs-text, #fff);
+        box-shadow: inset 0 0 0 1px var(--vs-stroke, rgba(255, 255, 255, 0.13));
         font-size: 12px;
         line-height: 18px;
         text-align: center;
@@ -53,7 +57,8 @@ export const WIDGETS_CSS = `
     }
 
     .widget-close:hover {
-        background: #ff3b30;
+        background: var(--vs-strong, #fff);
+        color: var(--vs-on-strong, #1c1c1e);
     }
 
     .widget-clock-time {
@@ -99,14 +104,14 @@ export const WIDGETS_CSS = `
         width: 100%;
         height: 0.35rem;
         border-radius: 0.2rem;
-        background: rgba(127, 127, 127, 0.3);
+        background: var(--vs-track, rgba(127, 127, 127, 0.3));
         overflow: hidden;
     }
 
     .widget-memory-bar-fill {
         height: 100%;
         width: 0%;
-        background: var(--wm-accent, #0a84ff);
+        background: var(--vs-strong, #fff);
         border-radius: 0.2rem;
         transition: width 0.3s ease;
     }

@@ -162,25 +162,31 @@ const Spotlight = ({ onClose }) => {
     else if (e.key === 'Enter' && results[selected]) { e.preventDefault(); run(results[selected]) }
   }
 
+  // Spatial glass look: --vs-* tokens from the desktop document (src/shared/glass.ts),
+  // light or dark with data-appearance on its root.
   const overlayStyle = {
     position: 'fixed', inset: 0, zIndex: 999998,
-    background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(4px)',
+    background: 'rgba(0,0,0,0.16)',
     display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
     paddingTop: '18vh',
   }
   const boxStyle = {
-    background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(20px)',
-    borderRadius: 16, boxShadow: '0 12px 48px rgba(0,0,0,0.35)',
-    width: 520, maxWidth: '90vw', overflow: 'hidden',
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    background: 'var(--vs-menu-bg, rgba(255,255,255,0.92))',
+    backdropFilter: 'blur(40px) saturate(170%)', WebkitBackdropFilter: 'blur(40px) saturate(170%)',
+    borderRadius: 26,
+    boxShadow: 'var(--vs-surface-shadow, 0 12px 48px rgba(0,0,0,0.35)), inset 0 0 0 1px var(--vs-stroke, rgba(0,0,0,0.08))',
+    width: 560, maxWidth: '90vw', overflow: 'hidden',
+    color: 'var(--vs-text, #111)',
+    fontFamily: 'var(--vs-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif)',
   }
   const inputStyle = {
     width: '100%', border: 'none', outline: 'none', background: 'transparent',
-    padding: '18px 20px', fontSize: 20, color: '#111',
+    padding: '20px 22px', fontSize: 21, color: 'var(--vs-text, #111)', fontFamily: 'inherit',
   }
   const itemStyle = (active) => ({
-    padding: '10px 20px', cursor: 'pointer', display: 'flex', flexDirection: 'column',
-    background: active ? '#0a84ff' : 'transparent', color: active ? '#fff' : '#222',
+    margin: '0 6px', padding: '9px 14px', borderRadius: 14, cursor: 'pointer', display: 'flex', flexDirection: 'column',
+    background: active ? 'var(--vs-fill-3, #0a84ff)' : 'transparent', color: 'var(--vs-text, #222)',
+    boxShadow: active ? 'inset 0 0 0 1px var(--vs-stroke, transparent)' : 'none',
   })
 
   return (
@@ -188,6 +194,7 @@ const Spotlight = ({ onClose }) => {
       <div style={boxStyle} onClick={e => e.stopPropagation()}>
         <input
           ref={inputRef}
+          className="wos-spotlight-input"
           style={inputStyle}
           placeholder="Search commands, files…"
           value={query}
@@ -195,19 +202,19 @@ const Spotlight = ({ onClose }) => {
           onKeyDown={onKeyDown}
         />
         {results.length > 0 && (
-          <div style={{ borderTop: '1px solid rgba(0,0,0,0.1)', maxHeight: 340, overflow: 'auto' }}>
+          <div style={{ borderTop: '1px solid var(--vs-separator, rgba(0,0,0,0.1))', maxHeight: 360, overflow: 'auto', padding: '6px 0' }}>
             {results.map((item, i) => (
               <div key={i} style={itemStyle(i === selected)} onMouseEnter={() => setSelected(i)} onClick={() => run(item)}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {item.icon && <span className="material-symbols-outlined" style={{ fontSize: 18, opacity: 0.7 }}>{item.icon}</span>}
+                  {item.icon && <span className="material-symbols-outlined" style={{ fontSize: 19, color: 'var(--vs-text-2)', fontVariationSettings: "'FILL' 0, 'wght' 300" }}>{item.icon}</span>}
                   <span style={{ fontSize: 14, fontWeight: 500 }}>{item.label}</span>
                   {item.type === 'not-installed' && (
-                    <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 4, background: i === selected ? 'rgba(255,255,255,0.25)' : 'rgba(10,132,255,0.12)', color: i === selected ? '#fff' : '#0a84ff', fontWeight: 600 }}>
+                    <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 999, background: 'var(--vs-fill-2, rgba(10,132,255,0.12))', color: 'var(--vs-text-2, #0a84ff)', fontWeight: 700 }}>
                       INSTALL
                     </span>
                   )}
                 </div>
-                <span style={{ fontSize: 11, opacity: 0.65, marginTop: 1, marginLeft: item.icon ? 26 : 0 }}>{item.subtitle}</span>
+                <span style={{ fontSize: 11, color: 'var(--vs-text-3, #666)', marginTop: 1, marginLeft: item.icon ? 27 : 0 }}>{item.subtitle}</span>
               </div>
             ))}
           </div>
@@ -221,6 +228,12 @@ const openSpotlight = () => {
   if (!_registryRequested) { _registryRequested = true; fetchRegistryForSpotlight() }
   if (overlayContainer) return
   const topDocument = platform.window.top.document
+  if (!topDocument.getElementById('wos-spotlight-css')) {
+    const css = topDocument.createElement('style')
+    css.id = 'wos-spotlight-css'
+    css.textContent = '.wos-spotlight-input::placeholder{color:var(--vs-text-3,#888)}'
+    topDocument.head.appendChild(css)
+  }
   overlayContainer = topDocument.createElement('div')
   Object.assign(overlayContainer.style, { position: 'fixed', inset: '0', zIndex: '999997', pointerEvents: 'none' })
   overlayContainer.style.pointerEvents = 'auto'

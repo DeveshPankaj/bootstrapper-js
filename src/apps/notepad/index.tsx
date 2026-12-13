@@ -10,7 +10,10 @@ import { EditorState } from "@codemirror/state";
 import { javascript, typescriptLanguage } from "@codemirror/lang-javascript";
 import { html } from "@codemirror/lang-html";
 import { placeholder } from "@codemirror/view";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { Subject } from "rxjs";
+import { GLASS_TOKENS_CSS, GLASS_SCROLLBAR_CSS, followAppearance } from "@shared/glass";
 
 
 const platform: Platform = window.platform
@@ -20,6 +23,46 @@ let React: typeof _React
 let createRoot: typeof _createRoot
 
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico', '.avif']
+
+// Spatial glass editor: transparent on the glass window, token colours, and syntax
+// colours from --hl-* variables (Xcode-like light and dark palettes in the page CSS),
+// so the whole editor follows the light/dark mode without being rebuilt.
+const glassEditorTheme = EditorView.theme({
+    '&': { height: '100%', backgroundColor: 'transparent', color: 'var(--vs-text)' },
+    '.cm-scroller': { fontFamily: 'var(--vs-mono)', lineHeight: '1.55' },
+    '.cm-content': { caretColor: 'var(--vs-text)', padding: '10px 0' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--vs-text)' },
+    '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--vs-text-3)', border: 'none', borderRight: '1px solid var(--vs-separator)' },
+    '.cm-activeLine': { backgroundColor: 'var(--vs-fill)' },
+    '.cm-activeLineGutter': { backgroundColor: 'var(--vs-fill)', color: 'var(--vs-text-2)' },
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--hl-selection) !important' },
+    '.cm-selectionMatch': { backgroundColor: 'var(--vs-fill-2)' },
+    '&.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--vs-fill-3)', outline: '1px solid var(--vs-stroke)' },
+    '.cm-placeholder': { color: 'var(--vs-text-3)' },
+    '.cm-foldPlaceholder': { backgroundColor: 'var(--vs-fill-2)', border: 'none', color: 'var(--vs-text-2)' },
+    '.cm-tooltip': { backgroundColor: 'var(--vs-menu-bg)', color: 'var(--vs-text)', border: 'none', borderRadius: '12px', boxShadow: 'var(--vs-surface-shadow), inset 0 0 0 1px var(--vs-stroke)', backdropFilter: 'blur(30px) saturate(170%)', overflow: 'hidden' },
+    '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--vs-fill-3)', color: 'var(--vs-text)' },
+    '.cm-panels': { backgroundColor: 'var(--vs-dialog-bg)', color: 'var(--vs-text)', backdropFilter: 'blur(30px) saturate(170%)' },
+    '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--vs-separator)' },
+    '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--vs-separator)' },
+    '.cm-textfield': { backgroundColor: 'var(--vs-recessed)', color: 'var(--vs-text)', border: 'none', borderRadius: '8px', padding: '3px 8px' },
+    '.cm-button': { backgroundImage: 'none', backgroundColor: 'var(--vs-fill-2)', color: 'var(--vs-text)', border: 'none', borderRadius: '999px', padding: '2px 10px' },
+    '.cm-searchMatch': { backgroundColor: 'var(--hl-search)', outline: 'none' },
+    '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--hl-selection)' },
+})
+
+const glassHighlight = HighlightStyle.define([
+    { tag: [tags.keyword, tags.modifier, tags.controlKeyword, tags.operatorKeyword, tags.definitionKeyword, tags.moduleKeyword], color: 'var(--hl-keyword)', fontWeight: '600' },
+    { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--hl-string)' },
+    { tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--hl-number)' },
+    { tag: [tags.comment, tags.lineComment, tags.blockComment, tags.docComment], color: 'var(--hl-comment)', fontStyle: 'italic' },
+    { tag: [tags.typeName, tags.className, tags.namespace, tags.standard(tags.variableName)], color: 'var(--hl-type)' },
+    { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.macroName], color: 'var(--hl-function)' },
+    { tag: [tags.propertyName, tags.attributeName], color: 'var(--hl-property)' },
+    { tag: [tags.tagName, tags.angleBracket], color: 'var(--hl-tag)' },
+    { tag: [tags.operator, tags.punctuation, tags.separator, tags.bracket], color: 'var(--vs-text-2)' },
+    { tag: tags.invalid, color: 'var(--vs-danger)' },
+])
 
 const cacheName = 'MyFancyCacheName_v1';
 const cacheRef = { current: null as Cache | null }
@@ -81,14 +124,64 @@ platform.host.registerCommand('ui.notepad', (body: HTMLBodyElement, props: UICal
     const win = body.ownerDocument.defaultView!;
 
     const styles = new win.CSSStyleSheet()
+    // Spatial glass look, light or dark (Settings › Window Manager › Themes › Mode).
+    const windowProps = props as UICallbackProps & { setWindowMaterial?: (material: string) => void }
+    if (typeof windowProps.setWindowMaterial === 'function') windowProps.setWindowMaterial('glass')
+    followAppearance(platform, body.ownerDocument)
+
     styles.replace(`
+        ${GLASS_TOKENS_CSS}
+        ${GLASS_SCROLLBAR_CSS}
+        :root {
+            --hl-keyword: #ff8ac0; --hl-string: #ff9a8a; --hl-number: #f0e08a; --hl-comment: #b4bec8;
+            --hl-type: #8fe6ff; --hl-function: #8ef0d4; --hl-property: #c6f5ea; --hl-tag: #ff8ac0;
+            --hl-selection: rgba(255, 255, 255, 0.22); --hl-search: rgba(255, 214, 102, 0.28);
+        }
+        :root[data-appearance="light"] {
+            --hl-keyword: #ad3da4; --hl-string: #c41a16; --hl-number: #1c00cf; --hl-comment: #707f8c;
+            --hl-type: #0b4f79; --hl-function: #326d74; --hl-property: #3e6d74; --hl-tag: #ad3da4;
+            --hl-selection: rgba(10, 100, 214, 0.18); --hl-search: rgba(255, 196, 0, 0.32);
+        }
         html, body {
             margin: 0;
             padding:0;
-            font-family: monospace;
+            font-family: var(--vs-font);
             height: 100svh;
-            background: white;
+            background: transparent;
+            color: var(--vs-text);
+            -webkit-font-smoothing: antialiased;
         }
+
+        .np-shell { display: flex; height: 100%; }
+        .np-rail {
+            width: 3.25rem;
+            height: 100%;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: .45rem;
+            padding-top: .7rem;
+            background: var(--vs-sidebar);
+            border-right: 1px solid var(--vs-separator);
+        }
+        .np-rail .np-btn {
+            width: 2.2rem;
+            height: 2.2rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            background: var(--vs-fill-2);
+            box-shadow: inset 0 0 0 1px var(--vs-stroke);
+            color: var(--vs-text);
+            font-size: 20px !important;
+            cursor: pointer;
+            transition: background .18s var(--vs-ease), transform .18s var(--vs-ease);
+        }
+        .np-rail .np-btn:hover { background: var(--vs-fill-3); }
+        .np-rail .np-btn:active { transform: scale(.94); }
+        .np-editor { width: calc(100% - 3.25rem); height: 100%; }
 
         @font-face {
             font-family: 'Material Symbols Outlined';
@@ -110,6 +203,7 @@ platform.host.registerCommand('ui.notepad', (body: HTMLBodyElement, props: UICal
             direction: ltr;
             -webkit-font-feature-settings: 'liga';
             -webkit-font-smoothing: antialiased;
+            font-variation-settings: 'FILL' 0, 'wght' 300;
         }
     
         * {
@@ -241,7 +335,9 @@ const App = (props: UICallbackProps & { file: FileType }) => {
                         typescript: props.file.name.endsWith('.js') || props.file.name.endsWith('.jsx') || props.file.name.endsWith('.ts') || props.file.name.endsWith('.tsx'),
                         jsx: true
                     }),
-                    placeholder("Type something here...")
+                    placeholder("Type something here..."),
+                    glassEditorTheme,
+                    syntaxHighlighting(glassHighlight),
                 ]
             })
         });
@@ -298,14 +394,14 @@ const App = (props: UICallbackProps & { file: FileType }) => {
     // }
 
     return (
-        <div style={{ display: 'flex', height: '100%' }}>
-            <div style={{ width: '3rem', height: '100%', background: 'black', color: 'white', flexShrink: '0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '.5rem' }}>
-                <span className="material-symbols-outlined" style={{ cursor: 'pointer' }} onClick={save} aria-label="save" title="save">save</span>
+        <div className="np-shell">
+            <div className="np-rail">
+                <span className="material-symbols-outlined np-btn" onClick={save} aria-label="save" title="save">save</span>
 
-                {props.file.name.endsWith('.html') ? <span className="material-symbols-outlined" style={{ cursor: 'pointer' }} onClick={openIframe} aria-label="open_in_browser" title="open in iframe">open_in_browser</span> : null}
-                {IMAGE_EXTENSIONS.some(ext => props.file.name.endsWith(ext)) ? <span className="material-symbols-outlined" style={{ cursor: 'pointer' }} onClick={openIframe} aria-label="open_in_browser" title="open in iframe">open_in_browser</span> : null}
-                {props.file.name.endsWith('.run') ? <span className="material-symbols-outlined" style={{ cursor: 'pointer' }} onClick={runSource} aria-label="terminal" title="open in terminal">terminal</span> : null}
-                {props.file.name.endsWith('.js') ? <span className="material-symbols-outlined" style={{ cursor: 'pointer' }} onClick={runJS} aria-label="run" title="Run">terminal</span> : null}
+                {props.file.name.endsWith('.html') ? <span className="material-symbols-outlined np-btn" onClick={openIframe} aria-label="open_in_browser" title="open in iframe">open_in_browser</span> : null}
+                {IMAGE_EXTENSIONS.some(ext => props.file.name.endsWith(ext)) ? <span className="material-symbols-outlined np-btn" onClick={openIframe} aria-label="open_in_browser" title="open in iframe">open_in_browser</span> : null}
+                {props.file.name.endsWith('.run') ? <span className="material-symbols-outlined np-btn" onClick={runSource} aria-label="terminal" title="open in terminal">terminal</span> : null}
+                {props.file.name.endsWith('.js') ? <span className="material-symbols-outlined np-btn" onClick={runJS} aria-label="run" title="Run">terminal</span> : null}
                 {/* {props.file.name.endsWith('.ts') ? <span className="material-symbols-outlined" style={{cursor: 'pointer'}} onClick={compileTs} aria-label="compile" title="compile">token</span> : null} */}
 
 
@@ -318,7 +414,7 @@ const App = (props: UICallbackProps & { file: FileType }) => {
                 {/* <button onClick={move({top:10, bottom: 10})} >moveDown</button> */}
 
             </div>
-            <div ref={ref} style={{ width: 'calc(100% - 3rem)', height: '100%' }}></div>
+            <div ref={ref} className="np-editor"></div>
             {/* <textarea defaultValue={scriptRef.current} onChange={ev => scriptRef.current=ev.target.value}></textarea> */}
         </div>
     )

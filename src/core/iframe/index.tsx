@@ -89,25 +89,77 @@ const readVfsText = (path: string): string => {
     } catch (_) { return ''; }
 };
 
-// Builds srcdoc HTML for a sandboxed iframe:
-// inlines the IPC SDK then the app HTML, no same-origin so no direct storage access.
-const buildSrcdoc = (appPath: string): string => {
-    const ipcSdk = readVfsText(IPC_SDK_PATH);
-    const appHtml = readVfsText(appPath);
-    // Inject the SDK before </head> or at the start of the body.
-    const safeIpcSdk = ipcSdk.replace(/<\/script>/gi, '<\\/script>');
-    const sdkTag = `<script>\n${safeIpcSdk}\n</script>`;
-    if (appHtml.includes('</head>')) {
-        return appHtml.replace('</head>', `${sdkTag}\n</head>`);
+// Runs inside every ui.sandboxed-app page, after the IPC SDK (it has no window.platform):
+//   - `data-appearance="light|dark"` on <html>: the user's mode when the page loads,
+//     then each change (the 'ui.appearance' event below). Pages style
+//     `:root[data-appearance="light"]` to follow it.
+//   - `#id` links scroll the page. A srcdoc's base URL is the OS page, so the browser
+//     would otherwise load the OS into the frame (and the frame would lose its IPC).
+//   - http(s) and mailto: links go through the kernel's `link.open` (the frame has no
+//     allow-popups, decisions.md D3), which opens them in a new tab or the mail app.
+const sandboxPageScript = (appearance: 'light' | 'dark'): string => `
+(function () {
+  var root = document.documentElement;
+  root.setAttribute('data-appearance', ${JSON.stringify(appearance)});
+  if (window.ipc) window.ipc.on('ui.appearance', function (mode) {
+    root.setAttribute('data-appearance', mode === 'light' ? 'light' : 'dark');
+  });
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    var href = a.getAttribute('href') || '';
+    if (href.charAt(0) === '#') {
+      e.preventDefault();
+      var id = href.slice(1);
+      try { id = decodeURIComponent(id); } catch (_) {}
+      var el = id ? document.getElementById(id) : null;
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else if (!id) window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
     }
-    return `${sdkTag}\n${appHtml}`;
+    if (/^(https?:|mailto:)/i.test(href)) {
+      e.preventDefault();
+      if (window.ipc) window.ipc.call('link.open', { url: a.href }).catch(function (err) { console.warn('[link.open]', err && err.message); });
+    }
+  });
+})();
+`;
+
+// Builds srcdoc HTML for a sandboxed iframe:
+// inlines the IPC SDK and the page helper, then the app HTML; no same-origin so no
+// direct storage access.
+const buildSrcdoc = (appHtml: string, appearance: 'light' | 'dark'): string => {
+    const ipcSdk = readVfsText(IPC_SDK_PATH);
+    const escape = (code: string) => code.replace(/<\/script>/gi, '<\\/script>');
+    const tags = `<script>\n${escape(ipcSdk)}\n</script>\n<script>${escape(sandboxPageScript(appearance))}</script>`;
+    // Inject before </head> or at the start of the body (a function replacement, so
+    // `$&`-style patterns in the code are kept as they are).
+    if (appHtml.includes('</head>')) {
+        return appHtml.replace('</head>', () => `${tags}\n</head>`);
+    }
+    return `${tags}\n${appHtml}`;
+};
+
+// What the page asks of its window, read without running it: its <title>, and
+// `<meta name="wos-window-material" content="glass">` (one of the window manager's
+// fixed materials; the WM ignores anything else).
+const readPageInfo = (appHtml: string): { title: string, material: string } => {
+    try {
+        const doc = new DOMParser().parseFromString(appHtml, 'text/html');
+        const material = doc.querySelector('meta[name="wos-window-material"]')?.getAttribute('content') ?? '';
+        return { title: (doc.title || '').trim().slice(0, 200), material: material.trim() };
+    } catch (_) {
+        return { title: '', material: '' };
+    }
 };
 
 // Read-only IPC a sandboxed app gets (decisions.md D4/D10, TODO 1B.8): fs reads
 // of its own folder through the kernel's wos-ipc bus, nothing else.
 // Read-only fs on the app's own folder, plus "open this (readable) file in the
 // editor" — the kernel checks editor.open's path against the same read scope.
-const SANDBOXED_APP_EVENTS = ['fs.read', 'fs.readText', 'fs.list', 'fs.exists', 'fs.stat', 'editor.open'];
+// Plus `link.open`: open an http(s)/mailto: link the user clicked (src/kernel/ipc-bus.ts).
+const SANDBOXED_APP_EVENTS = ['fs.read', 'fs.readText', 'fs.list', 'fs.exists', 'fs.stat', 'editor.open', 'link.open'];
 
 // The folder a sandboxed app may read: the HTML file's own folder — unless that
 // folder is the root, /tmp, /mnt or the user's home (or an ancestor of
@@ -149,7 +201,15 @@ platform.host.registerCommand('ui.sandboxed-app', (body: HTMLBodyElement, props:
     iframe.setAttribute('referrerpolicy', 'no-referrer');
     iframe.style.cssText = 'border:0;width:100%;height:100%;flex:1;';
 
-    iframe.srcdoc = buildSrcdoc(appPath);
+    const appHtml = readVfsText(appPath);
+    const page = readPageInfo(appHtml);
+    // The page's look: the glass window if it asks for it, and the user's light/dark mode.
+    const windowProps = props as UICallbackProps & { setWindowMaterial?: (material: string) => void };
+    if (page.material && typeof windowProps.setWindowMaterial === 'function') windowProps.setWindowMaterial(page.material);
+    if (page.title) props.setTitle(page.title);
+    const appearance = platform.host.getAppearance?.() === 'light' ? 'light' : 'dark';
+
+    iframe.srcdoc = buildSrcdoc(appHtml, appearance);
 
     container.appendChild(iframe);
 
@@ -160,19 +220,24 @@ platform.host.registerCommand('ui.sandboxed-app', (body: HTMLBodyElement, props:
         events: SANDBOXED_APP_EVENTS,
         fs: { read: [sandboxedAppReadScope(appPath)] },
     });
+    // Mode changes reach the page as a 'ui.appearance' event (only 'light' or 'dark').
+    let appearanceSub: { unsubscribe: () => void } | undefined;
     let loads = 0;
     iframe.addEventListener('load', () => {
         loads += 1;
         if (loads > 1) {
             console.warn(`[ui.sandboxed-app] ${appPath} navigated away from its page; its IPC access is revoked`);
+            appearanceSub?.unsubscribe();
             unregister();
             return;
         }
-        let title = '';
-        try { title = (iframe as any).contentDocument?.title || ''; } catch (_) { /* opaque origin */ }
-        if (title) props.setTitle(title);
+        appearanceSub = platform.host.appearance$?.subscribe(mode => {
+            try {
+                iframe.contentWindow?.postMessage({ type: 'wos-ipc-event', event: 'ui.appearance', data: mode === 'light' ? 'light' : 'dark' }, '*');
+            } catch (_) { /* closed */ }
+        });
     });
-    props.onDestroy(() => unregister());
+    props.onDestroy(() => { appearanceSub?.unsubscribe(); unregister(); });
 
     props.setWindowView(true);
 }, { icon: 'security', title: 'Sandboxed App' })

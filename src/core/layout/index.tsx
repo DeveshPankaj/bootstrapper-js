@@ -5,7 +5,7 @@ import { LAYOUTS_PATH, LAYOUT_CONFIG_PATH, WM_CURRENT_PATH, WM_THEMES_DIR, WM_DE
 import { createRoot } from 'react-dom/client'
 import React from 'react'
 import { Taskbar } from './commands'
-import { ContextMenu, ContextMenuItem, runContextMenuItem } from './contextmenu'
+import { ContextMenu, ContextMenuItem, isMenuIconName, MAX_SUBMENU_DEPTH, runContextMenuItem } from './contextmenu'
 import { DESKTOP_CONTAINER_CLASS, WINDOWS_CONTAINER_CLASS, WindowManager, windowsSubject, safeIconName, TaskbarWindowInfo, preloadWindowManagerCode } from '../window-manager'
 import { getSystemModule, loadSystemModule } from '../../system/static-code'
 import { registerWindowIpcHandlers } from '../ipc'
@@ -22,6 +22,7 @@ import { WINDOW_CSS } from './styles/window'
 import { TASKBAR_CSS } from './styles/taskbar'
 import { WIDGETS_CSS } from './styles/widgets'
 import { CONTEXTMENU_CSS } from './styles/contextmenu'
+import { GLASS_TOKENS_CSS } from '@shared/glass'
 import { DESKTOP_ENV_CSS } from './styles/desktop-env'
 
 const platform = Platform.getInstance()
@@ -233,6 +234,11 @@ const applyWmSettings = (settings: WmSettings) => {
         root.style.setProperty(prop, value)
     }
 }
+
+// Desktop menu entries the OS no longer ships, removed from older /etc/contextmenu.json copies.
+const RETIRED_CONTEXT_MENU_ENTRIES: Array<{ title: string, cmd: string }> = [
+    { title: 'VsCode (password:demo)', cmd: "service('root', 'exec') ('/home/user1/projects/VSCode.html');" },
+]
 
 const readLayouts = (): Array<LayoutDef> => {
     const parsed = readJsonFileLocal(LAYOUTS_PATH)
@@ -476,6 +482,7 @@ const applyCss = ({wallpaper, grid}: {wallpaper: string, grid: LayoutDef['grid']
         mountCanvasWallpaper(wallpaper.slice(CANVAS_WALLPAPER_PREFIX.length))
         styles.replace([
             RESET_CSS,
+            GLASS_TOKENS_CSS,
             MATERIAL_SYMBOLS_CSS,
             layoutCss(grid, 'none'),
             WIDGETS_CSS,
@@ -491,6 +498,7 @@ const applyCss = ({wallpaper, grid}: {wallpaper: string, grid: LayoutDef['grid']
     const wallpaperUrl = resolveWallpaperUrl(wallpaper)
     styles.replace([
         RESET_CSS,
+        GLASS_TOKENS_CSS,
         MATERIAL_SYMBOLS_CSS,
         layoutCss(grid, wallpaperUrl),
         WIDGETS_CSS,
@@ -1194,8 +1202,9 @@ export const render = (container: HTMLElement) => {
 
     const windowManager = new WindowManager(contentRef)
 
+    // Returns the new window's handle ({ pid, maximize }); host.openWindow passes it on.
     const onCommandClick = (command: Command, ...args: unknown[]) => {
-        windowManager.createWindow(command.name, ...args)
+        return windowManager.createWindow(command.name, ...args)
     }
 
     // Bridge WM handlers onto platform.window (the main window) so the remote
@@ -1269,6 +1278,9 @@ export const render = (container: HTMLElement) => {
     windowsSubject.subscribe(wins => {
       postLayoutEvent('wm.windowsChanged', dockWindowList(wins));
     });
+    // Light/dark for the dock (src/system/appearance.ts); only frames that asked
+    // for 'ui.appearance' get it, and it carries nothing but 'light' or 'dark'.
+    platform.host.appearance$?.subscribe(a => postLayoutEvent('ui.appearance', a));
 
     platform.register('open-window', onCommandClick)
 
@@ -1412,7 +1424,10 @@ export const render = (container: HTMLElement) => {
                 id: `dock:${id}`,
                 events: ['wm.getWindows', 'wm.toggleWindow', 'wm.getLaunchItems', 'wm.launch', 'dock.registerSettings', 'fs.readText'],
                 fs: { read: [`/etc/dock/${id}.json`] },
-            }, ['wm.windowsChanged', 'dock.settingChanged'], { onRenavigate: closeVfsDock })
+            }, ['wm.windowsChanged', 'dock.settingChanged', 'ui.appearance'], {
+                onRenavigate: closeVfsDock,
+                onFirstLoad: () => postLayoutEvent('ui.appearance', platform.host.getAppearance?.() ?? 'dark'),
+            })
             doc.body.classList.add('vfs-dock-active')
             doc.documentElement.style.setProperty('--vfs-dock-height', `${h}px`)
 
@@ -1585,6 +1600,7 @@ export const render = (container: HTMLElement) => {
     }
 
 
+    let contextMenuResizeObserver: ResizeObserver | null = null
     const showContextMenuHandler = (x: number, y: number, items: Array<ContextMenuItem>) => {
         if (!contextMenuRef.current) return;
 
@@ -1604,16 +1620,30 @@ export const render = (container: HTMLElement) => {
         contextMenuRef.current.style.top = `${y}px`;
         contextMenuRef.current.style.left = `${x}px`;
 
-        // setTimeout(0) fires after React flushes the setItems re-render, so
-        // getBoundingClientRect() sees the fully populated menu dimensions.
-        setTimeout(() => {
+        // Keep the menu on screen: flip it left of the pointer if it would run off the
+        // right edge, and shift it up if it would run off the bottom. Item styles can
+        // land after the first measurement (the template module loads lazily), so
+        // re-place whenever the menu's size changes while it's open; a menu taller
+        // than the window scrolls (.contextmenu max-height, styles/contextmenu.ts).
+        const place = () => {
             const menu = contextMenuRef.current
-            if (!menu) return
+            if (!menu || menu.style.display === 'none') return
             const rect = menu.getBoundingClientRect()
             const vw = platform.window.innerWidth
             const vh = platform.window.innerHeight
-            if (rect.right > vw) menu.style.left = `${Math.max(0, x - rect.width)}px`
-            if (rect.bottom > vh) menu.style.top = `${Math.max(0, y - rect.height)}px`
+            const margin = 8
+            menu.style.left = `${x + rect.width > vw - margin ? Math.max(margin, x - rect.width) : x}px`
+            menu.style.top = `${y + rect.height > vh - margin ? Math.max(margin, vh - rect.height - margin) : y}px`
+        }
+        contextMenuResizeObserver?.disconnect()
+        const ResizeObserverCtor = (platform.window as any).ResizeObserver as typeof ResizeObserver | undefined
+        contextMenuResizeObserver = ResizeObserverCtor ? new ResizeObserverCtor(() => place()) : null
+        contextMenuResizeObserver?.observe(contextMenuRef.current)
+        // setTimeout(0) fires after React flushes the setItems re-render.
+        setTimeout(() => {
+            const menu = contextMenuRef.current
+            if (!menu) return
+            place()
             menu.style.visibility = ''
         }, 0)
 
@@ -1623,28 +1653,45 @@ export const render = (container: HTMLElement) => {
 
     // Desktop right-click menu: load items from /etc/contextmenu.json (VFS),
     // falling back to a minimal hardcoded set if the file is absent or invalid.
-    // Entries there are user-authored DSL (`cmd`, decisions.md D9) and get no
-    // values from the layout; anything that isn't a plain entry is dropped.
+    // Entries there are user-authored (Settings › Context Menu builds them):
+    // `command`/`window`/`args`, an `open` path or `cmd` DSL (decisions.md D9),
+    // and get no values from the layout; anything that isn't a plain entry is
+    // dropped. Submenus nest up to MAX_SUBMENU_DEPTH; `icon` must be a
+    // Material Symbols name.
     const loadContextMenuItems = (): Array<ContextMenuItem> => {
         const fallback: Array<ContextMenuItem> = [
             { id: '1', type: 'action', title: 'Explorer', command: 'explorer',    window: true },
             { id: '4', type: 'action', title: 'Settings', command: 'ui.settings', window: true },
             { id: '0', type: 'action', title: 'Terminal', command: 'ui.terminal', window: true },
         ]
-        const toEntry = (item: any, index: number): ContextMenuItem | null => {
+        const toEntry = (depth: number) => (item: any, index: number): ContextMenuItem | null => {
             if (!item || typeof item !== 'object' || Array.isArray(item)) return null
-            const type = ['action', 'group', 'divider'].includes(item.type) ? item.type : 'action'
-            const children = Array.isArray(item.children)
-                ? item.children.map(toEntry).filter((c: ContextMenuItem | null): c is ContextMenuItem => !!c)
-                : undefined
-            return { ...item, id: String(item.id ?? index), title: String(item.title ?? ''), type, children, onSelect: undefined }
+            const type = ['action', 'group', 'divider', 'submenu'].includes(item.type) ? item.type : 'action'
+            const nests = type === 'submenu' ? depth < MAX_SUBMENU_DEPTH : type === 'group'
+            const children = nests && Array.isArray(item.children)
+                ? item.children.map(toEntry(type === 'submenu' ? depth + 1 : depth)).filter((c: ContextMenuItem | null): c is ContextMenuItem => !!c)
+                : (type === 'submenu' ? [] : undefined)
+            const entry: ContextMenuItem = { ...item, id: String(item.id ?? index), title: String(item.title ?? ''), type, children, onSelect: undefined }
+            if (!isMenuIconName(entry.icon)) delete entry.icon
+            if (entry.open !== undefined && (typeof entry.open !== 'string' || !entry.open.startsWith('/'))) delete entry.open
+            return entry
         }
         try {
             const fs = platform.host.getFS()
             if (fs.existsSync('/etc/contextmenu.json')) {
-                const parsed = JSON.parse(fs.readFileSync('/etc/contextmenu.json', 'utf-8') as string)
+                let parsed = JSON.parse(fs.readFileSync('/etc/contextmenu.json', 'utf-8') as string)
+                // The file is user-editable, so boot never replaces an existing copy. Entries the
+                // OS used to ship and no longer does are taken out of it here, once: only exact
+                // copies (same title and cmd), so anything the user wrote stays.
+                if (Array.isArray(parsed)) {
+                    const kept = parsed.filter((e: any) => !RETIRED_CONTEXT_MENU_ENTRIES.some(r => e && e.title === r.title && e.cmd === r.cmd))
+                    if (kept.length !== parsed.length) {
+                        parsed = kept
+                        try { fs.writeFileSync('/etc/contextmenu.json', JSON.stringify(kept, null, 4) + '\n') } catch (_) {}
+                    }
+                }
                 const entries = Array.isArray(parsed)
-                    ? parsed.map(toEntry).filter((e: ContextMenuItem | null): e is ContextMenuItem => !!e)
+                    ? parsed.map(toEntry(0)).filter((e: ContextMenuItem | null): e is ContextMenuItem => !!e)
                     : []
                 if (entries.length) return entries
             }

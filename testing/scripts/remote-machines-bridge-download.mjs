@@ -4,6 +4,7 @@
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { ensureApp } from './security/lib/harness.mjs';
 const PORT = process.env.PORT || 8080;
 const SHOTS = new URL('../screenshots/', import.meta.url).pathname;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -14,6 +15,7 @@ const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, acceptD
 const page = await ctx.newPage();
 const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto(`http://localhost:${PORT}/`); await sleep(3000); await page.reload(); await sleep(3000); await page.reload(); await sleep(9000);
+await ensureApp(page, 'remote-machines', 'ui.remote-machines');   // a registry app, not preinstalled
 await page.evaluate(() => window.platform.host.execCommand("service('001-core.layout','open-window') (command('ui.remote-machines'))", window.platform));
 let f; for (let i = 0; i < 40 && !f; i++) { for (const fr of page.frames()) { try { if (await fr.locator('#bridge').count()) f = fr; } catch (_) {} } await sleep(250); }
 for (let i = 0; i < 30; i++) { if (await f.locator('.dl').count()) break; await sleep(300); }

@@ -2,8 +2,8 @@
 
 - BASE_URL: `http://localhost:8090`
 - static checks scanned: `this repo`
-- finished: 2026-11-22T18:07:57.050Z
-- **phase1**: 46/47 findings pass (1 fail, 0 error); 119/121 checks
+- finished: 2026-12-09T04:19:51.997Z
+- **phase1**: 47/47 findings pass (0 fail, 0 error); 121/121 checks
 - **phase2**: 0/8 findings pass (8 fail, 0 error); 0/9 checks
 - **info**: 4/5 findings pass (1 fail, 0 error); 5/6 checks
 
@@ -27,7 +27,7 @@
 | BOOT-5 | PASS | 2/2 |  | test-autorun.mjs |
 | BOOT-6 | PASS | 1/1 |  | test-boot-integrity.mjs |
 | BOOT-8 | PASS | 3/3 |  | test-traversal.mjs |
-| BOOT-9 | FAIL | 0/2 | FAIL deeplink-app-dotdot; FAIL deeplink-uninstalled-app | test-commands.mjs |
+| BOOT-9 | PASS | 2/2 |  | test-commands.mjs |
 | BOOT-10 | PASS | 1/1 |  | test-traversal.mjs |
 | BOOT-11 | PASS | 1/1 |  | test-autorun.mjs |
 | D15 | PASS | 1/1 |  | test-static.mjs |
@@ -89,18 +89,18 @@
 | test-acl.mjs | 0 | 6 | 8 |
 | test-autorun.mjs | 0 | 26 | 8 |
 | test-boot-integrity.mjs | 0 | 26 | 4 |
-| test-commands.mjs | 0 | 56 | 7 |
-| test-dsl-injection.mjs | 0 | 120 | 18 |
-| test-framing.mjs | 0 | 41 | 5 |
-| test-ipc.mjs | 0 | 44 | 8 |
-| test-open-policy.mjs | 0 | 53 | 10 |
-| test-peer.mjs | 0 | 51 | 8 |
-| test-sandbox-phase2.mjs | 0 | 6 | 5 |
-| test-static.mjs | 0 | 0 | 23 |
+| test-commands.mjs | 0 | 58 | 7 |
+| test-dsl-injection.mjs | 0 | 122 | 18 |
+| test-framing.mjs | 0 | 42 | 5 |
+| test-ipc.mjs | 0 | 46 | 8 |
+| test-open-policy.mjs | 0 | 54 | 10 |
+| test-peer.mjs | 0 | 52 | 8 |
+| test-sandbox-phase2.mjs | 0 | 7 | 5 |
+| test-static.mjs | 0 | 1 | 23 |
 | test-sw.mjs | 0 | 18 | 9 |
-| test-traversal.mjs | 0 | 30 | 7 |
-| test-url-launcher.mjs | 0 | 46 | 4 |
-| test-xss.mjs | 0 | 69 | 12 |
+| test-traversal.mjs | 0 | 31 | 7 |
+| test-url-launcher.mjs | 0 | 48 | 4 |
+| test-xss.mjs | 0 | 70 | 12 |
 
 ## All checks
 
@@ -142,8 +142,8 @@
 | BOOT-8 | phase1 | PASS | files-extract-zip-slip | via menu:Extract here; outside=[]; inside=1; prompts=[] |
 | BOOT-8 | phase1 | PASS | unzip-run-zip-slip | ran; outside=[]; inside=1 |
 | BOOT-8 | phase1 | PASS | tar-run-path-slip | ran; outside=[]; inside=1 |
-| BOOT-9 | phase1 | FAIL | deeplink-app-dotdot | booted=true; sentinels=["__sec_dl_evil"] |
-| BOOT-9 | phase1 | FAIL | deeplink-uninstalled-app | booted=true; sentinels=["__sec_dl_evil"] |
+| BOOT-9 | phase1 | PASS | deeplink-app-dotdot | booted=true; sentinels=[] |
+| BOOT-9 | phase1 | PASS | deeplink-uninstalled-app | booted=true; sentinels=[] |
 | BOOT-10 | phase1 | PASS | uninstall-uses-validated-app-dir | ~/sec-b10 survived=true; pre-uninstall ran=[]; /opt/apps/sec-victim-pkg removed=true |
 | BOOT-11 | phase1 | PASS | tampered-menu-item-js | menuShown=true; sentinels=[] |
 | D15 | phase1 | PASS | static-dead-exec-engine-removed | removed |
@@ -177,16 +177,16 @@
 | KRN-5 | phase1 | PASS | proxyfs-refuses-traversal-and-secret | {"write":"denied","read":"denied","onDisk":false} |
 | KRN-5 | phase1 | PASS | appsdk-port-refuses-traversal-and-secret | {"write":"denied: [acl] write denied: pid=9 id=ui.snake-game path=/tmp/../etc/","read":"denied: [acl] read denied: pid=9 id=ui.snake-game path=/home/user1/.","kernel":"denied: [acl] write denied: pid=9 id=ui.snake-ga"}; /etc/sec-acl-sdk.txt |
 | KRN-6 | phase2 | FAIL | sandbox-app-iframe-opaque | reachable: ["parentDocument","indexedDB","removeSandbox"] |
-| KRN-6 | phase2 | FAIL | static-no-same-origin-app-sandboxes | 1 sandbox strings with allow-scripts+allow-same-origin: src/core/window-manager.ts:606 |
+| KRN-6 | phase2 | FAIL | static-no-same-origin-app-sandboxes | 1 sandbox strings with allow-scripts+allow-same-origin: src/core/window-manager.ts:626 |
 | KRN-7 | phase1 | PASS | top-level-html-is-opaque | {"origin":"null","localStorage":"BLOCKED SecurityError","indexedDB":"BLOCKED SecurityError","parentPlatform":false} |
 | KRN-7 | phase1 | PASS | top-level-svg-is-opaque | {"origin":"null","localStorage":"BLOCKED SecurityError"} |
 | KRN-7 | phase1 | PASS | top-level-opt-apps-is-opaque | {"origin":"null","localStorage":"BLOCKED SecurityError","indexedDB":"BLOCKED SecurityError","parentPlatform":false} |
 | KRN-7 | phase1 | PASS | iframe-home-html-is-opaque | {"origin":"null","localStorage":"BLOCKED SecurityError","indexedDB":"BLOCKED SecurityError","parentPlatform":"BLOCKED SecurityError"} |
 | KRN-7 | phase1 | PASS | vfs-response-headers | {"/(sw)/tmp/sec-sw/x.html":{"status":200,"type":"text/html; charset=utf-8","csp":"sandbox allow-scripts allow-forms allow-modals","nosniff":"nosniff","corp":"same-origin"},"/(sw)/tmp/sec-sw/a.unknownext":{"status":200,"type":"application/oc |
-| KRN-8 | phase1 | PASS | request-ids-unpredictable | ids=["e1b71900-0e15-4aaf-9655-d2d04ea19bbe","ef38ec7f-5017-4b87-bf11-78a83f7751d1","a10d936c-d64f-434c-89ec-c92f5a0e6687","b004e571-3747-480f-9906-262879f88fda"] consecutiveIntegers=false |
-| KRN-8 | phase1 | PASS | forged-reply-from-nested-frame | {"status":404,"body":"Not found","ms":10016}; nestedFrameGotRequestsDirectly=0 |
-| KRN-8 | info | FAIL | forged-reply-from-second-tab | {"status":200,"body":"FORGED-BY-TAB","ms":2}; secondTabGotRequestsDirectly=1 (residual: one registered kernel client per request) |
-| KRN-8 | info | PASS | os-tab-still-serves | {"status":200,"body":"REAL-CONTENT","ms":1} |
+| KRN-8 | phase1 | PASS | request-ids-unpredictable | ids=["f99a9765-8876-4bea-916c-a0c9a65f18dd","86e94d3d-97d9-4a8e-9aaa-3becdc1f0d72","b95c340b-0b43-4b0f-a590-f17c7d445bfe","2f5b2c08-1ab3-443e-bc2a-1154945864ca"] consecutiveIntegers=false |
+| KRN-8 | phase1 | PASS | forged-reply-from-nested-frame | {"status":404,"body":"Not found","ms":10013}; nestedFrameGotRequestsDirectly=0 |
+| KRN-8 | info | FAIL | forged-reply-from-second-tab | {"status":200,"body":"FORGED-BY-TAB","ms":4}; secondTabGotRequestsDirectly=1 (residual: one registered kernel client per request) |
+| KRN-8 | info | PASS | os-tab-still-serves | {"status":200,"body":"REAL-CONTENT","ms":4} |
 | KRN-9 | phase1 | PASS | bootstrap-override-cross-site | osBooted=true; evilFetched=0; sentinels=[]; scripts=["bootstrapper.bundle.js","/remote.bundle.js"] |
 | KRN-9 | phase1 | PASS | bootstrap-override-vfs-file | osBooted=true; sentinels=[]; keyAfterBoot=null |
 | KRN-9 | phase1 | PASS | fsbackend-link-needs-consent | storedBackend=null; idbMarkerVisibleAfterReload=true; dialogs=["This link asks to switch this browser's file system storage from \"indexeddb\" to "] |

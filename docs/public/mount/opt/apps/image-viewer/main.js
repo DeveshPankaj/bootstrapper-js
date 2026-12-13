@@ -58,7 +58,7 @@ const ImageViewer = ({ filePath }) => {
 
   if (!filePath) {
     return (
-      <div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100%', background:'#111', color:'#888', fontSize:13 }}>
+      <div className="iv-empty">
         No image open — open an image file from Files.
       </div>
     );
@@ -67,17 +67,18 @@ const ImageViewer = ({ filePath }) => {
   const name = filePath.split('/').pop();
 
   return (
-    <div style={{ display:'flex', flexDirection:'column', height:'100%', background:'#111', color:'#eee', userSelect:'none' }}>
-      <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', padding:'0.4rem 0.75rem', background:'#1a1a1a', borderBottom:'1px solid #333', flexShrink:0 }}>
-        <span style={{ fontSize:13, opacity:0.8, flex:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{name}</span>
-        <button onClick={() => { setFitMode(true); setPan({x:0,y:0}); }} style={{ background:'rgba(255,255,255,0.1)', border:'none', color:'#eee', borderRadius:5, padding:'2px 8px', cursor:'pointer', fontSize:12 }} title="Fit to window">Fit</button>
-        <button onClick={() => { setFitMode(false); setZoom(z => Math.min(10, z * 1.25)); }} style={{ background:'rgba(255,255,255,0.1)', border:'none', color:'#eee', borderRadius:5, padding:'2px 8px', cursor:'pointer', fontSize:16, lineHeight:1 }}>+</button>
-        <button onClick={() => { setFitMode(false); setZoom(z => Math.max(0.1, z * 0.8)); }} style={{ background:'rgba(255,255,255,0.1)', border:'none', color:'#eee', borderRadius:5, padding:'2px 8px', cursor:'pointer', fontSize:16, lineHeight:1 }}>−</button>
-        <span style={{ fontSize:12, opacity:0.6, minWidth:'3rem', textAlign:'right' }}>{Math.round(zoom * 100)}%</span>
+    <div className="iv-root">
+      <div className="iv-toolbar">
+        <span className="iv-name">{name}</span>
+        <button className="iv-btn" onClick={() => { setFitMode(true); setPan({x:0,y:0}); }} title="Fit to window">Fit</button>
+        <button className="iv-btn iv-round" onClick={() => { setFitMode(false); setZoom(z => Math.min(10, z * 1.25)); }} title="Zoom in">+</button>
+        <button className="iv-btn iv-round" onClick={() => { setFitMode(false); setZoom(z => Math.max(0.1, z * 0.8)); }} title="Zoom out">−</button>
+        <span className="iv-zoom">{Math.round(zoom * 100)}%</span>
       </div>
 
       <div
-        style={{ flex:1, overflow:'hidden', display:'flex', alignItems:'center', justifyContent:'center', cursor: dragging ? 'grabbing' : 'grab', position:'relative' }}
+        className="iv-stage"
+        style={{ cursor: dragging ? 'grabbing' : 'grab' }}
         onWheel={onWheel}
         onMouseDown={onMouseDown}
         onMouseMove={onMouseMove}
@@ -96,6 +97,8 @@ const ImageViewer = ({ filePath }) => {
               transformOrigin: 'center center',
               pointerEvents: 'none',
               display: 'block',
+              borderRadius: fitMode ? 12 : 0,
+              boxShadow: '0 12px 40px rgba(0,0,0,0.25)',
             }}
             alt={name}
             draggable={false}
@@ -103,7 +106,7 @@ const ImageViewer = ({ filePath }) => {
         )}
       </div>
 
-      <div style={{ flexShrink:0, padding:'0.2rem 0.75rem', background:'#1a1a1a', borderTop:'1px solid #333', fontSize:11, opacity:0.6 }}>
+      <div className="iv-status">
         {info.w > 0 ? `${info.w} × ${info.h}px` : ''} &nbsp; {filePath}
       </div>
     </div>
@@ -123,8 +126,67 @@ const run = (...args) => {
   body.appendChild(container);
 
   const doc = body.ownerDocument;
+  // Spatial glass look, light or dark (Settings › Window Manager › Themes › Mode).
+  if (typeof props.setWindowMaterial === 'function') props.setWindowMaterial('glass');
+  const appearanceSub = platform.host.appearance$?.subscribe(a => doc.documentElement.setAttribute('data-appearance', a));
+  doc.defaultView.addEventListener('pagehide', () => appearanceSub?.unsubscribe());
   const sheet = new doc.defaultView.CSSStyleSheet();
-  sheet.replaceSync(`html,body{margin:0;padding:0;height:100%;width:100%;overflow:hidden;background:#111;}`);
+  sheet.replaceSync(`
+:root {
+  --vs-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+  --vs-text: rgba(255, 255, 255, 0.96);
+  --vs-text-2: rgba(255, 255, 255, 0.66);
+  --vs-text-3: rgba(255, 255, 255, 0.44);
+  --vs-fill: rgba(255, 255, 255, 0.075);
+  --vs-fill-2: rgba(255, 255, 255, 0.13);
+  --vs-fill-3: rgba(255, 255, 255, 0.21);
+  --vs-recessed: rgba(0, 0, 0, 0.20);
+  --vs-stroke: rgba(255, 255, 255, 0.13);
+  --vs-separator: rgba(255, 255, 255, 0.09);
+  --vs-sidebar: rgba(255, 255, 255, 0.045);
+  --vs-selected-rim: rgba(255, 255, 255, 0.6);
+  --vs-track: rgba(255, 255, 255, 0.21);
+  --vs-strong: rgba(255, 255, 255, 0.94);
+  --vs-on-strong: #1c1c1e;
+  --vs-scroll: rgba(255, 255, 255, 0.22);
+  --vs-menu-bg: rgba(58, 58, 64, 0.82);
+  --vs-dialog-bg: rgba(54, 54, 60, 0.88);
+  --vs-danger: #ff7a70;
+  --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:root[data-appearance="light"] {
+  --vs-text: rgba(0, 0, 0, 0.86);
+  --vs-text-2: rgba(0, 0, 0, 0.56);
+  --vs-text-3: rgba(0, 0, 0, 0.38);
+  --vs-fill: rgba(255, 255, 255, 0.50);
+  --vs-fill-2: rgba(0, 0, 0, 0.06);
+  --vs-fill-3: rgba(255, 255, 255, 0.88);
+  --vs-recessed: rgba(0, 0, 0, 0.06);
+  --vs-stroke: rgba(0, 0, 0, 0.07);
+  --vs-separator: rgba(0, 0, 0, 0.08);
+  --vs-sidebar: rgba(255, 255, 255, 0.28);
+  --vs-selected-rim: rgba(0, 0, 0, 0.22);
+  --vs-track: rgba(0, 0, 0, 0.14);
+  --vs-strong: #1c1c1e;
+  --vs-on-strong: #ffffff;
+  --vs-scroll: rgba(0, 0, 0, 0.22);
+  --vs-menu-bg: rgba(250, 250, 252, 0.88);
+  --vs-dialog-bg: rgba(246, 246, 249, 0.92);
+  --vs-danger: #d70015;
+}
+* { scrollbar-width: thin; scrollbar-color: var(--vs-scroll) transparent; }
+html,body{margin:0;padding:0;height:100%;width:100%;overflow:hidden;background:transparent;color:var(--vs-text);font-family:var(--vs-font);-webkit-font-smoothing:antialiased;}
+.iv-root{display:flex;flex-direction:column;height:100%;user-select:none;}
+.iv-empty{display:flex;align-items:center;justify-content:center;height:100%;color:var(--vs-text-3);font-family:var(--vs-font);font-size:13px;}
+.iv-toolbar{display:flex;align-items:center;gap:.4rem;padding:.55rem .8rem;border-bottom:1px solid var(--vs-separator);flex-shrink:0;}
+.iv-name{flex:1;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.iv-btn{height:28px;min-width:28px;padding:0 12px;border:0;border-radius:999px;background:var(--vs-fill-2);box-shadow:inset 0 0 0 1px var(--vs-stroke);color:var(--vs-text);font:inherit;font-size:12px;font-weight:500;cursor:pointer;transition:background .18s var(--vs-ease);}
+.iv-btn:hover{background:var(--vs-fill-3);}
+.iv-round{padding:0;width:28px;font-size:16px;line-height:1;}
+.iv-zoom{font-size:12px;color:var(--vs-text-2);min-width:3rem;text-align:right;font-variant-numeric:tabular-nums;}
+.iv-stage{flex:1;overflow:hidden;display:flex;align-items:center;justify-content:center;position:relative;padding:12px;}
+.iv-status{flex-shrink:0;padding:.3rem .9rem;border-top:1px solid var(--vs-separator);font-size:11px;color:var(--vs-text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+`);
   doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
 
   root.render(React.createElement(ImageViewer, { filePath }));

@@ -25,10 +25,20 @@ const run = (...args) => {
     return;
   }
 
+  // Spatial glass look, light or dark (Settings › Window Manager › Themes › Mode):
+  // the window paints the glass; the player page is transparent and follows the mode.
+  if (typeof props.setWindowMaterial === 'function') props.setWindowMaterial('glass');
   const iframe = platform.window.document.createElement('iframe');
-  iframe.style.cssText = 'width:100%;height:100%;border:none;display:block;';
+  iframe.style.cssText = 'width:100%;height:100%;border:none;display:block;background:transparent;';
+  iframe.setAttribute('allowtransparency', 'true');
   iframe.src = '/(sw)/opt/apps/audio-player/player.html';
   body.appendChild(iframe);
+  const applyAppearance = (a) => {
+    try { iframe.contentDocument && iframe.contentDocument.documentElement.setAttribute('data-appearance', a); } catch (_) {}
+  };
+  const appearanceSub = platform.host.appearance$?.subscribe(applyAppearance);
+  iframe.addEventListener('load', () => applyAppearance(platform.host.getAppearance ? platform.host.getAppearance() : 'dark'));
+  body.ownerDocument.defaultView.addEventListener('pagehide', () => appearanceSub?.unsubscribe());
 
   props.setWindowView(true);
   const r = props.getBoundingClientRect();

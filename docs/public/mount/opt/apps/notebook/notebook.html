@@ -3,256 +3,556 @@
 <head>
 <meta charset="utf-8">
 <title>Notebook</title>
+<script>
+// The launcher (main.js) passes the light/dark mode in the hash so the first paint matches.
+if (/^#(light|dark)$/.test(location.hash)) document.documentElement.setAttribute('data-appearance', location.hash.slice(1));
+</script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css" integrity="sha384-zaeBlB/vwYsDRSlFajnDd7OydJ0cWk+c2OWybl3eSUf6hW2EbhlCsQPqKr3gkznT" crossorigin="anonymous">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js" integrity="sha384-ZYmwuq4n2gOcNxMSiJ6jyTj+BbIrilr7p6dlq6q5nmSWKmsH9UU4K1qqjycMkfmR" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js" integrity="sha384-Xy+2exU6lBoT4OpUOtnQb+cUpn+nlJQEHvRobWVtwz6wIsw4oNoO7xyd/l8rYgMy" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js" integrity="sha384-nPWqI+4+e+SwcpI6LVYBpaQd+zIZIQgC6lN7Gep8MJQr5DdmMGtWV8qJQgcyODcF" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js" integrity="sha384-LjCI3E8qhhxXZvu7+FCvqx9eZYSowFvuJ7z54KsgI/BDPGKEuysqCg/vYiKHvC4Y" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js" integrity="sha384-69mJoUoPPF/C7qPs6lLjvXvrt6w225+rmxWqGO3a1glVjITdnnwPQOtG9FRTd2Ni" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/comment/comment.min.js" integrity="sha384-B6Af6BES5glvxvAPc9Vrl9t1lHx1k3iL8AcT1XmsmlEVZudSW8E+8CA1TxVbdQbj" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/display/placeholder.min.js" integrity="sha384-l05Wp1XtebCkGEIvEqqocN2o/YCyo0osxmJkB2k1cKkA29Au//d29LAph5kRro5I" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked@13.0.3/marked.min.js" integrity="sha384-YTBHtsL8yVTHcLakYNyrOfK3K+QQcXiECuaALJ+3j7Mo681Rtzadt8NR6WrZH+eQ" crossorigin="anonymous"></script>
 <!-- Markdown cells are sanitised (audit APP-5): marked passes raw HTML through. Vendored, pinned copy. -->
 <script src="/public/vendor/dompurify/3.4.18/purify.min.js" integrity="sha384-lkArbWjiZKuE+bzKbj1vOEF7DKYBDNvgwZMCt5OH8bdRB92zpzyNska9Q/XKPHQD" crossorigin="anonymous"></script>
 <style>
-/* ── Reset ─────────────────────────────────────────────────────────── */
-*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+/* Spatial glass look (the same --vs-* tokens as Settings, Files and Bookmarks). The window
+   paints the frosted material (props.setWindowMaterial('glass')); this page is transparent.
+   data-appearance (light / dark) comes from platform.host.appearance$ via main.js.
+   Don't set color-scheme here: a scheme different from the desktop's paints the frame opaque. */
+:root {
+  --vs-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+  --vs-text: rgba(255, 255, 255, 0.96);
+  --vs-text-2: rgba(255, 255, 255, 0.66);
+  --vs-text-3: rgba(255, 255, 255, 0.44);
+  --vs-fill: rgba(255, 255, 255, 0.075);
+  --vs-fill-2: rgba(255, 255, 255, 0.13);
+  --vs-fill-3: rgba(255, 255, 255, 0.21);
+  --vs-recessed: rgba(0, 0, 0, 0.20);
+  --vs-stroke: rgba(255, 255, 255, 0.13);
+  --vs-separator: rgba(255, 255, 255, 0.09);
+  --vs-sidebar: rgba(255, 255, 255, 0.045);
+  --vs-selected-rim: rgba(255, 255, 255, 0.6);
+  --vs-strong: rgba(255, 255, 255, 0.94);
+  --vs-on-strong: #1c1c1e;
+  --vs-scroll: rgba(255, 255, 255, 0.22);
+  --vs-menu-bg: rgba(58, 58, 64, 0.82);
+  --vs-dialog-bg: rgba(54, 54, 60, 0.88);
+  --vs-danger: #ff7a70;
+  --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --nb-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --nb-accent: #0a84ff;
+  --nb-accent-soft: rgba(10, 132, 255, 0.22);
+  --nb-green: #30d158;
+  --nb-red: #ff6961;
+  --nb-amber: #ffd60a;
+  --nb-error-bg: rgba(255, 105, 97, 0.12);
+  /* Syntax colours (Xcode-like, as in Notepad) */
+  --hl-keyword: #ff8ac0; --hl-string: #ff9a8a; --hl-number: #f0e08a; --hl-comment: #b4bec8;
+  --hl-type: #8fe6ff; --hl-function: #8ef0d4; --hl-property: #c6f5ea; --hl-tag: #ff8ac0;
+  --hl-selection: rgba(255, 255, 255, 0.22); --hl-match: rgba(255, 255, 255, 0.2);
+}
+:root[data-appearance="light"] {
+  --vs-text: rgba(0, 0, 0, 0.86);
+  --vs-text-2: rgba(0, 0, 0, 0.56);
+  --vs-text-3: rgba(0, 0, 0, 0.38);
+  --vs-fill: rgba(255, 255, 255, 0.50);
+  --vs-fill-2: rgba(0, 0, 0, 0.06);
+  --vs-fill-3: rgba(255, 255, 255, 0.88);
+  --vs-recessed: rgba(0, 0, 0, 0.055);
+  --vs-stroke: rgba(0, 0, 0, 0.07);
+  --vs-separator: rgba(0, 0, 0, 0.08);
+  --vs-sidebar: rgba(255, 255, 255, 0.28);
+  --vs-selected-rim: rgba(0, 0, 0, 0.22);
+  --vs-strong: #1c1c1e;
+  --vs-on-strong: #ffffff;
+  --vs-scroll: rgba(0, 0, 0, 0.22);
+  --vs-menu-bg: rgba(250, 250, 252, 0.88);
+  --vs-dialog-bg: rgba(246, 246, 249, 0.92);
+  --vs-danger: #d70015;
+  --nb-accent: #007aff;
+  --nb-accent-soft: rgba(0, 122, 255, 0.18);
+  --nb-green: #248a3d;
+  --nb-red: #d70015;
+  --nb-amber: #b25000;
+  --nb-error-bg: rgba(215, 0, 21, 0.07);
+  --hl-keyword: #ad3da4; --hl-string: #c41a16; --hl-number: #1c00cf; --hl-comment: #707f8c;
+  --hl-type: #0b4f79; --hl-function: #326d74; --hl-property: #3e6d74; --hl-tag: #ad3da4;
+  --hl-selection: rgba(10, 100, 214, 0.18); --hl-match: rgba(10, 100, 214, 0.16);
+}
+*, *::before, *::after { box-sizing: border-box; }
+* { scrollbar-width: thin; scrollbar-color: var(--vs-scroll) transparent; }
+html, body { margin: 0; height: 100%; background: transparent; }
+body {
+  display: flex; flex-direction: column; overflow: hidden;
+  font-family: var(--vs-font); font-size: 13px; color: var(--vs-text);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font-family: inherit; }
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  src: url(https://fonts.gstatic.com/s/materialsymbolsoutlined/v138/kJEhBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oFsLjBuVY.woff2) format('woff2');
+}
+.ms {
+  font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal;
+  font-size: 18px; line-height: 1; letter-spacing: normal; text-transform: none;
+  display: inline-block; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400; user-select: none;
+  width: 1em; height: 1em; overflow: hidden; flex-shrink: 0;
+}
+@keyframes nb-spin { to { transform: rotate(360deg); } }
+@keyframes nb-pulse { 50% { opacity: 0.35; } }
 
-/* ── CodeMirror py-dark theme ──────────────────────────────────────── */
-.cm-s-py-dark.CodeMirror{background:#0d0d14;color:#e2e8f0;
-  font-family:'JetBrains Mono',Consolas,monospace;font-size:13px;line-height:1.6}
-.cm-s-py-dark .CodeMirror-gutters{background:#0d0d14;border-right:1px solid #1e1e2e;color:#4b5563}
-.cm-s-py-dark .CodeMirror-linenumber{color:#374151}
-.cm-s-py-dark .CodeMirror-cursor{border-left:2px solid #a78bfa}
-.cm-s-py-dark .CodeMirror-selected{background:rgba(109,40,217,.3)}
-.cm-s-py-dark .CodeMirror-activeline-background{background:#1a1a24}
-.cm-s-py-dark .cm-keyword{color:#c4b5fd;font-weight:600}
-.cm-s-py-dark .cm-builtin{color:#86efac}
-.cm-s-py-dark .cm-string,.cm-s-py-dark .cm-string-2{color:#fde68a}
-.cm-s-py-dark .cm-comment{color:#6b7280;font-style:italic}
-.cm-s-py-dark .cm-number{color:#f9a8d4}
-.cm-s-py-dark .cm-def{color:#93c5fd}
-.cm-s-py-dark .cm-operator{color:#a78bfa}
-.cm-s-py-dark .cm-atom{color:#fb923c}
-.cm-s-py-dark .cm-meta{color:#94a3b8}
-.cm-s-py-dark .CodeMirror-matchingbracket{outline:1px solid #a78bfa;color:#e2e8f0!important}
+/* ── Toolbar ─────────────────────────────────────────────────────────── */
+#toolbar {
+  flex-shrink: 0; display: flex; align-items: center; gap: 4px; min-width: 0;
+  padding: 10px 14px; border-bottom: 1px solid var(--vs-separator);
+}
+.tb-sep { width: 1px; height: 20px; margin: 0 6px; background: var(--vs-separator); flex-shrink: 0; }
+.tb-spacer { flex: 1; min-width: 8px; }
+.tb-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0;
+  height: 30px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+  color: var(--vs-text); font-size: 12.5px; font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background 0.18s var(--vs-ease), color 0.18s var(--vs-ease), transform 0.18s var(--vs-ease), opacity 0.18s;
+}
+.tb-btn:hover { background: var(--vs-fill-3); }
+.tb-btn:active { transform: scale(0.97); }
+.tb-btn:disabled { opacity: 0.4; cursor: default; transform: none; }
+.tb-btn .ms { font-size: 18px; margin-left: -3px; }
+.tb-btn.icon { width: 30px; padding: 0; background: transparent; box-shadow: none; color: var(--vs-text-2); }
+.tb-btn.icon .ms { margin: 0; }
+.tb-btn.icon:hover:not(:disabled) { background: var(--vs-fill-2); color: var(--vs-text); }
+.tb-btn.icon[aria-pressed="true"] { background: var(--vs-fill-3); color: var(--vs-text); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+.tb-btn.primary { background: var(--nb-accent); box-shadow: none; color: #fff; font-weight: 600; }
+.tb-btn.primary:hover { filter: brightness(1.08); background: var(--nb-accent); }
+.tb-btn.primary.stop { background: var(--nb-red); }
+#kernel-status {
+  display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; height: 28px; max-width: 220px;
+  padding: 0 12px; border: 0; border-radius: 999px; background: var(--vs-recessed);
+  color: var(--vs-text-2); font-size: 12px; font-weight: 500; white-space: nowrap; cursor: default;
+}
+#kernel-status.error { cursor: pointer; color: var(--nb-red); }
+#k-label { overflow: hidden; text-overflow: ellipsis; }
+#k-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--nb-amber); animation: nb-pulse 1.4s ease-in-out infinite; }
+#k-dot.ready { background: var(--nb-green); animation: none; }
+#k-dot.busy { background: var(--nb-accent); }
+#k-dot.error { background: var(--nb-red); animation: none; }
+#progress-bar { height: 2px; flex-shrink: 0; overflow: hidden; position: relative; margin-top: -2px; }
+#progress-bar.busy::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: -35%; width: 35%;
+  background: linear-gradient(90deg, transparent, var(--nb-accent) 50%, transparent);
+  animation: nb-progress 1.4s ease-in-out infinite;
+}
+@keyframes nb-progress { 0% { left: -35%; } 100% { left: 100%; } }
 
-/* ── App shell ─────────────────────────────────────────────────────── */
-:root{
-  --bg:#0d0d12;--surface:#111118;--border:#1e1e2e;
-  --accent:#6d28d9;--accent-lt:#a78bfa;
-  --text:#e2e8f0;--muted:#6b7280;--dim:#374151;
-  --error:#f87171;--success:#4ade80;
+/* ── Layout ──────────────────────────────────────────────────────────── */
+#main { flex: 1; min-height: 0; display: flex; }
+#outline {
+  width: 220px; flex-shrink: 0; overflow-y: auto; padding: 14px 10px 24px;
+  background: var(--vs-sidebar); border-right: 1px solid var(--vs-separator);
 }
-body{
-  font-family:system-ui,-apple-system,sans-serif;
-  background:var(--bg);color:var(--text);
-  height:100vh;display:flex;flex-direction:column;overflow:hidden;
+#outline[hidden] { display: none; }
+.ol-head { padding: 2px 10px 8px; color: var(--vs-text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.ol-item {
+  display: block; width: 100%; min-height: 28px; padding: 5px 10px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--vs-text-2); font-size: 12.5px; text-align: left; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background 0.15s var(--vs-ease);
+}
+.ol-item.l1 { color: var(--vs-text); font-weight: 600; font-size: 13px; }
+.ol-item.l2 { padding-left: 20px; }
+.ol-item.l3 { padding-left: 32px; font-size: 12px; }
+.ol-item:hover { background: var(--vs-fill); }
+.ol-item.active { background: var(--vs-fill-3); color: var(--vs-text); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+.ol-empty { padding: 2px 10px; color: var(--vs-text-3); font-size: 12px; line-height: 1.5; }
+#cells {
+  flex: 1; min-width: 0; overflow-y: auto; outline: none;
+  padding: 24px 24px 160px; display: flex; flex-direction: column; gap: 14px;
+}
+#cells > .cell, #add-bar { width: 100%; max-width: 1000px; align-self: center; }
+
+/* ── Cells ───────────────────────────────────────────────────────────── */
+.cell { --gutter: 58px; position: relative; display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr); }
+.cell-gutter { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding-top: 5px; }
+.cell.selected .cell-gutter::before {
+  content: ''; position: absolute; left: 3px; top: 4px; bottom: 4px; width: 3px; border-radius: 3px; background: var(--vs-text-3);
+}
+.cell.selected.editing .cell-gutter::before { background: var(--nb-accent); }
+.act-btn.run {
+  display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text); cursor: pointer;
+  transition: background 0.15s var(--vs-ease), color 0.15s var(--vs-ease), transform 0.15s var(--vs-ease);
+}
+.act-btn.run .ms { font-size: 20px; font-variation-settings: 'FILL' 1, 'wght' 400; }
+.act-btn.run:hover { background: var(--nb-accent); color: #fff; box-shadow: none; }
+.act-btn.run:active { transform: scale(0.94); }
+.cell.running .act-btn.run { background: var(--nb-accent-soft); color: var(--nb-accent); }
+.cell.running .act-btn.run .ms { animation: nb-spin 0.9s linear infinite; font-variation-settings: 'FILL' 0, 'wght' 500; }
+.cell.markdown .act-btn.run { visibility: hidden; }
+.cell.markdown:not(.md-rendered).selected .act-btn.run { visibility: visible; }
+.exec-count { min-height: 14px; color: var(--vs-text-3); font: 11px/1.3 var(--nb-mono); white-space: nowrap; }
+.cell.queued .exec-count, .cell.running .exec-count { color: var(--nb-accent); }
+.exec-time { display: inline-flex; align-items: center; gap: 1px; color: var(--vs-text-3); font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.exec-time .ms { font-size: 13px; }
+.exec-time.ok .ms { color: var(--nb-green); }
+.exec-time.err .ms { color: var(--nb-red); }
+.cell-body {
+  position: relative; min-width: 0; padding: 4px; border-radius: 15px;
+  transition: background 0.15s var(--vs-ease), box-shadow 0.15s var(--vs-ease);
+}
+.cell.selected .cell-body { background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+.cm-wrap { border-radius: 11px; background: var(--vs-recessed); transition: box-shadow 0.15s var(--vs-ease); }
+.cell.editing .cm-wrap { box-shadow: 0 0 0 2px var(--nb-accent-soft), inset 0 0 0 1px var(--nb-accent); }
+.cell.md-rendered .cm-wrap { display: none; }
+
+/* Floating cell toolbar */
+.cell-header {
+  position: absolute; top: -15px; right: 10px; z-index: 6; display: flex; align-items: center; gap: 1px;
+  height: 30px; padding: 0 3px 0 10px; border-radius: 999px; background: var(--vs-menu-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 6px 18px rgba(0, 0, 0, 0.18);
+  opacity: 0; pointer-events: none; transform: translateY(2px);
+  transition: opacity 0.15s var(--vs-ease), transform 0.15s var(--vs-ease);
+}
+.cell.selected .cell-header, .cell:hover .cell-header { opacity: 1; pointer-events: auto; transform: none; }
+.cell-badge { margin-right: 4px; color: var(--vs-text-3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.cell-actions { display: flex; gap: 1px; }
+.act-btn.tool {
+  display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--vs-text-2); cursor: pointer; transition: background 0.12s, color 0.12s;
+}
+.act-btn.tool .ms { font-size: 17px; }
+.act-btn.tool:hover { background: var(--vs-fill-2); color: var(--vs-text); }
+.act-btn.tool.del:hover { color: var(--nb-red); }
+.act-btn.tool:disabled { opacity: 0.35; cursor: default; background: transparent; }
+
+/* Insert between cells */
+.cell-insert {
+  position: absolute; left: var(--gutter); right: 0; bottom: -14px; height: 14px; z-index: 5;
+  display: flex; align-items: center; justify-content: center; gap: 6px; opacity: 0; transition: opacity 0.15s;
+}
+.cell-insert::before { content: ''; position: absolute; left: 10px; right: 10px; top: 50%; height: 1px; background: var(--vs-separator); }
+.cell-insert:hover, .cell-insert:focus-within { opacity: 1; }
+.ins-btn {
+  position: relative; display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 10px 0 6px;
+  border: 0; border-radius: 999px; background: var(--vs-menu-bg); color: var(--vs-text);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 2px 8px rgba(0, 0, 0, 0.15);
+  font-size: 11.5px; font-weight: 500; cursor: pointer;
+}
+.ins-btn .ms { font-size: 15px; }
+.ins-btn:hover { background: var(--vs-fill-3); }
+
+/* Outputs */
+.out-wrap { position: relative; }
+.cell-output { display: none; min-width: 0; padding: 8px 10px 6px 12px; color: var(--vs-text); font: 12.5px/1.55 var(--nb-mono); }
+.cell-output.has-output { display: block; }
+.cell-output > * + * { margin-top: 6px; }
+.out-text { margin: 0; max-height: 520px; overflow: auto; font: inherit; white-space: pre-wrap; word-break: break-word; }
+.out-error {
+  margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--nb-error-bg); color: var(--vs-text-2);
+  font: inherit; white-space: pre-wrap; word-break: break-word; max-height: 520px; overflow: auto;
+}
+.out-error .err-last { color: var(--nb-red); font-weight: 600; }
+.out-img { display: block; max-width: 100%; border-radius: 10px; background: #fff; }
+.out-frame { display: block; width: 100%; height: 430px; border: 0; border-radius: 10px; background: #fff; }
+.out-result { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.out-prompt { flex-shrink: 0; color: var(--vs-text-3); font-size: 11px; }
+.out-result .out-text { flex: 1; min-width: 0; }
+.out-html { flex: 1; min-width: 0; overflow-x: auto; font: 12.5px/1.4 var(--vs-font); }
+.out-html table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.out-html th, .out-html td { padding: 5px 12px; border-bottom: 1px solid var(--vs-separator); text-align: right; white-space: nowrap; }
+.out-html thead th { color: var(--vs-text-2); font-weight: 600; border-bottom-color: var(--vs-stroke); }
+.out-html tbody th { color: var(--vs-text-2); font-weight: 600; }
+.out-html tbody tr:nth-child(even) { background: var(--vs-fill); }
+.out-clear {
+  position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: 50%; background: var(--vs-menu-bg); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+  color: var(--vs-text-2); cursor: pointer; opacity: 0; transition: opacity 0.15s;
+}
+.out-clear .ms { font-size: 16px; }
+.out-clear:hover { color: var(--vs-text); }
+.cell:hover .cell-output.has-output + .out-clear, .out-clear:focus-visible { opacity: 1; }
+.cell-output:not(.has-output) + .out-clear { display: none; }
+.nb-progress-wrap { margin: 2px 0 4px; }
+.nb-prog-label { margin-bottom: 5px; color: var(--vs-text-2); font: 11.5px var(--nb-mono); white-space: pre; }
+.nb-prog-bar { height: 6px; overflow: hidden; border-radius: 3px; background: var(--vs-fill-2); }
+.nb-prog-fill { height: 100%; border-radius: 3px; background: var(--nb-accent); transition: width 0.15s; }
+
+/* Markdown */
+.md-view { display: none; padding: 6px 14px 4px; color: var(--vs-text); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.cell.md-rendered .md-view { display: block; }
+.md-view > :first-child { margin-top: 0; }
+.md-view > :last-child { margin-bottom: 0; }
+.md-view h1 { margin: 10px 0 8px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
+.md-view h2 { margin: 12px 0 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
+.md-view h3 { margin: 10px 0 4px; font-size: 16px; font-weight: 600; }
+.md-view h4, .md-view h5, .md-view h6 { margin: 8px 0 4px; font-size: 14px; font-weight: 600; }
+.md-view p { margin: 0 0 8px; }
+.md-view a { color: var(--nb-accent); text-decoration: none; }
+.md-view a:hover { text-decoration: underline; }
+.md-view code { padding: 1px 6px; border-radius: 6px; background: var(--vs-fill-2); font: 12.5px var(--nb-mono); }
+.md-view pre { margin: 8px 0; padding: 12px 14px; overflow-x: auto; border-radius: 10px; background: var(--vs-recessed); }
+.md-view pre code { padding: 0; background: transparent; }
+.md-view ul, .md-view ol { margin: 0 0 8px; padding-left: 24px; }
+.md-view blockquote { margin: 8px 0; padding: 2px 14px; border-left: 3px solid var(--vs-fill-3); color: var(--vs-text-2); }
+.md-view table { margin: 8px 0; border-collapse: collapse; font-size: 13px; }
+.md-view th, .md-view td { padding: 6px 12px; border-bottom: 1px solid var(--vs-separator); text-align: left; }
+.md-view th { font-weight: 600; }
+.md-view img { max-width: 100%; border-radius: 8px; }
+.md-view hr { height: 1px; margin: 14px 0; border: 0; background: var(--vs-separator); }
+.md-view .md-empty { color: var(--vs-text-3); font-style: italic; }
+
+/* CodeMirror */
+.cm-wrap .CodeMirror { height: auto; min-height: 38px; padding: 7px 0; background: transparent; color: var(--vs-text); font: 13px/1.55 var(--nb-mono); border-radius: 11px; }
+.cm-wrap .CodeMirror-lines { padding: 0; }
+.cm-wrap .CodeMirror pre.CodeMirror-line, .cm-wrap .CodeMirror pre.CodeMirror-line-like { padding: 0 14px 0 12px; }
+.cm-wrap .CodeMirror-gutters { background: transparent; border-right: 0; }
+.cm-wrap .CodeMirror-linenumber { min-width: 22px; padding: 0 2px 0 10px; color: var(--vs-text-3); font-size: 11.5px; }
+.cm-wrap .CodeMirror-cursor { border-left: 2px solid var(--nb-accent); }
+.cm-wrap .CodeMirror-selected, .cm-wrap .CodeMirror-focused .CodeMirror-selected { background: var(--hl-selection) !important; }
+.cm-wrap .CodeMirror-line::selection, .cm-wrap .CodeMirror-line > span::selection, .cm-wrap .CodeMirror-line > span > span::selection { background: var(--hl-selection); }
+.cm-wrap .CodeMirror-placeholder { color: var(--vs-text-3) !important; }
+.cm-wrap .CodeMirror-matchingbracket { color: inherit !important; background: var(--hl-match); border-radius: 2px; }
+.cm-wrap .CodeMirror-nonmatchingbracket { color: var(--nb-red) !important; }
+.cm-s-nb .cm-keyword { color: var(--hl-keyword); font-weight: 600; }
+.cm-s-nb .cm-builtin { color: var(--hl-type); }
+.cm-s-nb .cm-def { color: var(--hl-function); }
+.cm-s-nb .cm-variable { color: var(--vs-text); }
+.cm-s-nb .cm-variable-2, .cm-s-nb .cm-property { color: var(--hl-property); }
+.cm-s-nb .cm-string, .cm-s-nb .cm-string-2 { color: var(--hl-string); }
+.cm-s-nb .cm-number, .cm-s-nb .cm-atom { color: var(--hl-number); }
+.cm-s-nb .cm-comment { color: var(--hl-comment); font-style: italic; }
+.cm-s-nb .cm-meta { color: var(--hl-tag); }
+.cm-s-nb .cm-operator, .cm-s-nb .cm-punctuation { color: var(--vs-text-2); }
+.cm-s-nb .cm-header { color: var(--vs-text); font-weight: 700; }
+.cm-s-nb .cm-strong { font-weight: 700; }
+.cm-s-nb .cm-em { font-style: italic; }
+.cm-s-nb .cm-link { color: var(--nb-accent); }
+.cm-s-nb .cm-url { color: var(--vs-text-3); }
+.cm-s-nb .cm-quote { color: var(--vs-text-2); font-style: italic; }
+
+/* Add bar */
+#add-bar { display: flex; justify-content: center; gap: 8px; padding-left: 58px; }
+.add-btn {
+  display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 16px 0 12px;
+  border: 1px dashed var(--vs-stroke); border-radius: 999px; background: transparent;
+  color: var(--vs-text-2); font-size: 12.5px; font-weight: 500; cursor: pointer;
+  transition: background 0.15s var(--vs-ease), color 0.15s var(--vs-ease), border-color 0.15s var(--vs-ease);
+}
+.add-btn .ms { font-size: 17px; }
+.add-btn:hover { border-style: solid; background: var(--vs-fill); color: var(--vs-text); }
+
+/* ── Dialogs ─────────────────────────────────────────────────────────── */
+.overlay { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.28); }
+.dlg {
+  display: flex; flex-direction: column; gap: 12px; width: min(440px, 100%); max-height: 100%; overflow: hidden;
+  padding: 20px; border-radius: 22px; background: var(--vs-dialog-bg); color: var(--vs-text);
+  -webkit-backdrop-filter: blur(36px) saturate(170%); backdrop-filter: blur(36px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+.dlg.wide { width: min(500px, 100%); }
+.dlg h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.dlg p { margin: 0; color: var(--vs-text-2); font-size: 13px; line-height: 1.5; }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.dlg-error { min-height: 0; color: var(--nb-red); font-size: 12px; }
+.dlg-error:empty { display: none; }
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 16px; border: 0; border-radius: 999px;
+  background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text);
+  font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; min-width: 0;
+}
+.btn:hover { background: var(--vs-fill-3); }
+.btn.primary { background: var(--vs-strong); box-shadow: none; color: var(--vs-on-strong); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.08); background: var(--vs-strong); }
+.btn.danger { background: var(--nb-red); box-shadow: none; color: #fff; font-weight: 600; }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.icon-btn {
+  display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--vs-text-2); cursor: pointer;
+}
+.icon-btn:hover:not(:disabled) { background: var(--vs-fill-2); color: var(--vs-text); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.field { display: flex; flex-direction: column; gap: 5px; color: var(--vs-text-2); font-size: 12px; font-weight: 500; }
+.field input {
+  height: 34px; padding: 0 12px; border: 0; border-radius: 10px; outline: none;
+  background: var(--vs-recessed); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12); color: var(--vs-text); font-size: 13px;
+}
+.field input:focus { box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 2px var(--vs-selected-rim); }
+.fd-bar { display: flex; align-items: center; gap: 4px; }
+.fd-path {
+  flex: 1; min-width: 0; height: 30px; margin-left: 4px; padding: 0 12px; overflow: hidden; border-radius: 999px;
+  background: var(--vs-recessed); color: var(--vs-text-2); font-size: 12px; line-height: 30px; text-overflow: ellipsis; white-space: nowrap;
+}
+.fd-list { height: 250px; overflow-y: auto; padding: 4px; border-radius: 14px; background: var(--vs-recessed); outline: none; }
+.fd-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 8px 0 10px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--vs-text); font-size: 13px; text-align: left; cursor: pointer;
+}
+.fd-item:hover, .fd-item:focus-visible { background: var(--vs-fill-2); outline: none; }
+.fd-item.on { background: var(--vs-fill-3); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+.fd-item .ms { color: var(--vs-text-2); }
+.fd-item .fd-folder { color: #64a8ff; font-variation-settings: 'FILL' 1, 'wght' 400; }
+.fd-item .fd-nb { color: #ff9f0a; }
+.fd-name-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fd-item .fd-chev { color: var(--vs-text-3); }
+.fd-empty { padding: 32px 12px; color: var(--vs-text-3); font-size: 12px; text-align: center; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; max-height: 60vh; overflow-y: auto; }
+.keys h4 { grid-column: span 1; margin: 6px 0 2px; color: var(--vs-text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.key-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 26px; color: var(--vs-text-2); font-size: 12.5px; }
+.key-row kbd { flex-shrink: 0; padding: 2px 7px; border-radius: 6px; background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text); font: 11.5px var(--vs-font); white-space: nowrap; }
+.keys-col { display: flex; flex-direction: column; }
+
+/* Toast */
+#toast {
+  position: fixed; left: 50%; bottom: 18px; z-index: 300; display: flex; align-items: center; gap: 12px;
+  max-width: calc(100% - 32px); padding: 6px 16px; border-radius: 999px; transform: translate(-50%, 12px);
+  background: var(--vs-menu-bg); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 10px 30px rgba(0, 0, 0, 0.28);
+  font-size: 12.5px; opacity: 0; pointer-events: none; transition: opacity 0.2s var(--vs-ease), transform 0.2s var(--vs-ease);
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#toast span { min-height: 26px; line-height: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#toast:has(button) { padding-right: 6px; }
+#toast button {
+  height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--vs-fill-2);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text); font-size: 12px; font-weight: 600; cursor: pointer;
 }
 
-/* toolbar */
-#toolbar{
-  flex-shrink:0;height:40px;display:flex;align-items:center;gap:4px;
-  padding:0 10px;background:#090910;border-bottom:1px solid var(--border);
+/* Narrow windows */
+@media (max-width: 860px) {
+  .tb-label { display: none; }
+  .tb-btn:not(.icon) { padding: 0 9px; }
+  .tb-btn:not(.icon) .ms { margin: 0; }
+  #kernel-status { max-width: 150px; }
 }
-.tb-sep{width:1px;height:18px;background:var(--border);margin:0 4px;flex-shrink:0}
-.tb-btn{
-  display:inline-flex;align-items:center;gap:4px;padding:3px 10px;
-  border:1px solid var(--border);border-radius:6px;font-size:12px;
-  font-weight:600;cursor:pointer;background:var(--surface);color:var(--text);
-  transition:background .12s,border-color .12s;white-space:nowrap;
+@media (max-width: 640px) {
+  #cells { padding: 18px 10px 140px; }
+  .cell { --gutter: 44px; }
+  #add-bar { padding-left: 44px; }
+  .tb-sep { margin: 0 2px; }
+  #btn-outline, #btn-save-as, #btn-clear { display: none; }
 }
-.tb-btn:hover{background:var(--dim);border-color:#2a2a3a}
-.tb-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.tb-btn.primary:hover{background:#7c3aed;border-color:#7c3aed}
-#kernel-status{
-  margin-left:auto;font-size:11px;color:var(--muted);
-  display:flex;align-items:center;gap:5px;flex-shrink:0;
-}
-#k-dot{width:7px;height:7px;border-radius:50%;background:var(--dim);transition:background .3s}
-#k-dot.ready{background:var(--success)}
-#k-dot.busy{background:#fb923c}
-#k-dot.error{background:var(--error)}
-
-/* execution progress bar */
-#progress-bar{height:2px;flex-shrink:0;overflow:hidden;position:relative}
-#progress-bar.busy::before{
-  content:'';position:absolute;top:0;bottom:0;left:-35%;width:35%;
-  background:linear-gradient(90deg,transparent,var(--accent) 50%,transparent);
-  animation:nb-progress 1.4s ease-in-out infinite;
-}
-@keyframes nb-progress{0%{left:-35%}100%{left:100%}}
-
-/* html output iframe (Plotly etc.) */
-.cell-output iframe{width:100%;height:430px;border:none;border-radius:4px;margin-top:6px;display:block}
-
-/* Python-controlled progress bar */
-.nb-progress-wrap{margin:4px 0 6px}
-.nb-prog-label{font-size:11.5px;color:var(--muted);margin-bottom:5px;font-family:inherit;white-space:pre}
-.nb-prog-bar{height:6px;background:var(--border);border-radius:3px;overflow:hidden}
-.nb-prog-fill{height:100%;background:var(--accent);border-radius:3px;transition:width .15s}
-
-/* cells scroll area */
-#cells{
-  flex:1;overflow-y:auto;padding:16px 12vw 100px;
-  display:flex;flex-direction:column;gap:10px;
-}
-@media(max-width:800px){#cells{padding:14px 8px 100px}}
-
-#add-bar{display:flex;gap:8px;justify-content:center;padding-top:4px;flex-shrink:0}
-.add-btn{
-  padding:4px 16px;border:1px dashed var(--border);border-radius:6px;
-  background:transparent;color:var(--muted);font-size:12px;cursor:pointer;
-  transition:border-color .12s,color .12s;
-}
-.add-btn:hover{border-color:var(--accent-lt);color:var(--accent-lt)}
-
-/* cell */
-.cell{
-  border:1px solid var(--border);border-radius:8px;overflow:visible;
-  background:var(--surface);transition:border-color .15s;
-}
-.cell.selected{border-color:var(--accent)}
-.cell-header{
-  display:flex;align-items:center;gap:6px;padding:3px 8px 3px 12px;
-  background:#0d0d14;border-bottom:1px solid var(--border);min-height:28px;
-  border-radius:7px 7px 0 0;  /* clip header bg to match cell's rounded top corners */
-}
-.cell-badge{
-  font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
-  color:var(--muted);min-width:50px;
-}
-.cell-badge.code{color:#7dd3fc}
-.cell-badge.md{color:#fde68a}
-.exec-count{
-  font-size:10px;color:var(--dim);font-family:monospace;min-width:36px;
-}
-.cell-actions{margin-left:auto;display:flex;gap:2px}
-.act-btn{
-  padding:2px 6px;border:none;border-radius:4px;
-  background:transparent;color:var(--muted);font-size:12px;cursor:pointer;
-  transition:background .1s,color .1s;line-height:1;
-}
-.act-btn:hover{background:var(--dim);color:var(--text)}
-.act-btn.run{color:var(--accent-lt)}
-.act-btn.run:hover{background:rgba(109,40,217,.2);color:var(--accent-lt)}
-.act-btn.del:hover{background:rgba(248,113,113,.15);color:var(--error)}
-
-/* CodeMirror host */
-.cm-wrap .CodeMirror{height:auto;min-height:36px}
-
-/* markdown rendered */
-.md-view{padding:12px 16px;font-size:13.5px;line-height:1.7;display:none;cursor:pointer}
-.cell.md-rendered .cm-wrap{display:none}
-.cell.md-rendered .md-view{display:block}
-.md-view h1,.md-view h2,.md-view h3{color:var(--accent-lt);margin:12px 0 6px;font-weight:700}
-.md-view h1{font-size:20px}.md-view h2{font-size:16px}.md-view h3{font-size:14px}
-.md-view p{margin-bottom:8px;color:#c4c9d4}
-.md-view code{background:#1a1a2e;padding:1px 5px;border-radius:4px;
-  font-family:monospace;font-size:12px;color:var(--accent-lt)}
-.md-view pre{background:#1a1a2e;padding:12px;border-radius:6px;
-  overflow-x:auto;margin:8px 0;font-size:12px}
-.md-view pre code{background:transparent;padding:0}
-.md-view a{color:var(--accent-lt);text-decoration:underline}
-.md-view ul,.md-view ol{padding-left:22px;margin-bottom:8px;color:#c4c9d4}
-.md-view blockquote{border-left:3px solid var(--accent);padding:4px 12px;
-  margin:8px 0;color:var(--muted);font-style:italic}
-.md-view table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12.5px}
-.md-view th,.md-view td{border:1px solid var(--border);padding:5px 10px;text-align:left}
-.md-view th{background:#0d0d14;color:var(--accent-lt)}
-
-/* cell output */
-.cell-output{
-  border-top:1px solid var(--border);padding:8px 12px;
-  font-family:'JetBrains Mono',Consolas,monospace;font-size:12.5px;
-  line-height:1.6;color:#b4c2d4;white-space:pre-wrap;word-break:break-word;
-  display:none;
-}
-.cell-output.has-output{display:block}
-.cell-output .out-error{color:var(--error)}
-.cell-output img{max-width:100%;border-radius:4px;margin-top:4px;display:block}
-
-/* path dialog */
-#dialog{
-  display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);
-  z-index:200;align-items:center;justify-content:center;
-}
-#dialog.open{display:flex}
-.dlg-box{
-  background:#0f0f18;border:1px solid var(--border);border-radius:12px;
-  padding:22px;width:420px;display:flex;flex-direction:column;gap:12px;
-}
-.dlg-title{font-size:14px;font-weight:700}
-.dlg-input{
-  background:#0a0a10;border:1px solid var(--border);border-radius:6px;
-  padding:8px 12px;color:var(--text);font-size:13px;
-  font-family:monospace;outline:none;transition:border-color .12s;
-}
-.dlg-input:focus{border-color:var(--accent)}
-.dlg-btns{display:flex;gap:8px;justify-content:flex-end}
-.dlg-cancel{padding:6px 16px;background:var(--surface);border:1px solid var(--border);
-  border-radius:6px;color:var(--text);font-size:12px;cursor:pointer}
-.dlg-ok{padding:6px 16px;background:var(--accent);border:none;
-  border-radius:6px;color:#fff;font-size:12px;font-weight:600;cursor:pointer}
 </style>
 </head>
 <body>
 
-<div id="toolbar">
-  <button class="tb-btn" id="btn-new">New</button>
-  <button class="tb-btn" id="btn-open">Open</button>
-  <button class="tb-btn" id="btn-save">Save</button>
-  <button class="tb-btn" id="btn-save-as">Save As</button>
+<div id="toolbar" role="toolbar" aria-label="Notebook">
+  <button class="tb-btn icon" id="btn-new" title="New notebook" aria-label="New notebook"><span class="ms" aria-hidden="true">note_add</span></button>
+  <button class="tb-btn icon" id="btn-open" title="Open… (Ctrl/⌘+O)" aria-label="Open"><span class="ms" aria-hidden="true">folder_open</span></button>
+  <button class="tb-btn icon" id="btn-save" title="Save (Ctrl/⌘+S)" aria-label="Save"><span class="ms" aria-hidden="true">save</span></button>
+  <button class="tb-btn icon" id="btn-save-as" title="Save As… (Ctrl/⌘+Shift+S)" aria-label="Save As"><span class="ms" aria-hidden="true">save_as</span></button>
   <div class="tb-sep"></div>
-  <button class="tb-btn primary" id="btn-run-all">▶ Run All</button>
-  <button class="tb-btn" id="btn-clear">Clear</button>
-  <button class="tb-btn" id="btn-restart">⟳ Restart</button>
-  <div id="kernel-status">
-    <div id="k-dot"></div>
-    <span id="k-label">idle</span>
-  </div>
+  <button class="tb-btn" id="btn-insert-code" title="Add a code cell below (B)"><span class="ms" aria-hidden="true">add</span><span class="tb-label">Code</span></button>
+  <button class="tb-btn" id="btn-insert-md" title="Add a text cell below"><span class="ms" aria-hidden="true">add</span><span class="tb-label">Text</span></button>
+  <div class="tb-sep"></div>
+  <button class="tb-btn primary" id="btn-run-all" title="Run every cell from the top"><span class="ms" aria-hidden="true">play_arrow</span><span class="tb-label">Run all</span></button>
+  <button class="tb-btn icon" id="btn-restart" title="Restart Python" aria-label="Restart Python"><span class="ms" aria-hidden="true">restart_alt</span></button>
+  <button class="tb-btn icon" id="btn-clear" title="Clear all outputs" aria-label="Clear all outputs"><span class="ms" aria-hidden="true">clear_all</span></button>
+  <div class="tb-spacer"></div>
+  <button id="kernel-status" type="button" title="Python runs in your browser (Pyodide)">
+    <span id="k-dot"></span>
+    <span id="k-label">Starting Python…</span>
+  </button>
+  <button class="tb-btn icon" id="btn-outline" title="Outline" aria-label="Outline" aria-pressed="false"><span class="ms" aria-hidden="true">toc</span></button>
+  <button class="tb-btn icon" id="btn-help" title="Keyboard shortcuts (H)" aria-label="Keyboard shortcuts"><span class="ms" aria-hidden="true">keyboard</span></button>
 </div>
 <div id="progress-bar"></div>
 
-<div id="cells">
-  <div id="add-bar">
-    <button class="add-btn" id="btn-add-code">+ Code</button>
-    <button class="add-btn" id="btn-add-md">+ Markdown</button>
-  </div>
-</div>
-
-<div id="dialog">
-  <div class="dlg-box">
-    <div class="dlg-title" id="dlg-title">Open</div>
-    <input class="dlg-input" id="dlg-input" type="text">
-    <div class="dlg-btns">
-      <button class="dlg-cancel" id="dlg-cancel">Cancel</button>
-      <button class="dlg-ok" id="dlg-ok">OK</button>
+<div id="main">
+  <aside id="outline" hidden aria-label="Outline">
+    <div class="ol-head">Outline</div>
+    <nav id="outline-list"></nav>
+  </aside>
+  <div id="cells" tabindex="-1">
+    <div id="add-bar">
+      <button class="add-btn" id="btn-add-code"><span class="ms" aria-hidden="true">add</span>Code</button>
+      <button class="add-btn" id="btn-add-md"><span class="ms" aria-hidden="true">add</span>Text</button>
     </div>
   </div>
 </div>
 
+<div id="toast" role="status" aria-live="polite"></div>
+
 <script>
 'use strict';
+
+const HOME = '/home/user1';
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+const MOD = IS_MAC ? '⌘' : 'Ctrl';
+const PYODIDE_JS = 'https://cdn.jsdelivr.net/npm/pyodide@0.26.4/pyodide.js';
+const PYODIDE_SRI = 'sha384-i3R37b3tF+HWudsUf1VSEOY2YxwSNMqY8DQa9Z0O3xh+NkJ9o+yjcGyIi5huj+nB';
+const PYODIDE_INDEX = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
 
 // ── bridge placeholder — replaced when main.js calls __nbInit() ──────────────
 let bridge = {
   readFile: () => null, writeFile: () => false, existsFile: () => false,
+  listDir: () => null, isDir: () => false, normalizePath: (p) => p,
   setTitle: () => {}, initialFile: null,
 };
 
 // ── state ─────────────────────────────────────────────────────────────────────
 let pyodide = null;
 let pyReady = false;
-let pyLoading = false;
-let cells = [];           // [{id, type, cm, outputEl, execEl, badgeEl, el, mdEl}]
+let pyLoading = null;      // the loading promise while Python starts
+let kernelFailed = false;
+let pyVersion = '';
+let pending = 0;           // code cells queued or running
+let kernelChain = Promise.resolve();
+let cells = [];            // [{ id, type, cm, el, outputEl, execEl, timeEl, badgeEl, mdView, parts, execCount }]
+let selected = null;
 let currentFile = null;
 let dirty = false;
 let execCount = 0;
 let cellIdSeq = 0;
+let lineNumbers = true;
+let runAllState = null;    // { stop } while Run all is going
+const deleted = [];        // undo stack of deleted cells
+let inited = false;
+
+// ── small helpers ─────────────────────────────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+  return el;
+}
+const icon = (name, cls) => h('span', { class: 'ms' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true', text: name });
+const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+const parentOf = (p) => { const i = p.lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); };
+const joinPath = (dir, name) => (dir === '/' ? '/' + name : dir + '/' + name);
+const tildify = (p) => (p === HOME ? '~' : p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p);
+const stripAnsi = (s) => String(s).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+function fmtTime(ms) {
+  const s = ms / 1000;
+  if (s < 10) return s.toFixed(1) + 's';
+  if (s < 60) return Math.round(s) + 's';
+  return Math.floor(s / 60) + 'm ' + String(Math.round(s % 60)).padStart(2, '0') + 's';
+}
 
 // ── markdown cells ────────────────────────────────────────────────────────────
 // marked passes raw HTML through, and a notebook can come from anywhere (.ipynb is
 // a registered extension), so its output always goes through DOMPurify (audit
 // APP-5). Links open in a new tab without an opener instead of navigating this
 // same-origin frame. If the sanitiser didn't load, the source is shown as text.
+// Rich (HTML) results, such as a pandas DataFrame, go through the same sanitiser,
+// without <style> so a result can't restyle the page.
 const MD_PURIFY_CFG = { FORBID_TAGS: ['form'] };
-if (window.DOMPurify && DOMPurify.isSupported) {
+const HTML_PURIFY_CFG = { FORBID_TAGS: ['form', 'style', 'iframe'] };
+const purifyOk = () => !!(window.DOMPurify && DOMPurify.isSupported);
+if (purifyOk()) {
   DOMPurify.addHook('afterSanitizeAttributes', node => {
     if (node.tagName === 'A' && node.hasAttribute('href') && !node.getAttribute('href').startsWith('#')) {
       node.setAttribute('target', '_blank');
@@ -261,53 +561,60 @@ if (window.DOMPurify && DOMPurify.isSupported) {
   });
 }
 function renderMarkdownInto(el, src) {
-  if (window.DOMPurify && DOMPurify.isSupported && typeof marked !== 'undefined') {
+  if (!String(src).trim()) {
+    el.replaceChildren(h('p', { class: 'md-empty', text: 'Empty text cell. Double-click to write.' }));
+  } else if (purifyOk() && typeof marked !== 'undefined') {
     el.innerHTML = DOMPurify.sanitize(marked.parse(src), MD_PURIFY_CFG);
   } else {
     el.textContent = src;
   }
 }
 
-// ── kernel UI ─────────────────────────────────────────────────────────────────
-const kDot       = document.getElementById('k-dot');
-const kLabel     = document.getElementById('k-label');
-const kProgBar   = document.getElementById('progress-bar');
-function setKernel(state, msg) {
+// ── kernel status ─────────────────────────────────────────────────────────────
+const kStatus = $('kernel-status');
+const kDot = $('k-dot');
+const kLabel = $('k-label');
+const kProgBar = $('progress-bar');
+function setKernel(state, msg, tip) {
   kDot.className = state;
+  kStatus.className = state;
   kLabel.textContent = msg;
-  kProgBar.className = state === 'busy' ? 'busy' : '';
+  kStatus.title = tip || msg;
+  kProgBar.className = state === 'busy' || state === 'loading' ? 'busy' : '';
 }
+function refreshKernel() {
+  if (pyLoading) setKernel(pending ? 'busy' : 'loading', 'Starting Python…', 'Downloading Python (Pyodide). Cells you run now will start when it is ready.');
+  else if (kernelFailed && !pyReady) setKernel('error', 'Python failed to load', 'Python could not be downloaded. Click to try again.');
+  else if (pending) setKernel('busy', pending > 1 ? `Running… (${pending - 1} queued)` : 'Running…');
+  else if (pyReady) setKernel('ready', `Python ${pyVersion}`, `Python ${pyVersion} runs in your browser (Pyodide ${pyodide && pyodide.version || ''})`);
+  else setKernel('loading', 'Python not started');
+  $('btn-restart').disabled = !!pyLoading || pending > 0;
+}
+kStatus.addEventListener('click', () => { if (kernelFailed && !pyReady) ensurePy().catch(() => {}); });
 
 // ── Pyodide ───────────────────────────────────────────────────────────────────
-async function ensurePy() {
-  if (pyReady) return;
-  if (pyLoading) {
-    return new Promise(res => {
-      const t = setInterval(() => { if (pyReady || !pyLoading) { clearInterval(t); res(); } }, 80);
-    });
-  }
-  pyLoading = true;
-  setKernel('', 'loading kernel…');
-  try {
-    await new Promise((res, rej) => {
-      const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/pyodide@0.26.4/pyodide.js';
-      s.integrity = 'sha384-i3R37b3tF+HWudsUf1VSEOY2YxwSNMqY8DQa9Z0O3xh+NkJ9o+yjcGyIi5huj+nB';
-      s.crossOrigin = 'anonymous';
-      s.onload = res; s.onerror = rej;
-      document.head.appendChild(s);
-    });
-    pyodide = await loadPyodide({ indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/' });
-    await pyodide.loadPackage('micropip');   // needed before `import micropip` in cells
-    // boot: capture helper + async exec (supports top-level await for micropip, etc.)
-    await pyodide.runPythonAsync(`
-import sys, io as _io, traceback as _tb
+// Cell output: stdout/stderr go to __nb_cap (and stream to the cell while it runs);
+// <nb-img>/<nb-html> tags in it become images and sandboxed frames. The value of a
+// cell's last expression comes back as its result (repr, plus _repr_html_ if any).
+const BOOT_PY = String.raw`
+import sys, traceback as _tb
 from pyodide.code import eval_code_async as _eval_async
+from js import window as _nb_window
 
 class _Cap:
     def __init__(self): self.v = []
-    def write(self, s): self.v.append(str(s))
+    def write(self, s):
+        s = str(s)
+        self.v.append(s)
+        try:
+            _cb = getattr(_nb_window, '__nbStream', None)
+            if _cb:
+                _cb(s)
+        except Exception:
+            pass
+        return len(s)
     def flush(self): pass
+    def isatty(self): return False
     def getvalue(self): return ''.join(self.v)
     def clear(self): self.v = []
 
@@ -332,16 +639,32 @@ def _patch_mpl():
     except Exception:
         pass
 
+def _nb_format_exc(e):
+    # Only the cell's own frames: drop Pyodide's evaluation machinery.
+    lines = _tb.format_exception(type(e), e, e.__traceback__)
+    keep = [l for l in lines if '/_pyodide/' not in l and '/pyodide/' not in l and 'in __nb_exec' not in l]
+    return ''.join(keep).replace('File "<exec>", line', 'Cell, line').rstrip()
+
 async def __nb_exec(code):
     __nb_cap.clear()
     _so, _se = sys.stdout, sys.stderr
     sys.stdout = sys.stderr = __nb_cap
     err = None
+    res_text = None
+    res_html = None
     _patch_mpl()   # patch if matplotlib was imported in a previous cell
     try:
-        await _eval_async(code, globals=globals())
-    except BaseException:
-        err = _tb.format_exc()
+        _r = await _eval_async(code, globals=globals())
+        if _r is not None:
+            res_text = repr(_r)
+            _h = getattr(_r, '_repr_html_', None)
+            if callable(_h):
+                try:
+                    res_html = _h()
+                except Exception:
+                    res_html = None
+    except BaseException as _e:
+        err = _nb_format_exc(_e)
     finally:
         sys.stdout = _so
         sys.stderr = _se
@@ -361,289 +684,544 @@ async def __nb_exec(code):
                 _plt2.close('all')
     except Exception:
         pass
-    return (__nb_cap.getvalue(), err)
-`);
-    pyReady = true; setKernel('ready', 'Python 3 (Pyodide)');
-  } catch (e) {
-    pyLoading = false; setKernel('error', 'kernel error'); throw e;
-  }
-  pyLoading = false;
+    return (__nb_cap.getvalue(), err, res_text, res_html if isinstance(res_html, str) else None)
+`;
+
+function loadScript(src, integrity) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.integrity = integrity;
+    s.crossOrigin = 'anonymous';
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Could not download ' + src));
+    document.head.appendChild(s);
+  });
+}
+
+async function ensurePy() {
+  if (pyReady) return;
+  if (pyLoading) return pyLoading;
+  kernelFailed = false;
+  pyLoading = (async () => {
+    try {
+      if (typeof loadPyodide === 'undefined') await loadScript(PYODIDE_JS, PYODIDE_SRI);
+      const py = await loadPyodide({ indexURL: PYODIDE_INDEX });
+      await py.loadPackage('micropip');   // needed before `import micropip` in cells
+      await py.runPythonAsync(BOOT_PY);
+      pyVersion = py.runPython('import sys; sys.version.split()[0]');
+      pyodide = py;
+      pyReady = true;
+    } catch (e) {
+      kernelFailed = true;
+      throw e;
+    } finally {
+      pyLoading = null;
+      refreshKernel();
+    }
+  })();
+  refreshKernel();
+  return pyLoading;
 }
 
 async function execPython(source) {
   await ensurePy();
   pyodide.globals.set('__nb_code', source);
-  const pair = await pyodide.runPythonAsync('await __nb_exec(__nb_code)');
-  const [stdout, err] = pair.toJs();
-  return { stdout: stdout || '', error: err };
+  const tuple = await pyodide.runPythonAsync('await __nb_exec(__nb_code)');
+  const [stdout, err, resText, resHtml] = tuple.toJs();
+  if (tuple.destroy) tuple.destroy();
+  return {
+    stdout: stdout || '',
+    error: err || null,
+    result: resText != null ? { text: String(resText), html: resHtml ? String(resHtml) : null } : null,
+  };
 }
 
-function parseOutputs(stdout, error) {
+// ── outputs ───────────────────────────────────────────────────────────────────
+// Parts: { kind: 'text' | 'error', text } | { kind: 'image' | 'html', data }
+//        | { kind: 'result', text, html, count }
+function parseOutputs(stdout, error, result) {
   const parts = [];
-  if (error) { parts.push({ kind: 'error', text: error }); return parts; }
-  if (!stdout) return parts;
   const re = /<nb-img>([\s\S]*?)<\/nb-img>|<nb-html>([\s\S]*?)<\/nb-html>/g;
   let last = 0, m;
   while ((m = re.exec(stdout)) !== null) {
     const pre = stdout.slice(last, m.index);
-    if (pre.trimEnd()) parts.push({ kind: 'text', text: pre });
+    if (pre.trimEnd()) parts.push({ kind: 'text', text: pre.replace(/\n$/, '') });
     if (m[1] !== undefined) parts.push({ kind: 'image', data: m[1] });
-    else                    parts.push({ kind: 'html',  data: m[2] });
+    else parts.push({ kind: 'html', data: m[2] });
     last = m.index + m[0].length;
   }
   const tail = stdout.slice(last);
-  if (tail.trimEnd()) parts.push({ kind: 'text', text: tail });
+  if (tail.trimEnd()) parts.push({ kind: 'text', text: tail.replace(/\n$/, '') });
+  if (error) parts.push({ kind: 'error', text: error });
+  if (result) parts.push({ kind: 'result', text: result.text, html: result.html, count: result.count });
   return parts;
 }
 
-function renderOutputs(outputEl, parts) {
-  outputEl.innerHTML = '';
-  if (!parts.length) { outputEl.classList.remove('has-output'); return; }
-  outputEl.classList.add('has-output');
-  parts.forEach(p => {
-    if (p.kind === 'image') {
-      const img = document.createElement('img');
-      img.src = 'data:image/png;base64,' + p.data;
-      outputEl.appendChild(img);
-    } else if (p.kind === 'html') {
-      const iframe = document.createElement('iframe');
-      iframe.sandbox = 'allow-scripts';
-      iframe.srcdoc = p.data;
-      outputEl.appendChild(iframe);
-    } else {
-      const span = document.createElement('span');
-      span.textContent = p.text;
-      if (p.kind === 'error') span.className = 'out-error';
-      outputEl.appendChild(span);
-    }
-  });
+function errorNode(text) {
+  const lines = String(text).replace(/\s+$/, '').split('\n');
+  const last = lines.pop() || '';
+  return h('pre', { class: 'out-error' }, lines.length ? lines.join('\n') + '\n' : '', h('span', { class: 'err-last', text: last }));
 }
 
-// ── cell creation ─────────────────────────────────────────────────────────────
+function partNode(p) {
+  if (p.kind === 'image') {
+    const data = String(p.data || '').replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9+/=]+$/.test(data)) return null;
+    return h('img', { class: 'out-img', src: 'data:image/png;base64,' + data, alt: 'Figure' });
+  }
+  if (p.kind === 'html') {
+    // Opaque origin: it can run scripts (Plotly) but can't reach this page.
+    const frame = h('iframe', { class: 'out-frame', sandbox: 'allow-scripts', title: 'Output' });
+    frame.srcdoc = String(p.data || '');
+    return frame;
+  }
+  if (p.kind === 'error') return errorNode(p.text);
+  if (p.kind === 'result') {
+    const row = h('div', { class: 'out-result' }, h('span', { class: 'out-prompt', text: p.count ? `Out[${p.count}]` : 'Out' }));
+    if (p.html && purifyOk()) {
+      const box = h('div', { class: 'out-html' });
+      box.innerHTML = DOMPurify.sanitize(p.html, HTML_PURIFY_CFG);
+      row.append(box);
+    } else {
+      row.append(h('pre', { class: 'out-text', text: p.text }));
+    }
+    return row;
+  }
+  return h('pre', { class: 'out-text', text: p.text });
+}
+
+function setHasOutput(cell, on) {
+  cell.outputEl.classList.toggle('has-output', on);
+  cell.el.classList.toggle('has-output', on);
+}
+
+function renderOutputs(cell, parts) {
+  cell.parts = parts;
+  cell.outputEl.replaceChildren(...parts.map(partNode).filter(Boolean));
+  setHasOutput(cell, cell.outputEl.childNodes.length > 0);
+}
+
+function setExecInfo(cell, state, ms) {
+  cell.execEl.textContent = state === 'queued' || state === 'running' ? '[*]' : cell.execCount ? `[${cell.execCount}]` : '';
+  cell.timeEl.className = 'exec-time' + (state === 'ok' || state === 'err' ? ' ' + state : '');
+  if (state === 'ok' || state === 'err') {
+    cell.timeEl.replaceChildren(icon(state === 'ok' ? 'check' : 'close'), fmtTime(ms));
+    cell.timeEl.title = (state === 'ok' ? 'Ran in ' : 'Failed after ') + fmtTime(ms);
+  } else if (state === 'running' && ms >= 1000) {
+    cell.timeEl.replaceChildren(fmtTime(ms));
+    cell.timeEl.title = '';
+  } else {
+    cell.timeEl.replaceChildren();
+    cell.timeEl.title = '';
+  }
+}
+
+// ── cells ─────────────────────────────────────────────────────────────────────
+const cellsEl = $('cells');
+const addBar = $('add-bar');
+
+function cmOptions(type) {
+  const code = type === 'code';
+  return {
+    mode: code ? 'python' : 'markdown',
+    lineNumbers: code && lineNumbers,
+    autoCloseBrackets: code,
+    placeholder: code ? 'Python code  ·  Shift+Enter runs it' : 'Text, in Markdown  ·  Shift+Enter shows it',
+    lineWrapping: !code,
+  };
+}
+
 function makeCell(type, source, savedParts) {
   const id = 'nb' + (++cellIdSeq);
+  const el = h('div', { class: 'cell ' + type, 'data-id': id });
 
-  const el = document.createElement('div');
-  el.className = 'cell'; el.dataset.id = id;
+  const runBtn = h('button', { type: 'button', class: 'act-btn run', title: 'Run cell (Shift+Enter)', 'aria-label': 'Run cell' }, icon('play_arrow'));
+  const execEl = h('span', { class: 'exec-count' });
+  const timeEl = h('span', { class: 'exec-time' });
+  const gutter = h('div', { class: 'cell-gutter' }, runBtn, execEl, timeEl);
 
-  // header
-  const header = document.createElement('div');
-  header.className = 'cell-header';
+  const badge = h('span', { class: 'cell-badge ' + (type === 'markdown' ? 'md' : 'code'), text: type === 'markdown' ? 'Text' : 'Python' });
+  const tool = (name, label, cls) => h('button', { type: 'button', class: 'act-btn tool' + (cls ? ' ' + cls : ''), title: label, 'aria-label': label }, icon(name));
+  const upBtn = tool('arrow_upward', 'Move up');
+  const downBtn = tool('arrow_downward', 'Move down');
+  const convBtn = tool(type === 'markdown' ? 'code' : 'notes', type === 'markdown' ? 'Make it a code cell (Y)' : 'Make it a text cell (M)');
+  const delBtn = tool('delete', 'Delete cell (D D)', 'del');
+  const header = h('div', { class: 'cell-header' }, badge, h('div', { class: 'cell-actions' }, upBtn, downBtn, convBtn, delBtn));
 
-  const badge = document.createElement('span');
-  badge.className = 'cell-badge ' + (type === 'markdown' ? 'md' : 'code');
-  badge.textContent = type === 'markdown' ? '▤ md' : '⬡ code';
+  const cmWrap = h('div', { class: 'cm-wrap' });
+  const mdView = h('div', { class: 'md-view' });
+  const outputEl = h('div', { class: 'cell-output' });
+  const clearBtn = h('button', { type: 'button', class: 'out-clear', title: 'Clear output', 'aria-label': 'Clear output' }, icon('close'));
+  const body = h('div', { class: 'cell-body' }, header, cmWrap, mdView, h('div', { class: 'out-wrap' }, outputEl, clearBtn));
 
-  const execEl = document.createElement('span');
-  execEl.className = 'exec-count';
+  const insCode = h('button', { type: 'button', class: 'ins-btn', title: 'Add a code cell here' }, icon('add'), 'Code');
+  const insText = h('button', { type: 'button', class: 'ins-btn', title: 'Add a text cell here' }, icon('add'), 'Text');
+  const insert = h('div', { class: 'cell-insert' }, insCode, insText);
 
-  const actions = document.createElement('div');
-  actions.className = 'cell-actions';
+  el.append(gutter, body, insert);
 
-  function actBtn(label, cls, title) {
-    const b = document.createElement('button');
-    b.className = 'act-btn ' + (cls || '');
-    b.textContent = label; b.title = title || '';
-    actions.appendChild(b); return b;
-  }
-  const runBtn  = actBtn('▶', 'run', 'Run (Shift+Enter)');
-  const upBtn   = actBtn('↑', '',    'Move up');
-  const downBtn = actBtn('↓', '',    'Move down');
-  const delBtn  = actBtn('✕', 'del', 'Delete cell');
-
-  header.append(badge, execEl, actions);
-
-  // editor
-  const cmWrap = document.createElement('div');
-  cmWrap.className = 'cm-wrap';
-
-  // markdown rendered view
-  const mdView = document.createElement('div');
-  mdView.className = 'md-view';
-
-  // output
-  const outputEl = document.createElement('div');
-  outputEl.className = 'cell-output';
-
-  el.append(header, cmWrap, mdView, outputEl);
+  const cell = { id, type, cm: null, el, outputEl, execEl, timeEl, badgeEl: badge, convBtn, mdView, parts: [], execCount: null, running: false };
 
   const cm = CodeMirror(cmWrap, {
     value: source || '',
-    mode: type === 'code' ? 'python' : null,
-    theme: 'py-dark',
-    lineNumbers: type === 'code',
+    theme: 'nb',
     tabSize: 4, indentUnit: 4, indentWithTabs: false,
     viewportMargin: Infinity,
+    matchBrackets: true,
+    ...cmOptions(type),
     extraKeys: {
-      'Shift-Enter': () => runCell(cell),
-      'Ctrl-Enter':  () => runCell(cell, true),
-      Tab:           c => c.execCommand('indentMore'),
-      'Shift-Tab':   c => c.execCommand('indentLess'),
+      'Shift-Enter': () => runFromUser(cell, 'advance'),
+      'Ctrl-Enter': () => runFromUser(cell, 'stay'),
+      'Cmd-Enter': () => runFromUser(cell, 'stay'),
+      'Alt-Enter': () => runFromUser(cell, 'insert'),
+      Esc: () => { if (cell.type === 'markdown') renderMd(cell); commandMode(); },
+      'Ctrl-/': 'toggleComment',
+      'Cmd-/': 'toggleComment',
+      Tab: (c) => (c.somethingSelected() ? c.execCommand('indentMore') : c.replaceSelection(' '.repeat(c.getOption('indentUnit')), 'end')),
+      'Shift-Tab': (c) => c.execCommand('indentLess'),
+      Up: (c) => crossCell(cell, c, -1),
+      Down: (c) => crossCell(cell, c, 1),
     },
   });
-  cm.on('change', markDirty);
+  cell.cm = cm;
+  cm.on('change', () => { markDirty(); if (cell.type === 'markdown') scheduleOutline(); });
+  cm.on('focus', () => { selectCell(cell, false, false); el.classList.add('editing'); });
+  cm.on('blur', () => el.classList.remove('editing'));
 
-  const cell = { id, type, cm, outputEl, execEl, badgeEl: badge, el, mdView };
+  if (savedParts && savedParts.length) renderOutputs(cell, savedParts);
 
-  if (savedParts && savedParts.length) renderOutputs(outputEl, savedParts);
-
-  runBtn.addEventListener('click',  () => runCell(cell));
-  upBtn.addEventListener('click',   () => moveCellUp(cell));
-  downBtn.addEventListener('click', () => moveCellDown(cell));
-  delBtn.addEventListener('click',  () => deleteCell(cell));
-  el.addEventListener('mousedown',  () => selectCell(cell, false));
-  mdView.addEventListener('dblclick', () => {
-    el.classList.remove('md-rendered');
-    cm.focus();
-  });
+  runBtn.addEventListener('click', (e) => { e.stopPropagation(); runFromUser(cell, 'stay'); });
+  upBtn.addEventListener('click', () => moveCell(cell, -1));
+  downBtn.addEventListener('click', () => moveCell(cell, 1));
+  convBtn.addEventListener('click', () => setCellType(cell, cell.type === 'markdown' ? 'code' : 'markdown'));
+  delBtn.addEventListener('click', () => deleteCell(cell));
+  clearBtn.addEventListener('click', () => { renderOutputs(cell, []); markDirty(); });
+  insCode.addEventListener('click', () => editCell(insertCell(cell, 'code')));
+  insText.addEventListener('click', () => editCell(insertCell(cell, 'markdown')));
+  // Select on press (and on click, for synthetic clicks); the editor selects itself on focus.
+  const pick = (e) => { if (!e.target.closest('.CodeMirror')) selectCell(cell, false, false); };
+  el.addEventListener('mousedown', pick);
+  el.addEventListener('click', pick);
+  mdView.addEventListener('dblclick', () => editCell(cell));
 
   return cell;
 }
+
+// Up/Down at the first/last line moves to the neighbouring cell, as in Jupyter.
+function crossCell(cell, c, dir) {
+  const cur = c.getCursor();
+  const atEdge = dir < 0 ? cur.line === 0 : cur.line === c.lastLine();
+  if (!atEdge || c.somethingSelected()) return CodeMirror.Pass;
+  const next = cells[cells.indexOf(cell) + dir];
+  if (!next) return CodeMirror.Pass;
+  if (cell.type === 'markdown') renderMd(cell);
+  if (next.type === 'markdown' && next.el.classList.contains('md-rendered')) { commandMode(); selectCell(next); return; }
+  editCell(next);
+  next.cm.setCursor(dir < 0 ? { line: next.cm.lastLine(), ch: cur.ch } : { line: 0, ch: cur.ch });
+}
+
+// Compatible with the default notebook below: addCell(type, source, parts, noSelect).
+// CodeMirror is created before its cell is in the page, so it measures nothing until it
+// refreshes once the cell is placed.
+const placed = (cell) => { cell.cm.refresh(); return cell; };
 
 function addCell(type, source, savedParts, noSelect) {
   const cell = makeCell(type, source, savedParts);
-  const bar  = document.getElementById('add-bar');
-  document.getElementById('cells').insertBefore(cell.el, bar);
+  addBar.before(cell.el);
   cells.push(cell);
-  if (!noSelect) selectCell(cell);
+  placed(cell);
+  if (!noSelect) selectCell(cell, false, false);
   return cell;
 }
 
-function insertAfter(afterCell, type) {
-  const cell = makeCell(type, '', []);
-  const bar  = document.getElementById('add-bar');
-  const ref  = afterCell ? afterCell.el.nextSibling || bar : bar;
-  document.getElementById('cells').insertBefore(cell.el, ref);
-  const idx = afterCell ? cells.indexOf(afterCell) + 1 : cells.length;
-  cells.splice(idx, 0, cell);
-  selectCell(cell);
+// A new cell after (or before) ref; at the end when ref is null.
+function insertCell(ref, type, before = false, source = '') {
+  const cell = makeCell(type, source, []);
+  if (!ref) { addBar.before(cell.el); cells.push(cell); }
+  else {
+    if (before) ref.el.before(cell.el); else ref.el.after(cell.el);
+    cells.splice(cells.indexOf(ref) + (before ? 0 : 1), 0, cell);
+  }
+  placed(cell);
   markDirty();
+  if (type === 'markdown') scheduleOutline();
   return cell;
+}
+
+function renderMd(cell) {
+  renderMarkdownInto(cell.mdView, cell.cm.getValue());
+  cell.el.classList.add('md-rendered');
+  scheduleOutline();
+}
+
+function selectCell(cell, edit = false, scroll = true) {
+  if (!cell) return;
+  if (selected !== cell) {
+    if (selected) selected.el.classList.remove('selected');
+    selected = cell;
+    cell.el.classList.add('selected');
+    updateOutlineActive();
+  }
+  if (edit) editCell(cell);
+  else if (scroll) cell.el.scrollIntoView({ block: 'nearest' });
+}
+
+function editCell(cell) {
+  selectCell(cell, false, false);
+  if (cell.type === 'markdown' && cell.el.classList.contains('md-rendered')) {
+    cell.el.classList.remove('md-rendered');
+    cell.cm.refresh();
+  }
+  cell.cm.focus();
+  cell.el.scrollIntoView({ block: 'nearest' });
+}
+
+function commandMode() {
+  if (selected && selected.cm.hasFocus()) selected.cm.getInputField().blur();
+  cellsEl.focus({ preventScroll: true });
+}
+
+function setCellType(cell, type) {
+  if (cell.type === type) return;
+  const editing = cell.cm.hasFocus();
+  cell.type = type;
+  cell.el.classList.remove('code', 'markdown');
+  cell.el.classList.add(type);
+  cell.badgeEl.className = 'cell-badge ' + (type === 'markdown' ? 'md' : 'code');
+  cell.badgeEl.textContent = type === 'markdown' ? 'Text' : 'Python';
+  cell.convBtn.replaceChildren(icon(type === 'markdown' ? 'code' : 'notes'));
+  cell.convBtn.title = type === 'markdown' ? 'Make it a code cell (Y)' : 'Make it a text cell (M)';
+  cell.convBtn.setAttribute('aria-label', cell.convBtn.title);
+  for (const [k, v] of Object.entries(cmOptions(type))) cell.cm.setOption(k, v);
+  if (type === 'markdown') {
+    renderOutputs(cell, []);
+    cell.execCount = null;
+    setExecInfo(cell, null);
+    if (!editing) renderMd(cell);
+  } else {
+    cell.el.classList.remove('md-rendered');
+    cell.cm.refresh();
+  }
+  markDirty();
+  scheduleOutline();
+}
+
+function moveCell(cell, dir) {
+  const i = cells.indexOf(cell);
+  const j = i + dir;
+  if (j < 0 || j >= cells.length) return;
+  if (dir < 0) cells[j].el.before(cell.el); else cells[j].el.after(cell.el);
+  cells.splice(i, 1);
+  cells.splice(j, 0, cell);
+  cell.el.scrollIntoView({ block: 'nearest' });
+  markDirty();
+  scheduleOutline();
 }
 
 function deleteCell(cell) {
-  if (cells.length <= 1) return;
-  const idx = cells.indexOf(cell);
+  const i = cells.indexOf(cell);
+  if (i < 0) return;
+  if (cell.running) { toast("A running cell can't be deleted."); return; }
+  deleted.push({ index: i, type: cell.type, source: cell.cm.getValue(), parts: cell.parts, execCount: cell.execCount, rendered: cell.el.classList.contains('md-rendered') });
+  if (deleted.length > 30) deleted.shift();
   cell.el.remove();
-  cells.splice(idx, 1);
-  selectCell(cells[Math.min(idx, cells.length - 1)], false);
+  cells.splice(i, 1);
+  if (selected === cell) selected = null;
+  if (!cells.length) insertCell(null, 'code');
+  selectCell(cells[Math.min(i, cells.length - 1)]);
   markDirty();
+  scheduleOutline();
+  toast('Cell deleted', { undo: undoDelete });
 }
 
-function moveCellUp(cell) {
-  const i = cells.indexOf(cell);
-  if (i === 0) return;
-  const prev = cells[i - 1];
-  cell.el.parentNode.insertBefore(cell.el, prev.el);
-  cells.splice(i, 1); cells.splice(i - 1, 0, cell);
+function undoDelete() {
+  const d = deleted.pop();
+  if (!d) return;
+  const cell = makeCell(d.type, d.source, d.parts);
+  cell.execCount = d.execCount;
+  setExecInfo(cell, null);
+  const ref = cells[d.index];
+  if (ref) ref.el.before(cell.el); else addBar.before(cell.el);
+  cells.splice(Math.min(d.index, cells.length), 0, cell);
+  placed(cell);
+  if (d.type === 'markdown' && d.rendered) renderMd(cell);
+  selectCell(cell);
   markDirty();
+  scheduleOutline();
 }
 
-function moveCellDown(cell) {
-  const i = cells.indexOf(cell);
-  if (i === cells.length - 1) return;
-  const next = cells[i + 1];
-  cell.el.parentNode.insertBefore(next.el, cell.el);
-  cells.splice(i, 1); cells.splice(i + 1, 0, cell);
+function clearAllOutputs() {
+  const before = cells.map((c) => ({ c, parts: c.parts, execCount: c.execCount }));
+  if (!before.some((b) => b.parts.length)) { toast('There are no outputs to clear.'); return; }
+  for (const c of cells) { renderOutputs(c, []); setExecInfo(c, null); }
   markDirty();
+  toast('Cleared all outputs', {
+    undo: () => {
+      for (const b of before) if (cells.includes(b.c) && !b.c.parts.length) { renderOutputs(b.c, b.parts); setExecInfo(b.c, null); }
+      markDirty();
+    },
+  });
 }
 
-function selectCell(cell, focus) {
-  cells.forEach(c => c.el.classList.remove('selected'));
-  cell.el.classList.add('selected');
-  if (focus !== false && !cell.el.classList.contains('md-rendered')) {
-    setTimeout(() => cell.cm.focus(), 0);
-  }
+// ── running ───────────────────────────────────────────────────────────────────
+// Python runs one cell at a time: runs queue up on kernelChain.
+function enqueue(fn) {
+  const p = kernelChain.then(fn, fn);
+  kernelChain = p.catch(() => {});
+  return p;
 }
 
-// ── execution ─────────────────────────────────────────────────────────────────
-async function runCell(cell, stayInPlace) {
-  if (cell.type === 'markdown') {
-    const src = cell.cm.getValue();
-    renderMarkdownInto(cell.mdView, src);
-    cell.el.classList.add('md-rendered');
-    markDirty(); return;
-  }
+// Runs a cell; resolves true unless it raised. A text cell is just shown.
+function runCell(cell) {
+  if (cell.type === 'markdown') { renderMd(cell); markDirty(); return Promise.resolve(true); }
+  if (cell.running || cell.el.classList.contains('queued')) return Promise.resolve(false);
+  const src = cell.cm.getValue();
+  if (!src.trim()) { renderOutputs(cell, []); cell.execCount = null; setExecInfo(cell, null); return Promise.resolve(true); }
+  pending++;
+  cell.el.classList.add('queued');
+  setExecInfo(cell, 'queued');
+  refreshKernel();
+  return enqueue(() => runCode(cell, src));
+}
 
-  const src = cell.cm.getValue().trim();
-  if (!src) return;
+async function runCode(cell, src) {
+  cell.el.classList.remove('queued');
+  if (!cells.includes(cell)) { pending--; refreshKernel(); return false; }
+  cell.running = true;
+  cell.el.classList.add('running');
+  renderOutputs(cell, []);
+  const t0 = performance.now();
+  setExecInfo(cell, 'running', 0);
+  const ticker = setInterval(() => setExecInfo(cell, 'running', performance.now() - t0), 1000);
 
-  const runBtn = cell.el.querySelector('.act-btn.run');
-  runBtn.textContent = '⟳'; runBtn.style.animation = 'spin .8s linear infinite';
-  setKernel('busy', 'running…');
+  // Live output: what the cell prints shows while it runs (when Python yields to the page).
+  let live = null;
+  window.__nbStream = (s) => {
+    if (!live) {
+      live = { buf: '', node: h('pre', { class: 'out-text' }), queued: false };
+      cell.outputEl.append(live.node);
+      setHasOutput(cell, true);
+    }
+    live.buf += String(s);
+    if (live.queued) return;
+    live.queued = true;
+    requestAnimationFrame(() => {
+      live.queued = false;
+      live.node.textContent = live.buf.replace(/<nb-(img|html)>[\s\S]*?(<\/nb-\1>|$)/g, '').replace(/\n$/, '');
+    });
+  };
 
   // Give Python code a live progress-bar API:
   //   from js import window
   //   window.__nb_progress.update(done, total, "Epoch 3/10")
-  //   await asyncio.sleep(0)   # yield so browser can repaint
-  let _progEl = null;
+  //   await asyncio.sleep(0)   # yield so the browser can repaint
+  let progEl = null;
   window.__nb_progress = {
     update(value, total, label) {
-      if (!_progEl) {
-        _progEl = document.createElement('div');
-        _progEl.className = 'nb-progress-wrap';
-        cell.outputEl.classList.add('has-output');
-        cell.outputEl.prepend(_progEl);
+      if (!progEl) {
+        progEl = h('div', { class: 'nb-progress-wrap' });
+        cell.outputEl.prepend(progEl);
+        setHasOutput(cell, true);
       }
       const pct = total > 0 ? Math.min(100, value / total * 100) : 0;
       // label/value/total come from cell code: text only
-      const lbl = document.createElement('div');
-      lbl.className = 'nb-prog-label';
-      lbl.textContent = `${label ? label + '  ' : ''}${value} / ${total}  (${pct.toFixed(0)}%)`;
-      const bar = document.createElement('div');
-      bar.className = 'nb-prog-bar';
-      const fill = document.createElement('div');
-      fill.className = 'nb-prog-fill';
+      const fill = h('div', { class: 'nb-prog-fill' });
       fill.style.width = pct + '%';
-      bar.appendChild(fill);
-      _progEl.replaceChildren(lbl, bar);
-    }
+      progEl.replaceChildren(
+        h('div', { class: 'nb-prog-label', text: `${label ? label + '  ' : ''}${value} / ${total}  (${pct.toFixed(0)}%)` }),
+        h('div', { class: 'nb-prog-bar' }, fill),
+      );
+    },
   };
 
+  let ok = false;
   try {
-    const { stdout, error } = await execPython(src);
+    const { stdout, error, result } = await execPython(src);
     execCount++;
-    cell.execEl.textContent = '[' + execCount + ']';
-    renderOutputs(cell.outputEl, parseOutputs(stdout, error));
-    // keep progress bar in output if it was used
-    if (_progEl && cell.outputEl.contains(_progEl)) cell.outputEl.prepend(_progEl);
-    markDirty();
+    cell.execCount = execCount;
+    renderOutputs(cell, parseOutputs(stdout, error, result && { ...result, count: execCount }));
+    // keep the progress bar in the output if it was used
+    if (progEl) { cell.outputEl.prepend(progEl); setHasOutput(cell, true); }
+    ok = !error;
   } catch (e) {
-    renderOutputs(cell.outputEl, [{ kind: 'error', text: String(e) }]);
+    renderOutputs(cell, [{ kind: 'error', text: String((e && e.message) || e) }]);
   } finally {
+    clearInterval(ticker);
     window.__nb_progress = null;
-    runBtn.textContent = '▶'; runBtn.style.animation = '';
-    setKernel('ready', 'Python 3 (Pyodide)');
+    window.__nbStream = null;
+    cell.running = false;
+    cell.el.classList.remove('running');
+    setExecInfo(cell, ok ? 'ok' : 'err', performance.now() - t0);
+    pending--;
+    refreshKernel();
+    markDirty();
   }
+  return ok;
+}
 
-  if (!stayInPlace) {
-    const i = cells.indexOf(cell);
-    if (i < cells.length - 1) selectCell(cells[i + 1]);
-    else insertAfter(cell, 'code');
+// mode: 'stay' (run in place), 'advance' (then select the next cell, adding one at the
+// end), 'insert' (then add a code cell below).
+function runFromUser(cell, mode) {
+  const wasEditing = cell.cm.hasFocus();
+  const done = runCell(cell);
+  if (mode === 'insert') { editCell(insertCell(cell, 'code')); return done; }
+  if (mode === 'advance') {
+    let next = cells[cells.indexOf(cell) + 1];
+    if (!next) next = insertCell(cell, 'code');
+    if (wasEditing && !(next.type === 'markdown' && next.el.classList.contains('md-rendered'))) editCell(next);
+    else { commandMode(); selectCell(next); }
+    return done;
   }
+  if (cell.type === 'markdown') commandMode();
+  return done;
 }
 
 async function runAll() {
-  for (const c of [...cells]) await runCell(c, true);
+  if (runAllState) { runAllState.stop = true; return; }
+  const state = runAllState = { stop: false };
+  setRunAllButton(true);
+  const list = [...cells];
+  let failed = null;
+  for (const c of list) {
+    if (state.stop) break;
+    if (!cells.includes(c)) continue;
+    const ok = await runCell(c);
+    if (!ok && c.type === 'code') { failed = c; break; }
+  }
+  runAllState = null;
+  setRunAllButton(false);
+  if (failed && cells.includes(failed)) {
+    selectCell(failed, false, false);
+    failed.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    toast(`Stopped at cell ${cells.indexOf(failed) + 1}: it raised an error.`);
+  } else if (state.stop) toast('Run all stopped.');
 }
 
-function clearOutputs() {
-  cells.forEach(c => {
-    c.outputEl.innerHTML = ''; c.outputEl.classList.remove('has-output');
-    c.execEl.textContent = '';
-  });
+function setRunAllButton(running) {
+  const b = $('btn-run-all');
+  b.classList.toggle('stop', running);
+  b.replaceChildren(icon(running ? 'stop' : 'play_arrow'), h('span', { class: 'tb-label', text: running ? 'Stop' : 'Run all' }));
+  b.title = running ? 'Stop after the running cell' : 'Run every cell from the top';
 }
 
 async function restartKernel() {
-  pyodide = null; pyReady = false; pyLoading = false; execCount = 0;
-  clearOutputs(); setKernel('', 'restarting…');
-  await ensurePy();
+  if (pyLoading || pending) return;
+  const ok = await confirmDialog({
+    title: 'Restart Python?',
+    body: 'Variables and imports are cleared. Outputs stay until you clear them.',
+    ok: 'Restart',
+  });
+  if (!ok) return;
+  pyodide = null; pyReady = false; execCount = 0;
+  try { await ensurePy(); toast('Python restarted'); }
+  catch (_) { toast("Python couldn't be restarted"); }
 }
 
 // ── .ipynb serialization ──────────────────────────────────────────────────────
 function toLines(src) {
   if (!src) return [];
-  const lines = src.split('\n');
+  const lines = String(src).split('\n');
   return lines.map((l, i) => i < lines.length - 1 ? l + '\n' : l)
               .filter((l, i, a) => !(i === a.length - 1 && l === ''));
 }
@@ -651,21 +1229,21 @@ function fromLines(lines) {
   return Array.isArray(lines) ? lines.join('') : String(lines || '');
 }
 
-function cellOutputsToNb(cell) {
-  const el = cell.outputEl;
-  if (!el.classList.contains('has-output')) return [];
+function partsToNb(parts) {
   const out = [];
-  for (const ch of el.childNodes) {
-    if (ch.nodeName === 'IMG') {
-      const b64 = (ch.src || '').replace(/^data:image\/png;base64,/, '');
-      if (b64) out.push({ output_type: 'display_data', metadata: {},
-        data: { 'image/png': b64, 'text/plain': ['<Figure>'] } });
-    } else if (ch.className === 'out-error') {
-      out.push({ output_type: 'error', ename: 'Error', evalue: '',
-        traceback: [ch.textContent || ''] });
-    } else {
-      const t = ch.textContent || '';
-      if (t) out.push({ output_type: 'stream', name: 'stdout', text: toLines(t) });
+  for (const p of parts || []) {
+    if (p.kind === 'text') out.push({ output_type: 'stream', name: 'stdout', text: toLines(p.text + '\n') });
+    else if (p.kind === 'image') out.push({ output_type: 'display_data', metadata: {}, data: { 'image/png': p.data, 'text/plain': ['<Figure>'] } });
+    else if (p.kind === 'html') out.push({ output_type: 'display_data', metadata: {}, data: { 'text/html': toLines(p.data), 'text/plain': ['<HTML>'] } });
+    else if (p.kind === 'error') {
+      const lines = String(p.text).split('\n');
+      const last = lines[lines.length - 1] || '';
+      const colon = last.indexOf(':');
+      out.push({ output_type: 'error', ename: colon > 0 ? last.slice(0, colon) : last || 'Error', evalue: colon > 0 ? last.slice(colon + 1).trim() : '', traceback: lines });
+    } else if (p.kind === 'result') {
+      const data = { 'text/plain': toLines(p.text) };
+      if (p.html) data['text/html'] = toLines(p.html);
+      out.push({ output_type: 'execute_result', execution_count: p.count || null, metadata: {}, data });
     }
   }
   return out;
@@ -674,13 +1252,14 @@ function cellOutputsToNb(cell) {
 function serializeNotebook() {
   return JSON.stringify({
     nbformat: 4, nbformat_minor: 5,
-    metadata: { kernelspec: {
-      display_name: 'Python 3 (Pyodide)', language: 'python', name: 'python3'
-    }},
+    metadata: {
+      kernelspec: { display_name: 'Python 3 (Pyodide)', language: 'python', name: 'python3' },
+      language_info: { name: 'python', ...(pyVersion ? { version: pyVersion } : {}) },
+    },
     cells: cells.map(c => {
       const base = { id: c.id, cell_type: c.type, source: toLines(c.cm.getValue()), metadata: {} };
       return c.type === 'code'
-        ? { ...base, outputs: cellOutputsToNb(c), execution_count: null }
+        ? { ...base, outputs: partsToNb(c.parts), execution_count: c.execCount || null }
         : base;
     }),
   }, null, 2);
@@ -688,153 +1267,441 @@ function serializeNotebook() {
 
 function nbOutputsToParts(outputs) {
   const parts = [];
-  for (const o of (outputs || [])) {
+  for (const o of (Array.isArray(outputs) ? outputs : [])) {
+    if (!o || typeof o !== 'object') continue;
     if (o.output_type === 'stream') {
-      parts.push({ kind: 'text', text: fromLines(o.text) });
-    } else if (o.output_type === 'display_data' || o.output_type === 'execute_result') {
-      const png = o.data && o.data['image/png'];
-      if (png) parts.push({ kind: 'image', data: Array.isArray(png) ? png.join('') : png });
+      parts.push({ kind: 'text', text: stripAnsi(fromLines(o.text)).replace(/\n$/, '') });
     } else if (o.output_type === 'error') {
-      parts.push({ kind: 'error', text: (o.traceback || []).join('\n') });
+      const tb = Array.isArray(o.traceback) ? o.traceback.join('\n') : '';
+      parts.push({ kind: 'error', text: stripAnsi(tb) || `${o.ename || 'Error'}: ${o.evalue || ''}` });
+    } else if (o.output_type === 'display_data' || o.output_type === 'execute_result') {
+      const d = o.data || {};
+      const png = d['image/png'];
+      if (png) parts.push({ kind: 'image', data: fromLines(png) });
+      else if (o.output_type === 'execute_result') {
+        parts.push({ kind: 'result', text: fromLines(d['text/plain']), html: d['text/html'] ? fromLines(d['text/html']) : null, count: Number.isInteger(o.execution_count) ? o.execution_count : null });
+      } else if (d['text/html']) parts.push({ kind: 'html', data: fromLines(d['text/html']) });
+      else if (d['text/plain']) parts.push({ kind: 'text', text: fromLines(d['text/plain']) });
     }
   }
   return parts;
 }
 
+// Replaces the cells with the notebook's; false (and nothing changed) if it isn't one.
 function loadNotebook(json) {
   let nb;
-  try { nb = JSON.parse(json); } catch { alert('Invalid .ipynb file'); return; }
+  try { nb = JSON.parse(json); } catch { return false; }
+  if (!nb || typeof nb !== 'object' || (nb.cells !== undefined && !Array.isArray(nb.cells))) return false;
   cells.forEach(c => c.el.remove());
   cells = [];
+  selected = null;
+  execCount = 0;
+  deleted.length = 0;
 
   const nbCells = nb.cells || [];
-  if (!nbCells.length) { addCell('code'); return; }
-
   for (const nc of nbCells) {
+    if (!nc || typeof nc !== 'object') continue;
     const type = nc.cell_type === 'markdown' ? 'markdown' : 'code';
-    const src  = fromLines(nc.source);
+    const src = fromLines(nc.source);
     const cell = addCell(type, src, type === 'code' ? nbOutputsToParts(nc.outputs) : [], true);
-    if (type === 'markdown' && src.trim()) {
-      renderMarkdownInto(cell.mdView, src);
-      cell.el.classList.add('md-rendered');
+    if (type === 'code' && Number.isInteger(nc.execution_count)) {
+      cell.execCount = nc.execution_count;
+      setExecInfo(cell, null);
     }
+    if (type === 'markdown') renderMd(cell);
   }
-  cells[0] && selectCell(cells[0], false);
+  if (!cells.length) addCell('code', '', [], true);
+  selectCell(cells[0], false, false);
+  cellsEl.scrollTop = 0;
+  scheduleOutline();
+  return true;
 }
 
-// ── file I/O ──────────────────────────────────────────────────────────────────
+// ── files ─────────────────────────────────────────────────────────────────────
+const fileName = () => (currentFile ? baseName(currentFile) : 'Untitled.ipynb');
 function markDirty() {
+  if (!inited) return;
   dirty = true; updateTitle();
 }
 function updateTitle() {
-  const name = currentFile ? currentFile.split('/').pop() : 'Untitled.ipynb';
-  bridge.setTitle((dirty ? '● ' : '') + name);
+  bridge.setTitle((dirty ? '● ' : '') + fileName());
+  document.title = fileName();
 }
 
-function saveFile(path) {
-  if (!bridge.writeFile(path, serializeNotebook())) { alert('Save failed'); return; }
+async function confirmDiscard() {
+  if (!dirty) return true;
+  return confirmDialog({ title: `Discard changes to “${fileName()}”?`, body: 'Your unsaved changes will be lost.', ok: 'Discard', danger: true });
+}
+
+async function newNotebook() {
+  if (!(await confirmDiscard())) return;
+  cells.forEach(c => c.el.remove());
+  cells = []; selected = null; deleted.length = 0;
+  currentFile = null; execCount = 0;
+  addCell('markdown', '# Untitled Notebook', [], true);
+  renderMd(cells[0]);
+  const code = addCell('code', '', [], true);
+  dirty = false; updateTitle();
+  scheduleOutline();
+  editCell(code);
+}
+
+function openPath(path) {
+  const content = bridge.readFile(path);
+  if (content == null) { toast(`Couldn't open ${tildify(path)}`); return false; }
+  if (!loadNotebook(content)) { toast(`${baseName(path)} isn't a notebook (.ipynb)`); return false; }
   currentFile = path; dirty = false; updateTitle();
+  return true;
 }
 
-// ── path dialog ───────────────────────────────────────────────────────────────
-let dlgCb = null;
-const dialog   = document.getElementById('dialog');
-const dlgTitle = document.getElementById('dlg-title');
-const dlgInput = document.getElementById('dlg-input');
-
-function showDialog(title, def, cb) {
-  dlgTitle.textContent = title; dlgInput.value = def || ''; dlgCb = cb;
-  dialog.classList.add('open');
-  setTimeout(() => { dlgInput.focus(); dlgInput.select(); }, 40);
+async function openNotebook() {
+  if (!(await confirmDiscard())) return;
+  const path = await fileDialog({ mode: 'open', dir: currentFile ? parentOf(currentFile) : HOME });
+  if (path) openPath(path);
 }
-document.getElementById('dlg-cancel').addEventListener('click', () => dialog.classList.remove('open'));
-document.getElementById('dlg-ok').addEventListener('click', () => {
-  const v = dlgInput.value.trim(); dialog.classList.remove('open');
-  if (v && dlgCb) dlgCb(v);
-});
-dlgInput.addEventListener('keydown', e => {
-  if (e.key === 'Enter')  document.getElementById('dlg-ok').click();
-  if (e.key === 'Escape') document.getElementById('dlg-cancel').click();
-});
-dialog.addEventListener('click', e => { if (e.target === dialog) dialog.classList.remove('open'); });
+
+function writeTo(path) {
+  if (!bridge.writeFile(path, serializeNotebook())) { toast(`Couldn't save to ${tildify(path)}`); return false; }
+  currentFile = path; dirty = false; updateTitle();
+  toast(`Saved to ${tildify(path)}`);
+  return true;
+}
+function save() { return currentFile ? writeTo(currentFile) : saveAs(); }
+async function saveAs() {
+  const path = await fileDialog({ mode: 'save', dir: currentFile ? parentOf(currentFile) : HOME, name: fileName() });
+  if (path) writeTo(path);
+}
+
+// ── dialogs ───────────────────────────────────────────────────────────────────
+let modalDepth = 0;
+function openModal(box, initialFocus) {
+  const prev = document.activeElement;
+  let resolve;
+  const done = new Promise((r) => { resolve = r; });
+  const overlay = h('div', { class: 'overlay' }, box);
+  const close = (value) => {
+    if (!overlay.isConnected) return;
+    overlay.remove();
+    modalDepth--;
+    if (prev && prev.focus) prev.focus({ preventScroll: true });
+    resolve(value);
+  };
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(null); });
+  overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); } });
+  document.body.append(overlay);
+  modalDepth++;
+  setTimeout(() => {
+    const el = typeof initialFocus === 'function' ? initialFocus() : initialFocus;
+    (el || box.querySelector('input, .btn.primary, button')).focus();
+  }, 0);
+  return { close, done };
+}
+
+function confirmDialog({ title, body, ok = 'OK', danger = false }) {
+  const okBtn = h('button', { type: 'button', class: 'btn ' + (danger ? 'danger' : 'primary'), text: ok });
+  const cancel = h('button', { type: 'button', class: 'btn', text: 'Cancel' });
+  const box = h('div', { class: 'dlg', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
+    h('h3', { text: title }), body ? h('p', { text: body }) : null, h('div', { class: 'dlg-actions' }, cancel, okBtn));
+  const m = openModal(box, okBtn);
+  okBtn.addEventListener('click', () => m.close(true));
+  cancel.addEventListener('click', () => m.close(false));
+  return m.done.then((v) => v === true);
+}
+
+// A folder browser for .ipynb files. Resolves the chosen path, or null.
+function fileDialog({ mode, dir, name }) {
+  const saving = mode === 'save';
+  let cwd = bridge.isDir(dir) ? dir : HOME;
+  let picked = null;
+  let replacing = null;
+  const title = saving ? 'Save Notebook' : 'Open Notebook';
+  const pathEl = h('div', { class: 'fd-path' });
+  const list = h('div', { class: 'fd-list', role: 'listbox', 'aria-label': 'Files', tabindex: '-1' });
+  const upBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Enclosing folder', 'aria-label': 'Enclosing folder' }, icon('arrow_upward'));
+  const homeBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Home', 'aria-label': 'Home' }, icon('home'));
+  const nameInput = saving ? h('input', { name: 'filename', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'File name' }) : null;
+  if (nameInput) nameInput.value = name || 'Untitled.ipynb';
+  const err = h('div', { class: 'dlg-error', role: 'alert' });
+  const cancel = h('button', { type: 'button', class: 'btn', text: 'Cancel' });
+  const primary = h('button', { type: 'button', class: 'btn primary', text: saving ? 'Save' : 'Open' });
+  const box = h('div', { class: 'dlg wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    h('h3', { text: title }),
+    h('div', { class: 'fd-bar' }, upBtn, homeBtn, pathEl),
+    list,
+    saving ? h('label', { class: 'field' }, h('span', { text: 'Name' }), nameInput) : null,
+    err,
+    h('div', { class: 'dlg-actions' }, cancel, primary));
+  const m = openModal(box, () => {
+    if (nameInput) { const dot = nameInput.value.lastIndexOf('.'); setTimeout(() => nameInput.setSelectionRange(0, dot > 0 ? dot : nameInput.value.length), 0); return nameInput; }
+    return list.querySelector('.fd-item') || list;
+  });
+
+  const go = (d) => { cwd = d; picked = null; replacing = null; render(); };
+  upBtn.addEventListener('click', () => go(parentOf(cwd)));
+  homeBtn.addEventListener('click', () => go(HOME));
+  cancel.addEventListener('click', () => m.close(null));
+  primary.addEventListener('click', submit);
+  if (nameInput) nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  if (nameInput) nameInput.addEventListener('input', () => { replacing = null; err.textContent = ''; primary.textContent = 'Save'; });
+
+  function render() {
+    pathEl.textContent = tildify(cwd);
+    pathEl.title = cwd;
+    upBtn.disabled = cwd === '/';
+    err.textContent = '';
+    if (saving) primary.textContent = 'Save';
+    const entries = bridge.listDir(cwd);
+    list.replaceChildren();
+    if (!entries) list.append(h('div', { class: 'fd-empty', text: "This folder can't be read." }));
+    else {
+      const shown = [...entries]
+        .filter((e) => e && typeof e.name === 'string' && !e.name.startsWith('.') && (e.isDir || /\.ipynb$/i.test(e.name)))
+        .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.isDir ? -1 : 1))
+        .slice(0, 500);
+      if (!shown.length) list.append(h('div', { class: 'fd-empty', text: 'No notebooks in this folder' }));
+      for (const e of shown) {
+        const p = joinPath(cwd, e.name);
+        const item = h('button', { type: 'button', class: 'fd-item' + (picked === p ? ' on' : ''), role: 'option', 'aria-selected': String(picked === p), 'data-path': p, title: e.name },
+          icon(e.isDir ? 'folder' : 'book_2', e.isDir ? 'fd-folder' : 'fd-nb'), h('span', { class: 'fd-name-text', text: e.name }), e.isDir ? icon('chevron_right', 'fd-chev') : null);
+        item.addEventListener('click', () => {
+          if (e.isDir) { go(p); return; }
+          picked = p;
+          if (nameInput) { nameInput.value = e.name; replacing = null; }
+          list.querySelectorAll('.fd-item.on').forEach((x) => { x.classList.remove('on'); x.setAttribute('aria-selected', 'false'); });
+          item.classList.add('on');
+          item.setAttribute('aria-selected', 'true');
+          update();
+        });
+        item.addEventListener('dblclick', () => { if (!e.isDir) submit(); });
+        list.append(item);
+      }
+    }
+    update();
+  }
+  function update() { if (!saving) primary.disabled = !picked; }
+  function submit() {
+    if (!saving) { if (picked) m.close(picked); return; }
+    const raw = nameInput.value.trim();
+    if (!raw) { err.textContent = 'Enter a file name.'; return; }
+    let path = raw.startsWith('/') ? raw : raw === '~' || raw.startsWith('~/') ? HOME + raw.slice(1) : joinPath(cwd, raw);
+    path = bridge.normalizePath(path);
+    if (!path || path === '/' || bridge.isDir(path)) { err.textContent = "That name can't be used. Pick a file name."; return; }
+    if (!/\.ipynb$/i.test(path)) path += '.ipynb';
+    if (path !== currentFile && bridge.existsFile(path) && replacing !== path) {
+      replacing = path;
+      err.textContent = `“${baseName(path)}” already exists. Save again to replace it.`;
+      primary.textContent = 'Replace';
+      return;
+    }
+    m.close(path);
+  }
+  render();
+  return m.done;
+}
+
+function showShortcuts() {
+  const row = (keys, label) => h('div', { class: 'key-row' }, h('span', { text: label }), h('kbd', { text: keys }));
+  const close = h('button', { type: 'button', class: 'btn primary', text: 'Done' });
+  const box = h('div', { class: 'dlg wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Keyboard shortcuts' },
+    h('h3', { text: 'Keyboard shortcuts' }),
+    h('p', { text: 'Press Esc to leave a cell’s editor; the keys on the right then work on the selected cell. Enter goes back into it.' }),
+    h('div', { class: 'keys' },
+      h('div', { class: 'keys-col' },
+        h('h4', { text: 'Anywhere' }),
+        row('Shift+Enter', 'Run, then next cell'),
+        row(MOD + '+Enter', 'Run, stay'),
+        row(IS_MAC ? '⌥+Enter' : 'Alt+Enter', 'Run, add a cell below'),
+        row(MOD + '+S', 'Save'),
+        row(MOD + '+Shift+S', 'Save as'),
+        row(MOD + '+O', 'Open'),
+        h('h4', { text: 'In the editor' }),
+        row('Esc', 'Leave the editor'),
+        row(MOD + '+/', 'Comment lines'),
+        row('↑ ↓ at the edge', 'Previous / next cell')),
+      h('div', { class: 'keys-col' },
+        h('h4', { text: 'Selected cell' }),
+        row('Enter', 'Edit'),
+        row('↑ / K, ↓ / J', 'Select previous / next'),
+        row('A / B', 'Add a code cell above / below'),
+        row('M / Y', 'Make it text / code'),
+        row('D D', 'Delete'),
+        row('Z', 'Undo delete'),
+        row('L', 'Line numbers on / off'),
+        row('H', 'These shortcuts'))),
+    h('div', { class: 'dlg-actions' }, close));
+  const m = openModal(box, close);
+  close.addEventListener('click', () => m.close(null));
+}
+
+// ── toast ─────────────────────────────────────────────────────────────────────
+let toastTimer = null;
+function toast(text, opts = {}) {
+  const el = $('toast');
+  el.replaceChildren(h('span', { text }));
+  if (opts.undo) el.append(h('button', { type: 'button', text: 'Undo', onclick: () => { hideToast(); opts.undo(); } }));
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, opts.undo ? 6000 : 3200);
+}
+function hideToast() { $('toast').classList.remove('show'); }
+
+// ── outline ───────────────────────────────────────────────────────────────────
+// Headings (#, ##, ###) of the text cells; click one to go there.
+function headingsOf(src) {
+  const out = [];
+  let fence = false;
+  for (const line of String(src).split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; continue; }
+    if (fence) continue;
+    const m = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(line);
+    if (m) out.push({ level: m[1].length, text: m[2].replace(/[*`]/g, '').trim() });
+  }
+  return out;
+}
+let outlineTimer = null;
+function scheduleOutline() {
+  clearTimeout(outlineTimer);
+  outlineTimer = setTimeout(renderOutline, 120);
+}
+function renderOutline() {
+  const nav = $('outline-list');
+  if ($('outline').hidden) return;
+  nav.replaceChildren();
+  for (const c of cells) {
+    if (c.type !== 'markdown') continue;
+    for (const hd of headingsOf(c.cm.getValue())) {
+      const item = h('button', { type: 'button', class: `ol-item l${hd.level}`, 'data-cell': c.id, title: hd.text, text: hd.text });
+      item.addEventListener('click', () => { selectCell(c, false, false); c.el.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+      nav.append(item);
+    }
+  }
+  if (!nav.childNodes.length) nav.append(h('div', { class: 'ol-empty', text: 'Headings in text cells (# Title) show up here.' }));
+  updateOutlineActive();
+}
+function updateOutlineActive() {
+  const nav = $('outline-list');
+  if ($('outline').hidden || !selected) return;
+  const at = cells.indexOf(selected);
+  let owner = null;
+  for (let i = at; i >= 0 && !owner; i--) {
+    if (cells[i].type === 'markdown' && nav.querySelector(`[data-cell="${cells[i].id}"]`)) owner = cells[i];
+  }
+  nav.querySelectorAll('.ol-item.active').forEach((x) => x.classList.remove('active'));
+  if (owner) {
+    const items = nav.querySelectorAll(`[data-cell="${owner.id}"]`);
+    items[items.length - 1].classList.add('active');
+  }
+}
+function setOutline(open) {
+  $('outline').hidden = !open;
+  $('btn-outline').setAttribute('aria-pressed', String(open));
+  if (open) renderOutline();
+}
 
 // ── toolbar wiring ────────────────────────────────────────────────────────────
-document.getElementById('btn-new').addEventListener('click', () => {
-  cells.forEach(c => c.el.remove()); cells = [];
-  currentFile = null; dirty = false; execCount = 0;
-  addCell('markdown', '# Untitled Notebook');
-  addCell('code', 'print("Hello!")');
-  dirty = false; updateTitle();
-  cells[0] && selectCell(cells[0], false);
-});
+$('btn-new').addEventListener('click', newNotebook);
+$('btn-open').addEventListener('click', openNotebook);
+$('btn-save').addEventListener('click', save);
+$('btn-save-as').addEventListener('click', saveAs);
+$('btn-run-all').addEventListener('click', runAll);
+$('btn-clear').addEventListener('click', clearAllOutputs);
+$('btn-restart').addEventListener('click', restartKernel);
+$('btn-insert-code').addEventListener('click', () => editCell(insertCell(selected, 'code')));
+$('btn-insert-md').addEventListener('click', () => editCell(insertCell(selected, 'markdown')));
+$('btn-add-code').addEventListener('click', () => editCell(insertCell(null, 'code')));
+$('btn-add-md').addEventListener('click', () => editCell(insertCell(null, 'markdown')));
+$('btn-outline').addEventListener('click', () => setOutline($('outline').hidden));
+$('btn-help').addEventListener('click', showShortcuts);
 
-document.getElementById('btn-open').addEventListener('click', () => {
-  showDialog('Open .ipynb file', currentFile || '/home/user1/', path => {
-    const content = bridge.readFile(path);
-    if (!content) { alert('File not found:\n' + path); return; }
-    loadNotebook(content);
-    currentFile = path; dirty = false; updateTitle();
-  });
-});
-
-document.getElementById('btn-save').addEventListener('click', () => {
-  if (currentFile) saveFile(currentFile);
-  else document.getElementById('btn-save-as').click();
-});
-
-document.getElementById('btn-save-as').addEventListener('click', () => {
-  showDialog('Save As', currentFile || '/home/user1/notebook.ipynb', path => {
-    if (!path.endsWith('.ipynb')) path += '.ipynb';
-    saveFile(path);
-  });
-});
-
-document.getElementById('btn-run-all').addEventListener('click', runAll);
-document.getElementById('btn-clear').addEventListener('click', clearOutputs);
-document.getElementById('btn-restart').addEventListener('click', restartKernel);
-document.getElementById('btn-add-code').addEventListener('click', () => {
-  const sel = cells.find(c => c.el.classList.contains('selected'));
-  insertAfter(sel || cells[cells.length - 1] || null, 'code');
-});
-document.getElementById('btn-add-md').addEventListener('click', () => {
-  const sel = cells.find(c => c.el.classList.contains('selected'));
-  insertAfter(sel || cells[cells.length - 1] || null, 'markdown');
-});
-
-// global Ctrl+S
-document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-    e.preventDefault(); document.getElementById('btn-save').click();
+// ── keyboard ──────────────────────────────────────────────────────────────────
+let lastD = 0;
+document.addEventListener('keydown', (e) => {
+  const mod = e.metaKey || e.ctrlKey;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (mod && !e.altKey && key === 's') { e.preventDefault(); if (!modalDepth) (e.shiftKey ? saveAs : save)(); return; }
+  if (mod && !e.altKey && !e.shiftKey && key === 'o') { e.preventDefault(); if (!modalDepth) openNotebook(); return; }
+  if (modalDepth || e.defaultPrevented) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('.CodeMirror, input, textarea, select, [contenteditable="true"]')) return;
+  const onButton = t && t.closest && t.closest('button');
+  if (!selected) { if (cells.length && (key === 'ArrowDown' || key === 'ArrowUp')) { e.preventDefault(); selectCell(cells[0]); } return; }
+  if (key === 'Enter') {
+    if (onButton && !mod && !e.shiftKey && !e.altKey) return;
+    e.preventDefault();
+    if (e.shiftKey) runFromUser(selected, 'advance');
+    else if (mod) runFromUser(selected, 'stay');
+    else if (e.altKey) runFromUser(selected, 'insert');
+    else editCell(selected);
+    return;
   }
+  if (mod || e.altKey) return;
+  if (e.shiftKey && key !== '?') return;
+  const i = cells.indexOf(selected);
+  switch (key) {
+    case 'ArrowUp': case 'k': if (i > 0) selectCell(cells[i - 1]); break;
+    case 'ArrowDown': case 'j': if (i < cells.length - 1) selectCell(cells[i + 1]); break;
+    case 'a': selectCell(insertCell(selected, 'code', true)); break;
+    case 'b': selectCell(insertCell(selected, 'code')); break;
+    case 'm': setCellType(selected, 'markdown'); break;
+    case 'y': setCellType(selected, 'code'); break;
+    case 'd': {
+      const now = Date.now();
+      if (now - lastD < 700) { lastD = 0; deleteCell(selected); } else lastD = now;
+      break;
+    }
+    case 'z': undoDelete(); break;
+    case 'l':
+      lineNumbers = !lineNumbers;
+      for (const c of cells) if (c.type === 'code') c.cm.setOption('lineNumbers', lineNumbers);
+      toast(lineNumbers ? 'Line numbers on' : 'Line numbers off');
+      break;
+    case 'h': case '?': showShortcuts(); break;
+    default: return;
+  }
+  e.preventDefault();
 });
-
-// spin keyframe for running button
-const spinStyle = document.createElement('style');
-spinStyle.textContent = '@keyframes spin{to{transform:rotate(360deg)}}';
-document.head.appendChild(spinStyle);
+// A click on empty space leaves the editor (command mode), keeping the selection.
+cellsEl.addEventListener('mousedown', (e) => { if (e.target === cellsEl) commandMode(); });
 
 // ── boot ──────────────────────────────────────────────────────────────────────
+function finishInit() {
+  inited = true;
+  dirty = false;
+  updateTitle();
+  if (cells[0]) selectCell(cells[0], false, false);
+  setOutline(window.innerWidth >= 1000);
+  refreshKernel();
+}
+
 function initApp(b) {
   if (b) bridge = b;
+  if (inited) {
+    // The standalone fallback ran first; the real bridge brings the file to open.
+    if (b && b.initialFile) openPath(b.initialFile);
+    updateTitle();
+    return;
+  }
 
   // start kernel load in background
   ensurePy().catch(() => {});
 
   if (bridge.initialFile) {
     const content = bridge.readFile(bridge.initialFile);
-    if (content) {
-      loadNotebook(content);
+    if (content != null && loadNotebook(content)) {
       currentFile = bridge.initialFile;
-      dirty = false; updateTitle();
     } else {
-      addCell('code', '# File not found: ' + bridge.initialFile);
-      updateTitle();
+      addCell('code', '', [], true);
+      setTimeout(() => toast(content == null ? `${tildify(bridge.initialFile)} was not found` : `${baseName(bridge.initialFile)} isn't a notebook (.ipynb)`), 300);
     }
-  } else {
+    finishInit();
+    return;
+  }
+
     addCell('markdown', `# New Notebook
 
-Run a cell with **Shift+Enter** (moves to next) or **Ctrl+Enter** (stays).
-Double-click rendered markdown to edit it. Save with **Ctrl+S**.`, [], true);
+Python runs right here in your browser. Run a cell with **Shift+Enter** (then moves on) or **${MOD}+Enter** (stays put); the value of its last line shows under it.
+
+Press **Esc** to leave the editor; then **A** / **B** add a cell above or below, **M** / **Y** switch between text and code, and **D D** deletes. **H** lists every shortcut.`, [], true);
 
     addCell('code', `# 1. Basic Python
 print("Hello from the Notebook!")
@@ -1059,15 +1926,17 @@ print('output shape:', out.shape)   # channels 1 -> 2, spatial dims unchanged (p
 out.sum().backward()
 print('conv3d weight grad populated:', not np.allclose(vol_layer.weight.grad, 0))`, [], false);
 
-    dirty = false; updateTitle();
-  }
+    cells.filter((c) => c.type === 'markdown').forEach(renderMd);
+    finishInit();
 }
 
 // Called by main.js once the bridge is injected
 window.__nbInit = initApp;
 
-// Fallback: if opened standalone without a main.js bridge, start after a tick
-setTimeout(() => { if (!pyReady && cells.length === 0) initApp(null); }, 150);
+// Opened on its own (not from main.js): start with the example notebook.
+setTimeout(() => { if (!inited && window.parent === window) initApp(null); }, 150);
+// In a frame whose launcher never called __nbInit: start anyway.
+setTimeout(() => { if (!inited) initApp(null); }, 4000);
 </script>
 </body>
 </html>

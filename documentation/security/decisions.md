@@ -34,6 +34,13 @@ Each decision: the context that forced it, what we do, and what it costs. Findin
   — classic Workers from the sandbox's own `blob:`/`data:` URLs, or module Workers from `data:` — so
   they're opaque too. External links go through `wos.openExternal(url)`: the kernel allows cross-origin
   http(s) only, with `noopener,noreferrer`.
+  Phase 1 already has it for `ui.sandboxed-app` pages, as the IPC event `link.open`
+  (`src/kernel/ipc-bus.ts`):
+  - It opens other-origin http(s) in a new tab, or hands a `mailto:` address to the mail app.
+  - Only right after a click in that page: user activation plus the focus chain ending at the frame.
+  - At most once a second.
+  - The injected page helper routes link clicks to it, and the frame keeps no `allow-popups`
+    (`testing/scripts/security/verify-host-link-open.mjs`).
 - **Facts (spike, Chromium 153 — `testing/scripts/security/spike-*.mjs`)**: inside the sandbox,
   `parent`/`top` DOM, `top.platform`, IndexedDB, local/sessionStorage, cookies, SW registration,
   `caches`, `BroadcastChannel` to the top page, `top.location =` and `window.open` are all blocked. WASM,
@@ -134,6 +141,10 @@ Each decision: the context that forced it, what we do, and what it costs. Findin
     interpolates `${…}` (a static test enforces this).
   - `?app=` opens a command by validated name only; passing args — there or via `#open=` — requires
     `deepLink: true`. In phase 2 that flag comes from the manifest, not runtime meta.
+  - Two link options need no opt-in, because neither hands the app anything. A single vfs path for
+    the Browser (`ui.iframe`), or for the app that views that file, opens the file the way a
+    double-click does: its open-policy viewer (D10), never run. `maximize=true` is done by the
+    window manager. (`src/remote.ts`, `testing/scripts/test-query-launch.mjs`.)
 - **Cost**: user-written DSL in `/etc/contextmenu.json`, crontab and `.run` files keeps working
   (user-authored code). It's never fed untrusted values, and it runs sandboxed in phase 2.
 
@@ -240,3 +251,27 @@ Each decision: the context that forced it, what we do, and what it costs. Findin
     which could always write `installed.json` too.
 - **Tests**: `testing/scripts/test-installed-from-folders.mjs`; BOOT-9 in `test-commands.mjs`;
   `verify-kernel-deeplink.mjs`.
+
+## D18 — Link handlers: apps that offer to open web links (2026-12-09)
+- **Decision**:
+  - An app names the web links it can open with `urlPatterns` in its `registerCommand` meta, for
+    example `'*.youtube.com/watch*'` or `'youtu.be/*'`. `host.getLinkHandlers(url)` returns
+    `{ name, title, icon }` for each active registration that matches (`src/kernel/link-patterns.ts`).
+  - A pattern is a host plus an optional glob over the path and query, matched case-insensitively,
+    for http(s) links only. The host is exact or `*.` plus a domain of at least two labels.
+  - Catch-alls are dropped: `*`, `*.com`, `localhost` and other schemes. A command keeps at most 20
+    patterns of up to 200 characters and 8 stars each.
+  - The kernel only answers the question and never opens a link in an app by itself. An app is
+    offered as a choice ("Open in YouTube Player" in Bookmarks), and the user picks it, or clicks a
+    bookmark they saved with that choice.
+  - The link reaches the app as a value (`openWindow(name, href)`, D9). Bookmarks uses a stored app
+    only while it still matches the link; otherwise it opens a Browser window.
+- **Consequence**: any installed app, registry apps included, can add itself to the choices for
+  the links it names. It can't take links over:
+  - A new bookmark defaults to an app only when exactly one app matches, and the dialog shows
+    which one before the user saves.
+  - A choice is never applied without the user's click, and a pattern can't claim a whole TLD or
+    every site.
+  - Bookmarks of vfs files follow D10: they open with the file's viewer or an app that declared
+    its extension, and never run it.
+- **Tests**: `src/kernel/link-patterns.test.ts`; `testing/scripts/test-bookmarks.mjs`.

@@ -5,7 +5,7 @@ Goal: apps run sandboxed — each gets only its own DOM plus mediated vfs/storag
 Pages from `docs/` (no response headers, one origin).
 
 Docs: [security model](documentation/security/README.md) · [audit](documentation/security/audit.md)
-(finding IDs used below) · [decisions D1–D16](documentation/security/decisions.md) · tests in
+(finding IDs used below) · [decisions D1–D18](documentation/security/decisions.md) · tests in
 `testing/scripts/security/`.
 
 Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` deferred (reason given). Each Phase 1 workstream
@@ -166,6 +166,85 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
   - `loader.js` scans the folder and answers `pkg.installed-apps`; `installed.json` is now a snapshot.
   - The kernel records delivered preinstalled apps (`/etc/pkg/seeded.json`), so a deleted one stays deleted.
   - App Manager and Terminal use the glass UI in light and dark.
+- **2026-12-03** — Glass rollout finished for the default apps and the desktop:
+  - Apps: Notepad (CodeMirror glass theme), Markdown, Image Viewer, Audio Player, App Drawer and Spotlight.
+  - Desktop: context menus, toasts, widget cards and the notifications panel, plus the default dock (`ui.appearance`).
+  - Shared compiled tokens are in `src/shared/glass.ts`. Registry-only apps are left as they are.
+- **2026-12-04** — Fixes:
+  - `?app=ui.iframe&args=[path, "maximize=true"]` links (the LinkedIn profile link) work again. The path opens the file like a double-click, and the window manager maximizes. No deepLink opt-in for `ui.iframe` (D9).
+  - Double-clicking a window header maximizes to the full desktop area, like snapping to the top.
+  - Notepad's rail icons are centred in their buttons.
+- **2026-12-04** — Portfolio page (`/home/user1/index.html`):
+  - Glass, light/dark and compact; Elixir, Phoenix and Incus added; the LLMs tag removed.
+  - Its links work: `link.open` in the kernel (D3) plus a page helper for every `ui.sandboxed-app` page. The page has no `allow-popups`.
+  - A sun/moon toggle in its nav switches the page between light and dark for that visit.
+- **2026-12-09** — Bookmarks and YouTube Player:
+  - Bookmarks: groups (sidebar, sections, drag to move or reorder, delete with Undo), open in a window or a new tab, search, list or grid view, glass UI.
+  - Bookmarks of vfs files and folders: typed, picked, pasted or dropped from Files; they open with their viewer or an app for the file type, never run.
+  - Link handlers (D18): apps declare `urlPatterns`, `host.getLinkHandlers(url)` lists them, and Bookmarks offers "Open in <app>". YouTube Player declares YouTube links.
+  - YouTube Player: thumbnails and titles, playlists with play all, shuffle, repeat and auto-advance, and a recently played list.
+- **2026-12-09** — Notebook, Vector Store and Dev Utils (registry apps, each 2.0.0):
+  - Notebook: glass UI. Cells run one at a time on a queue, output streams while a cell runs, and the last expression shows as `Out[n]`.
+  - Vector Store: glass UI with a welcome screen and a sample project. It has a data table with filters, an import dialog (paste, vfs files, upload) and model switching that asks first. It also has a 3D PCA map coloured by source and search by meaning, plus Undo for deletes and keyboard shortcuts. Test: `test-vector-store.mjs`.
+  - Dev Utils: glass UI with grouped, searchable tools. The text tools use CodeMirror 5 (SRI-pinned, loaded into the window's own document) with highlighting, folding and the JSON error line marked. JWT tokens are coloured and their claims and expiry are shown. It adds hash compare, a timestamp reader and color contrast. Test: `test-dev-utils.mjs`.
+- **2026-12-09** — Task Manager 2.0.0 (registry app):
+  - Glass UI in light and dark. Processes has search, sortable columns, Flat/Tree and keyboard selection. A details pane shows, ends or force quits a window (Force Quit asks first). For a service it starts, stops or restarts it, switches "Start at boot" and shows its log.
+  - The Performance tab charts the JS heap, responsiveness (timer delay, long tasks) and frame rate over the last minute, and shows storage use. Browsers don't report CPU per app.
+  - New kernel command `process.focus(pid)`: restores and raises a window, like the dock does.
+  - Test: `test-task-manager.mjs` (replaces the old log-only script).
+- **2026-12-09** — Vector Store 2.1.0: categories come from each record, as public datasets store them.
+  - Import reads a category per row from JSON / JSON Lines fields (`category`, `label`, `label_text`, `topic`, `class`, `sentiment`, …), a CSV / TSV column, Hugging Face rows (numeric labels mapped to the `ClassLabel` names) and fastText `__label__` lines. A record's own `source` is kept. A pasted export (`{rows: [...]}`) imports again with its categories; before, any `{…}` paste became raw lines.
+  - The import dialog has an optional category for rows that have none. Rows show a category chip (click to filter) and there's a category filter. Add Row and Edit set the category, and changing only the category keeps the vector.
+  - The 3D map colours by category when rows have one, with a Category / Source switch. Search results show a tally of their categories.
+  - 16 embedding models instead of 3, grouped as English, Long texts (Jina v2 small, Nomic v1.5) and Multilingual (paraphrase-multilingual MiniLM, multilingual E5), each with its vector size, download size and a description. Each model has its own recipe (CLS or mean pooling, E5 / Nomic prefixes for rows and searches, the BGE-style search prompt). A replaced model is disposed once idle, to free its WebAssembly memory.
+  - Tests: `test-vector-store.mjs` (82 checks, up from 43). `check-vector-store-models.mjs` downloads and runs every listed model in the browser (not part of the regression run).
+- **2026-12-09** — Spreadsheet 2.0.0 (registry app `csv-viewer`, command `ui.csv-viewer`), rewritten:
+  - Glass UI in light and dark. A welcome screen (New, Open, unsaved drafts, recent files), a toolbar with the file name and an Edited marker, a name box and formula bar, and a status bar with the row count, the selection's Sum / Average / Count and the file format.
+  - The grid renders only the rows and columns in view (a 20,000-row file opens in well under a second). The header row is frozen, guessed on open and remembered per file. Numbers align right. Columns resize, and a double-click fits them.
+  - Editing: type to replace or double-click to edit, Enter / Tab / arrows commit and move, Alt+Enter adds a line break, Delete clears. Copy, cut and paste use tab-separated text, and a single value fills a selected range. Undo / redo (200 steps). Rows and columns are inserted and deleted from the right-click menu.
+  - Formulas run on the app's own parser: arithmetic, comparisons, `&`, `%`, 23 functions (SUM, AVERAGE, IF, ROUND, …) and `#DIV/0!`, `#NAME?`, `#REF!`, `#CYCLE!` errors. References follow inserted and deleted rows and columns, and pasted formulas move theirs.
+  - Fixed: Save used to write the filtered and sorted view, dropping hidden rows. Sorting is now an undoable edit, and filters only change what's shown. Save always writes every row.
+  - Files keep their delimiter (comma, tab, semicolon or pipe, switchable), line endings and BOM. Save As asks before replacing another file, and opening another file with unsaved changes asks first. Since windows close without asking, unsaved edits are also kept as a draft and offered back (Restore / Discard) when the file opens again.
+  - Test: `test-spreadsheet.mjs` (63 checks; added to `run-regressions.mjs`).
+- **2026-12-09** — The desktop right-click menu no longer has the "VsCode (password:demo)" entry (`/home/user1/projects/VSCode.html` itself stays). `/etc/contextmenu.json` is user-editable, so boot doesn't replace existing copies: the layout removes that exact entry from them once (`RETIRED_CONTEXT_MENU_ENTRIES`, `src/core/layout/index.tsx`) and keeps the user's own entries. Test: `security/verify-layout-contextmenu.mjs`.
+- **2026-12-09** — Remote Machines 2.0.0 (registry app `remote-machines`, command `ui.remote-machines`), new UI:
+  - **Look:** a glass window that follows the OS light / dark appearance; terminals switch palette with
+    it. The sidebar has coloured initials with status dots and a search past six machines; in a narrow
+    window it becomes a drawer. The header shows the address, OS and folder, with actions and a ⋯ menu.
+    Segmented tabs.
+  - **Screens:** a welcome screen with two steps (start the bridge, add a machine), and clear screens
+    for connecting, sign-in, a changed host key and connection errors.
+  - **Machines:** right-click menu with Duplicate (keeps the sign-in), Copy SSH Command and Remove.
+  - **Files:** sortable columns, a filter, keyboard selection and Shift / ⌘ clicks, right-click and ⋯
+    menus, and a progress bar.
+  - **Dialogs:** New Folder, Rename, Delete, Replace and discard-changes are in-app dialogs. The only
+    native `confirm()` left is the NET-7 bridge approval.
+  - **Containers:** Stop asks first; busy states and toasts; a filter.
+  - **Monitor:** chart colours are CSS variables validated per appearance; the network legend prints
+    its values; tiles fill even rows.
+  - **Fixed:**
+    - Closing a terminal could throw from xterm 5.3 (a viewport refresh after `dispose()`).
+    - A late redraw could take the keyboard from an open menu or dialog.
+  - The window is 1040×680 (`verify-layout-chrome.mjs` updated).
+  - Test: `test-remote-machines.mjs` (106 checks, in `run-regressions.mjs`) against a new fake bridge,
+    `testing/scripts/lib/fake-ssh-bridge.mjs`. `remote-machines-bridge-download.mjs` now installs the
+    app first.
+- **2026-12-09** — Desktop context menu: submenus, icons and file items, and a visual editor in
+  Settings › Context Menu (`/etc/settings/12-context-menu.js`). Details: `documentation/features/context-menu.md`.
+  - **Menu:** `type: "submenu"` opens its `children` in a flyout panel, up to 4 levels deep. A flyout opens to the right,
+    or to the left near the edge, and stays inside the window. Items take an optional Material Symbols `icon`, and an
+    `open: "/path"` item opens a file like a double-click (`host.exec`).
+  - **Glass:** `.contextmenu` is now only the positioned shell; the glass is on `.ctx-panel` and each `.ctx-flyout`
+    (`test-glass-rollout.mjs`, `test-ambient-context-menu.mjs` updated). `menuItem.js` renders icons.
+  - **Editor:**
+    - A tree of items: add App / File / Command / Submenu / Divider; move with buttons, Alt+↑/↓ or drag.
+    - An editor under the selected row: title, icon picker, app list, file chooser, a DSL syntax check, Try It.
+    - A live preview of the menu, with its submenus.
+    - Problem markers, Undo / Redo, Save, Revert, Edit as JSON, and Restore the Default Menu.
+  - **Default menu:** the shipped `/etc/contextmenu.json` uses structured items with icons and a Settings submenu
+    (with "Edit This Menu"), instead of DSL strings. Existing copies are left alone.
+    `security/verify-layout-contextmenu.mjs` now plants its own DSL entry to check that DSL still runs.
+  - **Test:** `test-context-menu-editor.mjs` (70 checks, in `run-regressions.mjs`).
 
 ---
 

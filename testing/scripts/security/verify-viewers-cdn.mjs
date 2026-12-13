@@ -7,7 +7,7 @@
 // compares its hash with the integrity attribute (also for the vendored DOMPurify).
 // Browser part: loads each page from its static copy and checks the libraries actually load with
 // SRI enforced (no "integrity" console errors), then exercises the dynamic loaders in the OS:
-// dashboard Chart.js, dev-utils jsPDF + pdf-lib, sqlite-charts/sqlite-browser sql.js, nn-ide TF.js,
+// dashboard Chart.js, dev-utils jsPDF + pdf-lib + CodeMirror, sqlite-charts/sqlite-browser sql.js, nn-ide TF.js,
 // and runs the C++ IDE's Hello World (JSCPP was pinned to a version that never existed).
 //
 // Not SRI-able (reported, pinned only): ES-module imports (three, @xenova/transformers, esm.sh
@@ -105,6 +105,13 @@ const DYNAMIC = [
   ['opt/apps/model-builder/main.html', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js'],
   ['opt/apps/dev-utils/main.js', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js'],
   ['opt/apps/dev-utils/main.js', 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'],
+  ['opt/apps/dev-utils/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js'],
+  ['opt/apps/dev-utils/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css'],
+  ['opt/apps/dev-utils/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js'],
+  ['opt/apps/dev-utils/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldcode.min.js'],
+  ['opt/apps/dev-utils/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.js'],
+  ['opt/apps/dev-utils/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.css'],
+  ['opt/apps/dev-utils/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/brace-fold.min.js'],
   ['opt/apps/mermaid-viewer/main.js', 'https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js'],
   ['opt/apps/ai-dom-lens/main.html', 'https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js'],
   ['opt/apps/ai-dom-lens/main.html', '/public/vendor/dompurify/3.4.18/purify.min.js'],
@@ -197,10 +204,11 @@ try {
   await installApp(page, 'dev-utils');
   await openApp(page, 'ui.dev-utils');
   const du = await findFrame(page, { selector: '.du-nav', timeout: 30000 });
+  const shown = '.du-body:not([hidden]) '; // tools stay mounted (hidden) after you switch away
   await du.locator('.du-nav', { hasText: 'Image → PDF' }).first().evaluate((el) => el.click());
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
-  await du.setInputFiles('.du-dropzone input[type=file]', { name: 'red.png', mimeType: 'image/png', buffer: png });
-  await du.locator('button', { hasText: 'Convert to PDF' }).first().evaluate((el) => el.click());
+  await du.setInputFiles(shown + '.du-dropzone input[type=file]', { name: 'red.png', mimeType: 'image/png', buffer: png });
+  await du.locator(shown + 'button', { hasText: 'Convert to PDF' }).first().evaluate((el) => el.click());
   const pdfDone = await pollFor(() => du.evaluate(() => (/Done — 1 image/.test(document.body.textContent) ? true : null)), 30000, 500);
   check('dev-utils: Image → PDF works (jsPDF 2.5.2 with SRI)', !!pdfDone);
   const mkPdf = () => { const J = ((window.jspdf || window.top.jspdf) || {}).jsPDF; const d = new J(); d.text('x', 10, 10); return [...new Uint8Array(d.output('arraybuffer'))]; };
@@ -209,9 +217,9 @@ try {
   await pollFor(() => du.evaluate(() => /Drop PDFs/.test(document.body.textContent) || null), 5000);
   if (pdfBytes) {
     const b = Buffer.from(pdfBytes);
-    await du.setInputFiles('.du-dropzone input[type=file]', [{ name: 'a.pdf', mimeType: 'application/pdf', buffer: b }, { name: 'b.pdf', mimeType: 'application/pdf', buffer: b }]);
-    await pollFor(() => du.evaluate(() => [...document.querySelectorAll('button')].some((x) => x.textContent === 'Merge PDFs') || null), 5000);
-    await du.locator('button', { hasText: 'Merge PDFs' }).first().evaluate((el) => el.click());
+    await du.setInputFiles(shown + '.du-dropzone input[type=file]', [{ name: 'a.pdf', mimeType: 'application/pdf', buffer: b }, { name: 'b.pdf', mimeType: 'application/pdf', buffer: b }]);
+    await pollFor(() => du.evaluate((sel) => [...document.querySelectorAll(sel + 'button')].some((x) => x.textContent === 'Merge PDFs' && !x.disabled) || null, shown), 5000);
+    await du.locator(shown + 'button', { hasText: 'Merge PDFs' }).first().evaluate((el) => el.click());
   }
   const merged = await pollFor(() => du.evaluate(() => (/Done — 2 pages/.test(document.body.textContent) ? true : null)), 30000, 500);
   check('dev-utils: Join PDFs works (pdf-lib 1.17.1 with SRI)', !!merged);

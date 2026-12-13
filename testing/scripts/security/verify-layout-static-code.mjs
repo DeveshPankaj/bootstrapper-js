@@ -121,7 +121,7 @@ try {
     await page.waitForTimeout(500);
     const menu = await page.evaluate(() => {
       const m = document.querySelector('.contextmenu');
-      return { buttons: m ? m.querySelectorAll('button').length : 0, templateStyles: !!m && m.innerHTML.includes('ctx-child-btn') && m.innerHTML.includes('border-radius: 8px') };
+      return { buttons: m ? m.querySelectorAll('button').length : 0, templateStyles: !!m && m.innerHTML.includes('ctx-child-btn') && m.innerHTML.includes('var(--vs-fill-2') };
     });
     check('context menu uses the static menuItem.js', menu.buttons > 0 && menu.templateStyles, JSON.stringify(menu));
     await page.keyboard.press('Escape');

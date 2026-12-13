@@ -117,6 +117,9 @@ export const clampWindowRect = (
 
 // Tracks every currently-open window so the taskbar can render an icon per
 // running window and show minimize state on hover.
+// What createWindow (host.openWindow) gives back to the code that opened the window.
+export type WindowHandle = { pid: number; maximize: () => void };
+
 export type TaskbarWindowInfo = {
   pid: number;
   name: string;
@@ -156,6 +159,7 @@ windowsSubject.subscribe(wins => {
 type ProcessEntry = {
   close: () => void;   // SIGTERM: runs callbacks then closes
   kill: () => void;    // SIGKILL: force-closes, no callbacks
+  focus: () => void;   // restores the window if minimized and brings it to the front
   messages$: Subject<unknown>;
   servicePlatformName: string;
   startedAt: number;
@@ -210,6 +214,12 @@ const registerProcessCommands = () => {
   // `process.sigkill(pid)` - sends SIGKILL: force-closes without any callbacks.
   platform.host.registerCommand("process.sigkill", (pid: number | string) => {
     processRegistry.get(Number(pid))?.kill();
+  });
+
+  // `process.focus(pid)` - shows the window: restores it if minimized and brings it to
+  // the front, like clicking it in the dock. Used by Task Manager's "Show".
+  platform.host.registerCommand("process.focus", (pid: number | string) => {
+    processRegistry.get(Number(pid))?.focus();
   });
 
   // `process.send-message(pid, message)` - delivers `message` to the process
@@ -436,6 +446,15 @@ export class WindowManager {
     // Shared minimize/fullscreen callbacks — passed to createHeader and setupWindow.
     const minimizeCallback = () => this.toggleMinimize(windowRef);
     const fullscreenCallback = () => toggleFullScreen(this.contentRef.current!, container);
+    // Maximize for whoever opened the window (a link's `maximize=true`, src/remote.ts).
+    // It waits until the app has set the window up (iframe.onload below), so a size
+    // the app or the window module sets doesn't undo it.
+    let appReady = false;
+    let maximizeWhenReady = false;
+    const maximize = () => {
+      if (!appReady) { maximizeWhenReady = true; return; }
+      if (container.getAttribute("data-fullscreen") !== "true") fullscreenCallback();
+    };
 
     // --- Module hook: createHeader({ command, settings, close, minimize, fullscreen }) ---
     // Return an HTMLElement to replace the default header.
@@ -520,6 +539,7 @@ export class WindowManager {
     processRegistry.set(pid, {
       close: closeFunction,
       kill: killFunction,
+      focus: () => (container.classList.contains("minimized") ? this.restoreWindow(windowRef) : this.moveOnTop(windowRef)),
       messages$,
       servicePlatformName: command.servicePlatformName,
       startedAt: Date.now(),
@@ -700,6 +720,9 @@ export class WindowManager {
         minimize: minimizeCallback,
         setTitle,
       });
+
+      appReady = true;
+      if (maximizeWhenReady) maximize();
     };
 
     if (this.contentRef.current) {
@@ -710,6 +733,9 @@ export class WindowManager {
       if (fullScreenButton) fullScreenButton.onclick = fullscreenCallback;
       if (minimizeButton) minimizeButton.onclick = minimizeCallback;
     }
+
+    const handle: WindowHandle = { pid, maximize };
+    return handle;
   }
 
   private closeWindow(windowRef: {
@@ -942,15 +968,16 @@ const toggleFullScreen = (contentArea: HTMLElement, win: HTMLElement) => {
     // Use visible viewport dimensions (clientWidth/Height) rather than the element's
     // bounding rect, so canvas-mode (where .content-area is a huge scrollable canvas)
     // doesn't produce a 6000×3600 fullscreen window. scrollLeft/Top shifts the window
-    // into the currently-visible viewport region.
+    // into the currently-visible viewport region. It fills that region edge to edge,
+    // the same size as snapping a window to the top (src/shared/draggable.ts).
     const vw = contentArea.clientWidth;
     const vh = contentArea.clientHeight;
     const sx = contentArea.scrollLeft;
     const sy = contentArea.scrollTop;
-    win.style.left   = `${Math.round(sx + vw * 0.01)}px`;
-    win.style.top    = `${Math.round(sy + vh * 0.01)}px`;
-    win.style.width  = `${Math.round(vw * 0.98)}px`;
-    win.style.height = `${Math.round(vh * 0.98)}px`;
+    win.style.left   = `${sx}px`;
+    win.style.top    = `${sy}px`;
+    win.style.width  = `${vw}px`;
+    win.style.height = `${vh}px`;
     win.style.right  = '';
   }
 };

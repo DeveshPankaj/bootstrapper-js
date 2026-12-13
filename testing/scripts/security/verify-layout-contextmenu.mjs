@@ -97,8 +97,20 @@ try {
   check('desktop menu loads /etc/contextmenu.json', !!deskMenu && deskMenu.includes('Explorer') && deskMenu.includes('App Manager'), JSON.stringify(deskMenu));
   await clickMenu('Explorer');
   wins = await windows();
-  check('desktop menu DSL entry opens Explorer', wins.some((w) => w.name === 'explorer' || w.name === 'ui.file-explorer'), JSON.stringify(wins));
+  check('desktop menu entry opens Explorer', wins.some((w) => w.name === 'explorer' || w.name === 'ui.file-explorer'), JSON.stringify(wins));
   await closeAll();
+  await page.waitForTimeout(400);
+  // The shipped menu is structured (command/open); a user's own DSL entry still runs.
+  const shippedMenu = await page.evaluate(() => window.fs.readFileSync('/etc/contextmenu.json', 'utf8'));
+  const DSL = { id: 'dsl', type: 'action', title: 'DSL Terminal', cmd: "service('001-core.layout', 'open-window') (command('ui.terminal'))" };
+  await writeVfs(page, { '/etc/contextmenu.json': JSON.stringify([...JSON.parse(shippedMenu), DSL]) });
+  await page.mouse.click(bg.x, bg.y, { button: 'right' });
+  await page.waitForTimeout(400);
+  await clickMenu('DSL Terminal');
+  wins = await windows();
+  check('desktop menu DSL entry opens Terminal', wins.some((w) => w.name === 'ui.terminal'), JSON.stringify(wins));
+  await closeAll();
+  await writeVfs(page, { '/etc/contextmenu.json': shippedMenu });
   await page.waitForTimeout(400);
 
   // ── Invalid config → structured fallback entries
@@ -112,6 +124,22 @@ try {
   wins = await windows();
   check('fallback entry opens Terminal', wins.some((w) => w.name === 'ui.terminal'), JSON.stringify(wins));
   await closeAll();
+  await writeVfs(page, { '/etc/contextmenu.json': savedMenu });
+  await page.waitForTimeout(400);
+
+  // ── Retired entries: the VS Code entry is gone, and an older copy of the file loses it
+  // (only that exact entry: the user's own entries stay)
+  check('the shipped desktop menu has no VS Code entry', !!deskMenu && !deskMenu.some((t) => /vs ?code/i.test(t)), JSON.stringify(deskMenu));
+  const VSCODE = { id: '5', type: 'action', title: 'VsCode (password:demo)', cmd: "service('root', 'exec') ('/home/user1/projects/VSCode.html');" };
+  const MINE = { id: '42', type: 'action', title: 'My VSCode', cmd: "service('root', 'exec') ('/home/user1/projects/VSCode.html');" };
+  await writeVfs(page, { '/etc/contextmenu.json': JSON.stringify([...JSON.parse(savedMenu), VSCODE, MINE]) });
+  await page.mouse.click(bg.x, bg.y, { button: 'right' });
+  await page.waitForTimeout(400);
+  const oldMenu = await menuButtons();
+  const rewritten = await page.evaluate(() => JSON.parse(window.fs.readFileSync('/etc/contextmenu.json', 'utf8')).map((e) => e.title));
+  check('an older menu file loses the shipped VS Code entry', !!oldMenu && !oldMenu.includes('VsCode (password:demo)') && oldMenu.includes('My VSCode') && oldMenu.includes('Explorer'), JSON.stringify(oldMenu));
+  check('…and the file is saved without it, keeping the user\'s entries', !rewritten.includes('VsCode (password:demo)') && rewritten.includes('My VSCode') && rewritten.length === JSON.parse(savedMenu).length + 1, JSON.stringify(rewritten));
+  await page.keyboard.press('Escape');
   await writeVfs(page, { '/etc/contextmenu.json': savedMenu });
   await page.waitForTimeout(400);
 

@@ -71,7 +71,8 @@ const dialogs = installDialogs(page);
 const pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(String(e.stack || e.message).split('\n').slice(0, 3).join(' ⟵ ')));
 
-const toasts = () => page.evaluate(() => [...document.querySelectorAll('div')].filter((d) => d.style && d.style.borderRadius === '12px' && d.style.pointerEvents === 'auto').map((d) => d.innerText));
+// Toasts are the children of the notify container (src/remote.ts).
+const toasts = () => page.evaluate(() => [...(document.getElementById('__toast_container__')?.children || [])].map((d) => d.innerText));
 const escapesAbsent = async (destDir) => {
   const parent = destDir.split('/').slice(0, -1).join('/');
   const bad = [`${parent}/escape1.txt`, '/etc/abs-zip.txt', `${parent}/escape2.txt`, '/home/user1/escape2.txt', `${parent}/escape3.txt`, '/escape1.txt', '/escape2.txt'];

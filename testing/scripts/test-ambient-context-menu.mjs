@@ -59,11 +59,10 @@ const PORT = process.env.PORT || 8085;
   await page.mouse.click(600, 400, { button: 'right' });
   await page.waitForTimeout(500);
   const menuStyle = await page.evaluate(() => {
-    // .contextmenu is the OUTER positioned wrapper (background/blur live
-    // here, see src/core/layout/styles/contextmenu.ts) - the inner
-    // [id^="context-menu-"] div from ContextMenu's own render has no
-    // background of its own, it just inherits `color` from this parent.
-    const el = document.querySelector('.contextmenu');
+    // .contextmenu is the positioned shell; background/blur live on its
+    // .ctx-panel (and on each submenu's .ctx-flyout), see
+    // src/core/layout/styles/contextmenu.ts.
+    const el = document.querySelector('.contextmenu .ctx-panel');
     if (!el) return null;
     const s = getComputedStyle(el);
     return { background: s.backgroundColor, backdropFilter: s.backdropFilter || s.webkitBackdropFilter, color: s.color };

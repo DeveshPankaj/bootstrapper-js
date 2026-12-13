@@ -3,7 +3,7 @@
     "path": "/home/user1/index.html",
     "file": "/home/user1/index.html",
     "force_reload": true,
-    "sha256": "c36ceec9731751b3489fd780dcf3c4ec5503ab29641030328f7a9b27f44bef1e",
+    "sha256": "e54538bdd751e00cd3337209d783936d1d690b11b8d174f9d6b7e856df670cf8",
     "when": "boot"
   },
   {
@@ -385,7 +385,7 @@
     "path": "/usr/lib/ui/menuItem.js",
     "file": "/usr/lib/ui/menuItem.js",
     "force_reload": true,
-    "sha256": "73a8d65428c5d507b9d01953c69f7509de14edbabf5242275c95ce3a79179d84",
+    "sha256": "479e752ecbcad8dee2b98b898c797e5b4600c814bab5290bd7b0eb4dfb4bca52",
     "when": "background"
   },
   {
@@ -573,7 +573,7 @@
     "path": "/etc/widgets/notifications.js",
     "file": "/etc/widgets/notifications.js",
     "force_reload": true,
-    "sha256": "4af88e1f8118dc81c9c8c130c132cbc32b2bbc57f695fbc10de489498aee0dfd",
+    "sha256": "18923f52dd3b68ec8fa889e6f775696422a6ddde9037b6d7968a89419b94d0cd",
     "when": "boot"
   },
   {
@@ -661,6 +661,13 @@
     "when": "background"
   },
   {
+    "path": "/etc/settings/12-context-menu.js",
+    "file": "/etc/settings/12-context-menu.js",
+    "force_reload": true,
+    "sha256": "d2a97503f9f9ca6530453101cd18f93c8418a06003ad4b34ba5e2807a62e5dd4",
+    "when": "background"
+  },
+  {
     "path": "/etc/settings/13-notifications.js",
     "file": "/etc/settings/13-notifications.js",
     "force_reload": true,
@@ -685,7 +692,7 @@
     "path": "/opt/apps/spotlight/main.js",
     "file": "/opt/apps/spotlight/main.js",
     "force_reload": true,
-    "sha256": "67634dbfac286619a0430a2f23519cb253dd1e7934ddf52187dc7e0a007d005d",
+    "sha256": "d3a72dcef128f431a4a60803fdc7bdca0af2542fc9f69fd9bfc4fd2357c9a289",
     "when": "boot"
   },
   {
@@ -895,7 +902,7 @@
     "path": "/opt/apps/app-drawer/main.js",
     "file": "/opt/apps/app-drawer/main.js",
     "force_reload": true,
-    "sha256": "b4cd0457ae73b0c366ad70524ac1fce76064ea654488ee39e43273c5047425e7",
+    "sha256": "664f73b11323768d8ef8117ff4fa4be210386fc6c01112b73feaefa9da25519c",
     "when": "boot"
   },
   {
@@ -958,7 +965,7 @@
     "path": "/opt/apps/image-viewer/main.js",
     "file": "/opt/apps/image-viewer/main.js",
     "force_reload": true,
-    "sha256": "2ba84f52cb569ccf6df6e2c4331c9fc2eb78d7afdfa32780a6d20f223bdf8238",
+    "sha256": "030caeb1553ced1a69fd232b2e6ff814691381b47e389e57685ac32a3e32d8b2",
     "when": "boot"
   },
   {
@@ -1007,7 +1014,7 @@
     "path": "/opt/apps/audio-player/main.js",
     "file": "/opt/apps/audio-player/main.js",
     "force_reload": true,
-    "sha256": "7755e84fce80f8571d6f073c356918f14ca8bb41a60503839f496e36ac880eb4",
+    "sha256": "2850ea49faed0b37718fbb31c8e1c690870887caaf41be6d1190fb20b7f76de8",
     "when": "background",
     "app": "audio-player"
   },
@@ -1023,7 +1030,7 @@
     "path": "/opt/apps/audio-player/player.html",
     "file": "/opt/apps/audio-player/player.html",
     "force_reload": true,
-    "sha256": "26011fa6a6132be7afbdf0e99fc5fb393816adbd59cf07a50e398e060f3cfd42",
+    "sha256": "7d0c6cf6a1e95c9c4829a144d56c2d166cc946f3a1150dcdce5b3eb95de29de2",
     "when": "background",
     "app": "audio-player"
   },
@@ -1164,7 +1171,7 @@
     "path": "/opt/apps/dock/default.html",
     "file": "/opt/apps/dock/default.html",
     "force_reload": true,
-    "sha256": "324042e9c555614682bc9d07ccf518599934b91632add154918731f0b4edf797",
+    "sha256": "93a0b084cceea94f7caa40ebb2628b879fe105dcb43f85193e7eb6b22eb574b1",
     "when": "boot"
   },
   {
@@ -1234,7 +1241,7 @@
     "path": "/etc/contextmenu.json",
     "file": "/etc/contextmenu.json",
     "force_reload": false,
-    "sha256": "a9bec6eca1c84c55d8f71da3dfaaa86d2e01521b7336ced3a2d7cc04fd3fe170",
+    "sha256": "1bc69b176665e7ff076e5e4839a9b9946dc44ae39999d4f1070fa1230ea82521",
     "when": "boot"
   },
   {

@@ -2,15 +2,15 @@
   "label": "prod-build",
   "baseUrl": "http://localhost:8090",
   "root": null,
-  "finishedAt": "2026-11-22T18:07:57.050Z",
+  "finishedAt": "2026-12-09T04:19:51.997Z",
   "totals": {
     "phase1": {
       "findings": 47,
-      "pass": 46,
-      "fail": 1,
+      "pass": 47,
+      "fail": 0,
       "error": 0,
       "checks": 121,
-      "checksPassed": 119
+      "checksPassed": 121
     },
     "phase2": {
       "findings": 8,
@@ -58,7 +58,7 @@
       "script": "test-commands.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 56,
+      "seconds": 58,
       "checks": 7,
       "stderrTail": ""
     },
@@ -66,7 +66,7 @@
       "script": "test-dsl-injection.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 120,
+      "seconds": 122,
       "checks": 18,
       "stderrTail": ""
     },
@@ -74,7 +74,7 @@
       "script": "test-framing.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 41,
+      "seconds": 42,
       "checks": 5,
       "stderrTail": ""
     },
@@ -82,7 +82,7 @@
       "script": "test-ipc.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 44,
+      "seconds": 46,
       "checks": 8,
       "stderrTail": ""
     },
@@ -90,7 +90,7 @@
       "script": "test-open-policy.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 53,
+      "seconds": 54,
       "checks": 10,
       "stderrTail": ""
     },
@@ -98,7 +98,7 @@
       "script": "test-peer.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 51,
+      "seconds": 52,
       "checks": 8,
       "stderrTail": ""
     },
@@ -106,7 +106,7 @@
       "script": "test-sandbox-phase2.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 6,
+      "seconds": 7,
       "checks": 5,
       "stderrTail": ""
     },
@@ -114,7 +114,7 @@
       "script": "test-static.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 0,
+      "seconds": 1,
       "checks": 23,
       "stderrTail": ""
     },
@@ -130,7 +130,7 @@
       "script": "test-traversal.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 30,
+      "seconds": 31,
       "checks": 7,
       "stderrTail": ""
     },
@@ -138,7 +138,7 @@
       "script": "test-url-launcher.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 46,
+      "seconds": 48,
       "checks": 4,
       "stderrTail": ""
     },
@@ -146,7 +146,7 @@
       "script": "test-xss.mjs",
       "exit": 0,
       "timedOut": false,
-      "seconds": 69,
+      "seconds": 70,
       "checks": 12,
       "stderrTail": ""
     }
@@ -320,13 +320,10 @@
       },
       {
         "id": "BOOT-9",
-        "status": "FAIL",
-        "pass": 0,
+        "status": "PASS",
+        "pass": 2,
         "total": 2,
-        "failing": [
-          "FAIL deeplink-app-dotdot",
-          "FAIL deeplink-uninstalled-app"
-        ],
+        "failing": [],
         "scripts": [
           "test-commands.mjs"
         ]
@@ -977,18 +974,18 @@
     },
     {
       "id": "BOOT-9",
-      "status": "FAIL",
+      "status": "PASS",
       "phase": "phase1",
       "check": "deeplink-app-dotdot",
-      "detail": "booted=true; sentinels=[\"__sec_dl_evil\"]",
+      "detail": "booted=true; sentinels=[]",
       "script": "test-commands.mjs"
     },
     {
       "id": "BOOT-9",
-      "status": "FAIL",
+      "status": "PASS",
       "phase": "phase1",
       "check": "deeplink-uninstalled-app",
-      "detail": "booted=true; sentinels=[\"__sec_dl_evil\"]",
+      "detail": "booted=true; sentinels=[]",
       "script": "test-commands.mjs"
     },
     {
@@ -1612,7 +1609,7 @@
       "status": "FAIL",
       "phase": "phase2",
       "check": "static-no-same-origin-app-sandboxes",
-      "detail": "1 sandbox strings with allow-scripts+allow-same-origin: src/core/window-manager.ts:606",
+      "detail": "1 sandbox strings with allow-scripts+allow-same-origin: src/core/window-manager.ts:626",
       "script": "test-static.mjs"
     },
     {
@@ -1668,7 +1665,7 @@
       "status": "PASS",
       "phase": "phase1",
       "check": "request-ids-unpredictable",
-      "detail": "ids=[\"e1b71900-0e15-4aaf-9655-d2d04ea19bbe\",\"ef38ec7f-5017-4b87-bf11-78a83f7751d1\",\"a10d936c-d64f-434c-89ec-c92f5a0e6687\",\"b004e571-3747-480f-9906-262879f88fda\"] consecutiveIntegers=false",
+      "detail": "ids=[\"f99a9765-8876-4bea-916c-a0c9a65f18dd\",\"86e94d3d-97d9-4a8e-9aaa-3becdc1f0d72\",\"b95c340b-0b43-4b0f-a590-f17c7d445bfe\",\"2f5b2c08-1ab3-443e-bc2a-1154945864ca\"] consecutiveIntegers=false",
       "script": "test-sw.mjs"
     },
     {
@@ -1676,7 +1673,7 @@
       "status": "PASS",
       "phase": "phase1",
       "check": "forged-reply-from-nested-frame",
-      "detail": "{\"status\":404,\"body\":\"Not found\",\"ms\":10016}; nestedFrameGotRequestsDirectly=0",
+      "detail": "{\"status\":404,\"body\":\"Not found\",\"ms\":10013}; nestedFrameGotRequestsDirectly=0",
       "script": "test-sw.mjs"
     },
     {
@@ -1684,7 +1681,7 @@
       "status": "FAIL",
       "phase": "info",
       "check": "forged-reply-from-second-tab",
-      "detail": "{\"status\":200,\"body\":\"FORGED-BY-TAB\",\"ms\":2}; secondTabGotRequestsDirectly=1 (residual: one registered kernel client per request)",
+      "detail": "{\"status\":200,\"body\":\"FORGED-BY-TAB\",\"ms\":4}; secondTabGotRequestsDirectly=1 (residual: one registered kernel client per request)",
       "script": "test-sw.mjs"
     },
     {
@@ -1692,7 +1689,7 @@
       "status": "PASS",
       "phase": "info",
       "check": "os-tab-still-serves",
-      "detail": "{\"status\":200,\"body\":\"REAL-CONTENT\",\"ms\":1}",
+      "detail": "{\"status\":200,\"body\":\"REAL-CONTENT\",\"ms\":4}",
       "script": "test-sw.mjs"
     },
     {

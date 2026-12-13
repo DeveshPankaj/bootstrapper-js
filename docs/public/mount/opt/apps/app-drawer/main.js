@@ -34,15 +34,36 @@ function mergeCommands(dynamicCmds) {
 function injectCSS() {
   if (document.getElementById('__ad-css__')) return
   const s = document.createElement('style'); s.id = '__ad-css__'
+  // Spatial glass look: the --vs-* tokens live on the desktop document (src/shared/glass.ts)
+  // and follow the light/dark mode (data-appearance on its root).
   s.textContent = `
     @keyframes __ad-in__ { from{opacity:0;transform:scale(.98)} to{opacity:1;transform:scale(1)} }
-    #__app-drawer-root__{ animation:__ad-in__ .16s ease; }
-    .ad-card:hover .ad-ico{ background:rgba(255,255,255,.16)!important; transform:scale(1.07); }
+    #__app-drawer-root__{ animation:__ad-in__ .16s ease; background:rgba(18,18,22,.42); color:var(--vs-text,#fff); }
+    :root[data-appearance="light"] #__app-drawer-root__{ background:rgba(246,246,250,.46); }
+    .ad-card{ color:var(--vs-text,#fff); }
+    .ad-ico{ background:var(--vs-surface,rgba(255,255,255,.08)); box-shadow:var(--vs-surface-shadow,none), inset 0 0 0 1px var(--vs-surface-rim,rgba(255,255,255,.18)); transition:background .15s,transform .15s; }
+    .ad-ico .material-symbols-outlined{ color:var(--vs-text,#fff); font-variation-settings:'FILL' 0,'wght' 300; }
+    .ad-card:hover .ad-ico{ background:var(--vs-fill-3,rgba(255,255,255,.16)); transform:scale(1.07); }
     .ad-card:active .ad-ico{ transform:scale(.94); }
-    .ad-ico{ transition:background .11s,transform .11s; }
-    .ad-search{ outline:none; }
-    .ad-search:focus{ border-color:rgba(255,255,255,.55)!important; box-shadow:0 0 0 3px rgba(137,180,250,.25)!important; }
-    .ad-cat:hover{ background:rgba(255,255,255,.1)!important; }
+    .ad-label{ color:var(--vs-text,#fff); }
+    .ad-search{ outline:none; background:var(--vs-surface,rgba(255,255,255,.12)); border:0; box-shadow:inset 0 0 0 1px var(--vs-surface-rim,rgba(255,255,255,.2)), var(--vs-surface-shadow,none); color:var(--vs-text,#fff); font-family:inherit; }
+    .ad-search::placeholder{ color:var(--vs-text-3,rgba(255,255,255,.4)); }
+    .ad-search:focus{ box-shadow:inset 0 0 0 1px var(--vs-surface-rim,rgba(255,255,255,.2)), 0 0 0 2px var(--vs-selected-rim,rgba(255,255,255,.55)); }
+    .ad-muted{ color:var(--vs-text-3,rgba(255,255,255,.4)); }
+    .ad-cat{ border:0; background:var(--vs-surface,rgba(255,255,255,.07)); box-shadow:inset 0 0 0 1px var(--vs-surface-rim,rgba(255,255,255,.15)); color:var(--vs-text-2,rgba(255,255,255,.75)); font-family:inherit; transition:background .15s; }
+    .ad-cat:hover{ background:var(--vs-fill-3,rgba(255,255,255,.1)); }
+    .ad-cat.active{ background:var(--vs-strong,#fff); color:var(--vs-on-strong,#000); box-shadow:none; font-weight:700; }
+    .ad-sec{ color:var(--vs-text-3,rgba(255,255,255,.38)); }
+    .ad-divider{ background:var(--vs-separator,rgba(255,255,255,.09)); }
+    .ad-menu{ background:var(--vs-menu-bg,#1e1f2e); backdrop-filter:blur(30px) saturate(170%); -webkit-backdrop-filter:blur(30px) saturate(170%); box-shadow:var(--vs-surface-shadow,0 12px 36px rgba(0,0,0,.6)), inset 0 0 0 1px var(--vs-stroke,rgba(255,255,255,.12)); color:var(--vs-text,#fff); padding:5px; }
+    .ad-menu-item{ color:var(--vs-text,#fff); border-radius:10px; }
+    .ad-menu-item:hover{ background:var(--vs-fill-2,rgba(255,255,255,.08)); }
+    .ad-dialog{ background:var(--vs-dialog-bg,#1e1f2e); backdrop-filter:blur(36px) saturate(170%); -webkit-backdrop-filter:blur(36px) saturate(170%); box-shadow:var(--vs-surface-shadow,none), inset 0 0 0 1px var(--vs-stroke,rgba(255,255,255,.12)); color:var(--vs-text,#fff); }
+    .ad-input{ background:var(--vs-recessed,rgba(255,255,255,.08)); border:0; color:var(--vs-text,#fff); font-family:inherit; }
+    .ad-input::placeholder{ color:var(--vs-text-3,rgba(255,255,255,.4)); }
+    .ad-btn{ border:0; border-radius:999px; background:var(--vs-fill-2,transparent); box-shadow:inset 0 0 0 1px var(--vs-stroke,rgba(255,255,255,.15)); color:var(--vs-text,#fff); font-family:inherit; cursor:pointer; }
+    .ad-btn.primary{ background:var(--vs-strong,#fff); color:var(--vs-on-strong,#000); box-shadow:none; font-weight:600; }
+    .ad-btn:disabled{ opacity:.45; cursor:not-allowed; }
   `
   document.head.appendChild(s)
 }
@@ -67,26 +88,27 @@ function OpenWithModal({ cmd, onClose }) {
   }
 
   return React.createElement('div', {
-    style:{ position:'fixed', inset:0, zIndex:100001, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,.55)', backdropFilter:'blur(4px)' },
+    style:{ position:'fixed', inset:0, zIndex:100001, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,.25)' },
     onMouseDown: e => { if (e.target === e.currentTarget) onClose() }
   },
-    React.createElement('div', { style:{ background:'#1e1f2e', border:'1px solid rgba(255,255,255,.12)', borderRadius:14, padding:24, width:440, display:'flex', flexDirection:'column', gap:14 } },
-      React.createElement('div', { style:{ fontSize:13, fontWeight:700, color:'#fff', display:'flex', alignItems:'center', gap:8 } },
+    React.createElement('div', { className:'ad-dialog', style:{ borderRadius:22, padding:24, width:440, display:'flex', flexDirection:'column', gap:14 } },
+      React.createElement('div', { style:{ fontSize:14, fontWeight:700, display:'flex', alignItems:'center', gap:8 } },
         React.createElement('span', { className:'material-symbols-outlined', style:{ fontSize:18, opacity:.7 } }, cmd.icon),
         `Open with ${cmd.title}`
       ),
-      React.createElement('div', { style:{ fontSize:11, color:'rgba(255,255,255,.4)' } }, 'Enter a VFS file path to open with this app:'),
+      React.createElement('div', { className:'ad-muted', style:{ fontSize:12 } }, 'Enter a VFS file path to open with this app:'),
       React.createElement('input', {
         ref: inputRef,
         value: path,
         onChange: e => setPath(e.target.value),
         onKeyDown: e => { if (e.key==='Enter') confirm(); if (e.key==='Escape') onClose() },
         placeholder: '/home/user1/data.csv',
-        style:{ padding:'9px 12px', background:'rgba(255,255,255,.08)', border:'1.5px solid rgba(255,255,255,.18)', borderRadius:8, color:'#fff', fontSize:13, outline:'none', width:'100%', boxSizing:'border-box' }
+        className:'ad-input',
+        style:{ padding:'10px 14px', borderRadius:12, fontSize:13, outline:'none', width:'100%', boxSizing:'border-box' }
       }),
       React.createElement('div', { style:{ display:'flex', gap:8, justifyContent:'flex-end' } },
-        React.createElement('button', { onClick:onClose, style:{ padding:'6px 16px', borderRadius:8, border:'1px solid rgba(255,255,255,.15)', background:'transparent', color:'rgba(255,255,255,.6)', cursor:'pointer', fontSize:12 } }, 'Cancel'),
-        React.createElement('button', { onClick:confirm, disabled:!path.trim(), style:{ padding:'6px 16px', borderRadius:8, border:'none', background: path.trim() ? '#89b4fa' : '#444', color: path.trim() ? '#000':'#888', cursor: path.trim() ? 'pointer':'not-allowed', fontSize:12, fontWeight:600 } }, 'Open')
+        React.createElement('button', { onClick:onClose, className:'ad-btn', style:{ padding:'7px 18px', fontSize:12.5 } }, 'Cancel'),
+        React.createElement('button', { onClick:confirm, disabled:!path.trim(), className:'ad-btn primary', style:{ padding:'7px 18px', fontSize:12.5 } }, 'Open')
       )
     )
   )
@@ -109,13 +131,12 @@ function openDrawer() {
   el.id = '__app-drawer-root__'
   el.style.cssText = [
     'position:fixed','inset:0','z-index:99999',
-    'background:rgba(8,8,18,.82)',
-    'backdrop-filter:blur(22px) saturate(.7)',
-    '-webkit-backdrop-filter:blur(22px) saturate(.7)',
+    'backdrop-filter:blur(40px) saturate(170%)',
+    '-webkit-backdrop-filter:blur(40px) saturate(170%)',
     'display:flex','flex-direction:column','align-items:center',
     'justify-content:flex-start','padding-top:64px',
     'overflow-y:auto','box-sizing:border-box',
-    'font-family:system-ui,\'-apple-system\',\'Segoe UI\',sans-serif',
+    'font-family:var(--vs-font,system-ui,-apple-system,\'Segoe UI\',sans-serif)',
   ].join(';')
 
   // Close on backdrop click (not on content)
@@ -132,7 +153,7 @@ function AppCard({ cmd, size, onLaunch, onContext }) {
   const [hov, setHov] = useState(false)
   return React.createElement('div', {
     className: 'ad-card',
-    style: { display:'flex', flexDirection:'column', alignItems:'center', gap: big?7:5, padding: big?'14px 8px 10px':'9px 6px 7px', borderRadius:14, cursor:'pointer', color:'#fff', minWidth:big?86:70, textAlign:'center', userSelect:'none' },
+    style: { display:'flex', flexDirection:'column', alignItems:'center', gap: big?8:6, padding: big?'14px 8px 10px':'9px 6px 7px', borderRadius:16, cursor:'pointer', minWidth:big?86:70, textAlign:'center', userSelect:'none' },
     onClick: () => onLaunch(cmd.name),
     onContextMenu: e => { e.preventDefault(); onContext && onContext(e, cmd) },
     title: cmd.title,
@@ -141,13 +162,13 @@ function AppCard({ cmd, size, onLaunch, onContext }) {
   },
     React.createElement('div', {
       className: 'ad-ico',
-      style: { width:big?58:44, height:big?58:44, borderRadius:16, display:'flex', alignItems:'center', justifyContent:'center',
-               background: hov ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.08)' }
+      style: { width:big?60:46, height:big?60:46, borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center' }
     },
-      React.createElement('span', { className:'material-symbols-outlined', style:{ fontSize:big?30:22, color:'#fff', opacity:.92 } }, cmd.icon)
+      React.createElement('span', { className:'material-symbols-outlined', style:{ fontSize:big?28:21 } }, cmd.icon)
     ),
     React.createElement('span', {
-      style: { fontSize:big?11.5:10.5, fontWeight:500, lineHeight:1.3, maxWidth:big?78:64, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', width:'100%', color:'rgba(255,255,255,.88)' }
+      className: 'ad-label',
+      style: { fontSize:big?12:10.5, fontWeight:500, lineHeight:1.3, maxWidth:big?78:64, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', width:'100%' }
     }, cmd.title)
   )
 }
@@ -211,26 +232,27 @@ function AppDrawer({ onClose }) {
   const wrap = { width:'100%', maxWidth:780, display:'flex', flexDirection:'column', alignItems:'center', gap:22, paddingBottom:40 }
 
   const secHdr = txt => React.createElement('div', {
-    style:{ fontSize:10, fontWeight:700, letterSpacing:1.4, textTransform:'uppercase', color:'rgba(255,255,255,.38)', marginBottom:10, width:'100%' }
+    className:'ad-sec',
+    style:{ fontSize:11, fontWeight:700, letterSpacing:1.2, textTransform:'uppercase', marginBottom:10, width:'100%' }
   }, txt)
 
   return React.createElement('div', { style:wrap },
 
     // Search bar
     React.createElement('div', { style:{ width:'100%', maxWidth:460, position:'relative' } },
-      React.createElement('span', { className:'material-symbols-outlined', style:{ position:'absolute', left:16, top:'50%', transform:'translateY(-50%)', fontSize:19, color:'rgba(255,255,255,.4)', pointerEvents:'none' } }, 'search'),
+      React.createElement('span', { className:'material-symbols-outlined ad-muted', style:{ position:'absolute', left:16, top:'50%', transform:'translateY(-50%)', fontSize:19, pointerEvents:'none', zIndex:1 } }, 'search'),
       React.createElement('input', {
         ref: inputRef,
         className: 'ad-search',
-        style:{ width:'100%', padding:'12px 42px 12px 48px', background:'rgba(255,255,255,.12)', border:'1.5px solid rgba(255,255,255,.2)', borderRadius:14, color:'#fff', fontSize:15, boxSizing:'border-box', backdropFilter:'blur(4px)' },
+        style:{ width:'100%', padding:'12px 42px 12px 46px', borderRadius:999, fontSize:15, boxSizing:'border-box' },
         placeholder: 'Search applications…',
         value: filter,
         onChange: e => { setFilter(e.target.value); setCat('all') },
         onKeyDown: e => { if (e.key==='Enter' && filtered.length===1) launch(filtered[0].name) }
       }),
       filter && React.createElement('span', {
-        className:'material-symbols-outlined',
-        style:{ position:'absolute', right:14, top:'50%', transform:'translateY(-50%)', fontSize:17, color:'rgba(255,255,255,.4)', cursor:'pointer' },
+        className:'material-symbols-outlined ad-muted',
+        style:{ position:'absolute', right:14, top:'50%', transform:'translateY(-50%)', fontSize:17, cursor:'pointer' },
         onClick: () => setFilter('')
       }, 'close')
     ),
@@ -239,9 +261,9 @@ function AppDrawer({ onClose }) {
     !filter && React.createElement('div', { style:{ display:'flex', gap:6, flexWrap:'wrap', justifyContent:'center' } },
       categories.map(cat =>
         React.createElement('button', {
-          key:cat, className:'ad-cat',
+          key:cat, className:`ad-cat ${activeCat===cat ? 'active' : ''}`,
           onClick:()=>setCat(cat),
-          style:{ padding:'4px 14px', borderRadius:20, border:'1px solid rgba(255,255,255,.15)', background: activeCat===cat ? 'rgba(137,180,250,.85)' : 'rgba(255,255,255,.07)', color: activeCat===cat ? '#000' : 'rgba(255,255,255,.75)', cursor:'pointer', fontSize:11.5, fontWeight: activeCat===cat ? 700:400 }
+          style:{ padding:'5px 15px', borderRadius:999, cursor:'pointer', fontSize:12 }
         }, cat === 'all' ? 'All Apps' : cat)
       )
     ),
@@ -255,7 +277,7 @@ function AppDrawer({ onClose }) {
     ),
 
     // Divider
-    showSections && React.createElement('div', { style:{ width:'100%', height:1, background:'rgba(255,255,255,.09)' } }),
+    showSections && React.createElement('div', { className:'ad-divider', style:{ width:'100%', height:1 } }),
 
     // Frequent
     showSections && recentCmds.length > 0 && React.createElement('div', { style:{ width:'100%' } },
@@ -268,12 +290,12 @@ function AppDrawer({ onClose }) {
     // All / Filtered grid
     React.createElement('div', { style:{ width:'100%' } },
       showSections && secHdr('All Apps'),
-      filter && React.createElement('div', { style:{ fontSize:10, fontWeight:700, letterSpacing:1.4, textTransform:'uppercase', color:'rgba(255,255,255,.35)', marginBottom:10 } }, `${filtered.length} result${filtered.length!==1?'s':''}`),
+      filter && React.createElement('div', { className:'ad-sec', style:{ fontSize:11, fontWeight:700, letterSpacing:1.2, textTransform:'uppercase', marginBottom:10 } }, `${filtered.length} result${filtered.length!==1?'s':''}`),
       filtered.length > 0
         ? React.createElement('div', { style:{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(90px,1fr))', gap:4 } },
             filtered.map(cmd => React.createElement(AppCard, { key:cmd.name, cmd, size:'lg', onLaunch:launch, onContext:(e,c)=>setCtx({cmd:c,x:e.clientX,y:e.clientY}) }))
           )
-        : React.createElement('div', { style:{ textAlign:'center', padding:'32px 0', color:'rgba(255,255,255,.28)' } },
+        : React.createElement('div', { className:'ad-muted', style:{ textAlign:'center', padding:'32px 0' } },
             React.createElement('span', { className:'material-symbols-outlined', style:{ fontSize:42 } }, 'search_off'),
             React.createElement('p', { style:{ marginTop:8, fontSize:13 } }, `No results for "${filter}"`)
           )
@@ -281,15 +303,16 @@ function AppDrawer({ onClose }) {
 
     // Context menu
     ctx && React.createElement('div', {
-      style:{ position:'fixed', top:Math.min(ctx.y, window.innerHeight-180), left:Math.min(ctx.x, window.innerWidth-200), background:'#1e1f2e', border:'1px solid rgba(255,255,255,.12)', borderRadius:10, boxShadow:'0 12px 36px rgba(0,0,0,.6)', zIndex:100001, minWidth:190, overflow:'hidden' },
+      className:'ad-menu',
+      style:{ position:'fixed', top:Math.min(ctx.y, window.innerHeight-180), left:Math.min(ctx.x, window.innerWidth-200), borderRadius:16, zIndex:100001, minWidth:200, overflow:'hidden' },
       onClick: e => e.stopPropagation(),
       onMouseDown: e => e.stopPropagation(),
     },
-      React.createElement('div', { style:{ padding:'8px 12px 5px', fontSize:10, fontWeight:700, opacity:.4, textTransform:'uppercase', letterSpacing:.8, color:'#fff' } }, ctx.cmd.title),
-      React.createElement('div', { style:{ height:1, background:'rgba(255,255,255,.08)', margin:'3px 0' } }),
+      React.createElement('div', { className:'ad-sec', style:{ padding:'7px 10px 5px', fontSize:10.5, fontWeight:700, textTransform:'uppercase', letterSpacing:.8 } }, ctx.cmd.title),
+      React.createElement('div', { className:'ad-divider', style:{ height:1, margin:'3px 4px' } }),
       ctxItem('open_in_new', 'Launch', () => { launch(ctx.cmd.name); setCtx(null) }),
       ctxItem('folder_open', 'Open with file…', () => { setOpenWith(ctx.cmd); setCtx(null) }),
-      React.createElement('div', { style:{ height:1, background:'rgba(255,255,255,.08)', margin:'3px 0' } }),
+      React.createElement('div', { className:'ad-divider', style:{ height:1, margin:'3px 4px' } }),
       ctxItem(pinned.includes(ctx.cmd.name) ? 'push_pin':'keep', pinned.includes(ctx.cmd.name) ? 'Unpin':'Pin', () => { togglePin(ctx.cmd.name); setCtx(null) })
     ),
 
@@ -301,9 +324,8 @@ function AppDrawer({ onClose }) {
 function ctxItem(icon, label, onClick) {
   return React.createElement('div', {
     onClick,
-    onMouseEnter: e => e.currentTarget.style.background='rgba(255,255,255,.08)',
-    onMouseLeave: e => e.currentTarget.style.background='transparent',
-    style:{ padding:'8px 13px', cursor:'pointer', fontSize:12.5, display:'flex', alignItems:'center', gap:9, color:'rgba(255,255,255,.82)' }
+    className:'ad-menu-item',
+    style:{ padding:'8px 11px', cursor:'pointer', fontSize:13, display:'flex', alignItems:'center', gap:9 }
   },
     React.createElement('span', { className:'material-symbols-outlined', style:{ fontSize:15, opacity:.7 } }, icon),
     label

@@ -6,180 +6,408 @@
 <title>Remote Machines</title>
 <link rel="stylesheet" href="https://unpkg.com/xterm@5.3.0/css/xterm.css" integrity="sha384-LJcOxlx9IMbNXDqJ2axpfEQKkAYbFjJfhXexLfiRJhjDU81mzgkiQq8rkV0j6dVh" crossorigin="anonymous">
 <style>
+  /* Spatial glass, like Settings, Files and Terminal: the window paints the frosted material
+     (props.setWindowMaterial('glass') in main.js), this page is transparent and uses the --vs-*
+     tokens. data-appearance (light / dark) follows platform.host.appearance$. */
   :root {
-    --bg: #12141a; --panel: #1a1d26; --panel2: #212533; --panel3: #2a2f40; --line: #2e3346;
-    --text: #e6e9f2; --muted: #8d95ab; --accent: #5b8def; --accent-d: #3f74d9;
-    --ok: #3ecf8e; --warn: #f5b84b; --danger: #ef5b6b; --radius: 10px; --term: #0c0e13;
+    --vs-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --vs-text: rgba(255, 255, 255, 0.96);
+    --vs-text-2: rgba(255, 255, 255, 0.66);
+    --vs-text-3: rgba(255, 255, 255, 0.44);
+    --vs-fill: rgba(255, 255, 255, 0.075);
+    --vs-fill-2: rgba(255, 255, 255, 0.13);
+    --vs-fill-3: rgba(255, 255, 255, 0.21);
+    --vs-recessed: rgba(0, 0, 0, 0.20);
+    --vs-stroke: rgba(255, 255, 255, 0.13);
+    --vs-separator: rgba(255, 255, 255, 0.08);
+    --vs-selected-rim: rgba(255, 255, 255, 0.6);
+    --vs-scroll: rgba(255, 255, 255, 0.22);
+    --vs-menu-bg: rgba(58, 58, 64, 0.86);
+    --vs-dialog-bg: rgba(54, 54, 60, 0.92);
+    --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --side-bg: rgba(0, 0, 0, 0.12);
+    --accent: #0a84ff;
+    --accent-soft: rgba(10, 132, 255, 0.24);
+    --accent-rim: rgba(10, 132, 255, 0.55);
+    --link: #6cb6ff;
+    --ok: #30d158;
+    --warn: #ffd60a;
+    --bad: #ff6961;
+    --ok-soft: rgba(48, 209, 88, 0.16);
+    --warn-soft: rgba(255, 214, 10, 0.14);
+    --bad-soft: rgba(255, 105, 97, 0.16);
+    --warn-text: #ffd60a;
+    --bad-text: #ffb4ae;
+    --folder: #5eb1ff;
+    --ft-image: #da8fff;
+    --ft-code: #64d2ff;
+    --ft-archive: #ffb340;
+    --ft-text: rgba(255, 255, 255, 0.62);
+    --term-bg: rgba(0, 0, 0, 0.22);
+    /* Chart steps, validated against the glass surface (dataviz validator: dark mode). */
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --chart-grid: rgba(255, 255, 255, 0.09);
+    --chart-cross: rgba(255, 255, 255, 0.45);
+    --meter-hi: #ffd60a;
+    --meter-full: #ff6961;
   }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  :root[data-appearance="light"] {
+    --vs-text: rgba(0, 0, 0, 0.86);
+    --vs-text-2: rgba(0, 0, 0, 0.56);
+    --vs-text-3: rgba(0, 0, 0, 0.38);
+    --vs-fill: rgba(255, 255, 255, 0.50);
+    --vs-fill-2: rgba(0, 0, 0, 0.06);
+    --vs-fill-3: rgba(255, 255, 255, 0.88);
+    --vs-recessed: rgba(0, 0, 0, 0.055);
+    --vs-stroke: rgba(0, 0, 0, 0.07);
+    --vs-separator: rgba(0, 0, 0, 0.075);
+    --vs-selected-rim: rgba(0, 0, 0, 0.22);
+    --vs-scroll: rgba(0, 0, 0, 0.22);
+    --vs-menu-bg: rgba(250, 250, 252, 0.9);
+    --vs-dialog-bg: rgba(246, 246, 249, 0.95);
+    --side-bg: rgba(255, 255, 255, 0.32);
+    --accent: #007aff;
+    --accent-soft: rgba(0, 122, 255, 0.13);
+    --accent-rim: rgba(0, 122, 255, 0.5);
+    --link: #0062cc;
+    --ok: #248a3d;
+    --warn: #b25000;
+    --bad: #d70015;
+    --ok-soft: rgba(36, 138, 61, 0.12);
+    --warn-soft: rgba(255, 159, 10, 0.16);
+    --bad-soft: rgba(215, 0, 21, 0.09);
+    --warn-text: #8a4b00;
+    --bad-text: #c00014;
+    --folder: #1a8cff;
+    --ft-image: #a54fd8;
+    --ft-code: #0a84b8;
+    --ft-archive: #c46a00;
+    --ft-text: rgba(0, 0, 0, 0.5);
+    --term-bg: rgba(255, 255, 255, 0.45);
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --chart-grid: rgba(0, 0, 0, 0.08);
+    --chart-cross: rgba(0, 0, 0, 0.35);
+    --meter-hi: #ff9f0a;
+    --meter-full: #d70015;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  * { scrollbar-width: thin; scrollbar-color: var(--vs-scroll) transparent; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; background: transparent; }
+  body { color: var(--vs-text); font: 13px/1.45 var(--vs-font); overflow: hidden; -webkit-font-smoothing: antialiased; }
   button { font: inherit; color: inherit; cursor: pointer; }
-  input, textarea, select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; outline: none; min-width: 0; }
-  input:focus, textarea:focus, select:focus { border-color: var(--accent); }
-  input[type=checkbox] { width: 16px; height: 16px; padding: 0; flex-shrink: 0; accent-color: var(--accent); margin: 0; }
+  input, textarea, select {
+    min-width: 0; padding: 7px 11px; border: 0; border-radius: 10px; outline: none;
+    background: var(--vs-recessed); color: var(--vs-text); font: inherit; box-shadow: inset 0 0 0 1px var(--vs-stroke);
+  }
+  input::placeholder, textarea::placeholder { color: var(--vs-text-3); }
+  input:focus, textarea:focus, select:focus { box-shadow: 0 0 0 2px var(--accent-rim); }
+  select { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--vs-text-2) 50%), linear-gradient(135deg, var(--vs-text-2) 50%, transparent 50%); background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+  select option { color: #000; }
   textarea { resize: vertical; }
-  .muted { color: var(--muted); } .small { font-size: 11.5px; }
-  .ic { display: inline-flex; vertical-align: middle; }
-  .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--panel3); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; white-space: nowrap; }
-  .btn:hover { background: #343a50; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  .btn.primary:hover { background: var(--accent-d); }
-  .btn.danger { color: var(--danger); }
-  .btn.sm { padding: 3px 8px; font-size: 12px; }
-  .btn.ghost { background: transparent; border-color: transparent; }
-  .btn.ghost:hover { background: var(--panel3); }
-  .btn:disabled { opacity: .5; cursor: not-allowed; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; flex-shrink: 0; }
-  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--danger); }
+  input[type=checkbox] { appearance: none; position: relative; width: 32px; height: 19px; flex-shrink: 0; margin: 0; padding: 0; border-radius: 999px; background: var(--vs-fill-3); box-shadow: inset 0 0 0 1px var(--vs-stroke); cursor: pointer; transition: background 0.18s var(--vs-ease); }
+  input[type=checkbox]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.18s var(--vs-ease); }
+  input[type=checkbox]:checked { background: var(--ok); box-shadow: none; }
+  input[type=checkbox]:checked::after { transform: translateX(13px); }
+  input[type=checkbox].tick { width: 16px; height: 16px; border-radius: 5px; background: var(--vs-recessed); }
+  input[type=checkbox].tick::after { display: none; }
+  input[type=checkbox].tick:checked { background: var(--accent); }
+  input[type=checkbox].tick:checked::before { content: ''; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  code, .mono { font-family: var(--mono); font-size: 12px; }
+  code { padding: 1px 6px; border-radius: 6px; background: var(--vs-recessed); overflow-wrap: anywhere; }
+  .muted { color: var(--vs-text-2); } .small { font-size: 11.5px; }
+  .ic { display: inline-flex; flex-shrink: 0; vertical-align: middle; }
+  .spin svg { animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  :focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-rim); }
 
+  /* Buttons: capsules and round icon buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 14px; border: 0; border-radius: 999px;
+    background: var(--vs-fill-2); color: var(--vs-text); box-shadow: inset 0 0 0 1px var(--vs-stroke); font-size: 12.5px; font-weight: 500; white-space: nowrap;
+    text-decoration: none; transition: background 0.15s, filter 0.15s, opacity 0.15s;
+  }
+  .btn:hover:not(:disabled) { background: var(--vs-fill-3); }
+  .btn.primary { background: var(--accent); color: #fff; box-shadow: none; }
+  .btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+  .btn.danger { color: var(--bad); }
+  .btn.danger.solid { background: var(--bad); color: #fff; box-shadow: none; }
+  .btn.danger.solid:hover:not(:disabled) { background: var(--bad); filter: brightness(1.08); }
+  .btn.sm { height: 26px; padding: 0 11px; font-size: 12px; }
+  .btn.ghost { background: transparent; box-shadow: none; }
+  .btn.ghost:hover:not(:disabled) { background: var(--vs-fill-2); }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  .icon-btn {
+    display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; padding: 0; border: 0; border-radius: 999px;
+    background: var(--vs-fill); color: var(--vs-text); box-shadow: inset 0 0 0 1px var(--vs-stroke); transition: background 0.15s, opacity 0.15s;
+  }
+  .icon-btn:hover:not(:disabled) { background: var(--vs-fill-2); }
+  .icon-btn:disabled { opacity: 0.32; cursor: default; }
+  .icon-btn.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-rim); }
+  .icon-btn.sm { width: 26px; height: 26px; }
+  .icon-btn.flat { background: transparent; box-shadow: none; color: var(--vs-text-2); }
+  .icon-btn.flat:hover:not(:disabled) { background: var(--vs-fill-2); color: var(--vs-text); }
+  .icon-btn.danger:hover:not(:disabled) { color: var(--bad); }
+  .link { padding: 0; border: 0; background: none; color: var(--link); font-weight: 500; }
+  .link:hover { text-decoration: underline; }
+
+  .dot { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--vs-text-3); }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .dot.pulse { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  .chip { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; background: var(--vs-fill-2); color: var(--vs-text-2); font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; }
+  .chip.accent { background: var(--accent-soft); color: var(--vs-text); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .pill.ok { background: var(--ok-soft); color: var(--vs-text); box-shadow: none; }
+  .pill.warn { background: var(--warn-soft); color: var(--vs-text); box-shadow: none; }
+  .pill.bad { background: var(--bad-soft); color: var(--vs-text); box-shadow: none; }
+  .search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; background: var(--vs-recessed); color: var(--vs-text-3); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  .search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: 12.5px; }
+  .search input:focus { box-shadow: none; }
+  .search:focus-within { box-shadow: 0 0 0 2px var(--accent-rim); }
+  .search .clear { display: grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: var(--vs-fill-3); color: var(--vs-text-2); }
+
+  /* Machines (sidebar) */
   #app { display: flex; height: 100%; position: relative; }
-  #side { width: 240px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
-  .side-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 8px; }
-  .logo { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, var(--accent), #3ecf8e); display: grid; place-items: center; color: #fff; }
-  .title { font-weight: 700; font-size: 14px; }
-  .bridge { margin: 4px 10px 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel2); display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
-  .bridge:hover { border-color: #3a4160; }
-  .bridge .row1 { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 12px; }
-  .bridge .addr { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sec { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 4px; font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
-  #conns { flex: 1; overflow-y: auto; padding: 0 8px 10px; }
-  .conn { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
-  .conn:hover { background: var(--panel2); }
-  .conn.active { background: var(--panel3); }
+  #side { width: 250px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; background: var(--side-bg); box-shadow: inset -1px 0 0 var(--vs-separator); }
+  .side-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px; }
+  .logo { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 9px; background: linear-gradient(160deg, #3b9bff, #1c5fd6); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 4px 12px rgba(0, 0, 0, 0.18); }
+  .title { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+  .bridge { display: flex; flex-direction: column; gap: 2px; margin: 2px 10px 8px; padding: 9px 12px; border: 0; border-radius: 14px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); text-align: left; cursor: pointer; transition: background 0.15s; }
+  .bridge:hover { background: var(--vs-fill-2); }
+  .bridge .row1 { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; }
+  .bridge .addr { overflow: hidden; color: var(--vs-text-3); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+  .sec { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 4px 16px; color: var(--vs-text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .side-search { margin: 2px 10px 6px; height: 28px; }
+  #conns { flex: 1; overflow-y: auto; padding: 2px 8px 10px; }
+  .conn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 12px; background: transparent; text-align: left; transition: background 0.12s; }
+  .conn:hover { background: var(--vs-fill); }
+  .conn.active { background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
   .conn .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .conn .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .conn .addr { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
+  .conn .name { overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+  .conn .addr { overflow: hidden; color: var(--vs-text-3); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+  .conn .addr.warn { color: var(--warn-text); } .conn .addr.bad { color: var(--bad-text); }
+  .avatar { position: relative; display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 9px; color: #fff; font-size: 13px; font-weight: 700; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2); }
+  .avatar.lg { width: 40px; height: 40px; border-radius: 12px; font-size: 17px; }
+  .avatar .dot { position: absolute; right: -3px; bottom: -3px; width: 11px; height: 11px; box-shadow: 0 0 0 2px var(--vs-dialog-bg); }
+  .side-empty { margin: 4px 8px; padding: 12px; border-radius: 12px; background: var(--vs-fill); color: var(--vs-text-2); font-size: 12px; line-height: 1.5; }
 
-  #main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-  .head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-  .head .who { flex: 1; min-width: 160px; display: flex; flex-direction: column; }
-  .head .who b { font-size: 14px; }
-  .head .who span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Machine header and tabs */
+  #main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  .head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 10px; flex-wrap: wrap; }
+  .head .who { flex: 1; min-width: 150px; display: flex; flex-direction: column; }
+  .head .who b { overflow: hidden; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; text-overflow: ellipsis; }
+  .head .who span { overflow: hidden; color: var(--vs-text-3); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+  .head .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   #menu-btn { display: none; }
-  .tabs { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); }
-  .tabs button { background: none; border: none; padding: 9px 12px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
-  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
-  .tabs button:disabled { opacity: .45; cursor: not-allowed; }
+  .tabs { display: flex; gap: 2px; margin: 0 14px 10px; padding: 3px; align-self: flex-start; border-radius: 999px; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); max-width: calc(100% - 28px); overflow-x: auto; }
+  .tabs button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--vs-text-2); font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+  .tabs button:hover:not(:disabled):not(.on) { color: var(--vs-text); }
+  .tabs button.on { background: var(--vs-fill-3); color: var(--vs-text); box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 1px 3px rgba(0, 0, 0, 0.12); }
+  .tabs button:disabled { opacity: 0.4; cursor: default; }
+  .tabs .count { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; }
   .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .notice { margin: 12px 14px 0; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--radius); background: var(--panel2); display: flex; flex-direction: column; gap: 8px; }
-  .notice.bad { border-left-color: var(--danger); }
-  .notice code, .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
-  .notice code { background: var(--panel3); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
-  .empty { margin: auto; padding: 24px; max-width: 520px; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 10px; align-items: center; }
-  .empty h3 { margin: 0; color: var(--text); font-size: 16px; }
-  .empty code { background: var(--panel3); padding: 2px 6px; border-radius: 5px; color: var(--text); }
+  .notice { display: flex; align-items: flex-start; gap: 10px; margin: 0 14px 10px; padding: 10px 12px; border-radius: 14px; background: var(--warn-soft); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  .notice > .ic { margin-top: 1px; color: var(--warn); }
+  .notice.bad { background: var(--bad-soft); } .notice.bad > .ic { color: var(--bad); }
+  .notice.info { background: var(--vs-fill); } .notice.info > .ic { color: var(--accent); }
+  .notice .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .empty { margin: auto; padding: 28px 24px; max-width: 520px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--vs-text-2); text-align: center; }
+  .empty h3 { margin: 4px 0 0; color: var(--vs-text); font-size: 17px; letter-spacing: -0.01em; }
+  .empty p { margin: 0; line-height: 1.5; }
+  .empty .big { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text-2); }
+  .empty .big.bad { color: var(--bad); } .empty .big.warn { color: var(--warn); }
+  .card { display: flex; flex-direction: column; gap: 10px; width: min(420px, 100%); padding: 16px; border-radius: 18px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); text-align: left; }
+  .card h4 { margin: 0; color: var(--vs-text); font-size: 14px; }
 
-  .bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  /* Welcome: what to do first */
+  .welcome { max-width: 560px; gap: 14px; }
+  .welcome .logo { width: 64px; height: 64px; border-radius: 18px; }
+  .welcome h1 { margin: 4px 0 0; color: var(--vs-text); font-size: 24px; letter-spacing: -0.015em; }
+  .steps { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px; border-radius: 18px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); text-align: left; }
+  .step { display: flex; gap: 12px; padding: 10px; border-radius: 12px; }
+  .step + .step { box-shadow: inset 0 1px 0 var(--vs-separator); border-radius: 0 0 12px 12px; }
+  .step-n { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; background: var(--vs-fill-2); color: var(--vs-text-2); font-size: 12px; font-weight: 700; }
+  .step-n.done { background: var(--ok); color: #fff; }
+  .step-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; color: var(--vs-text-2); }
+  .step-body b { color: var(--vs-text); font-size: 13.5px; }
+  .welcome .machines { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px; border-radius: 18px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+
+  /* Toolbars, lists and tables */
+  .bar { display: flex; align-items: center; gap: 6px; padding: 0 14px 10px; flex-wrap: wrap; }
   .bar .grow { flex: 1; min-width: 120px; }
-  .crumbs { display: flex; flex-wrap: wrap; gap: 1px; align-items: center; }
-  .crumbs button { background: none; border: none; color: #8db4ff; padding: 2px 5px; border-radius: 5px; }
-  .crumbs button:hover { background: var(--panel3); }
-  .scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
-  .scroll.drag { outline: 2px dashed var(--accent); outline-offset: -6px; background: rgba(91, 141, 239, .06); }
-  table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  table.grid th { position: sticky; top: 0; z-index: 1; background: var(--panel); color: var(--muted); font-weight: 500; text-align: left; padding: 6px 10px; font-size: 12px; border-bottom: 1px solid var(--line); }
-  table.grid td { padding: 5px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .bar .hint { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .crumbs { display: flex; align-items: center; gap: 1px; height: 30px; padding: 0 6px; overflow: hidden; border-radius: 999px; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); white-space: nowrap; }
+  .crumbs button { flex-shrink: 0; max-width: 180px; padding: 2px 7px; overflow: hidden; border: 0; border-radius: 999px; background: none; color: var(--vs-text-2); text-overflow: ellipsis; }
+  .crumbs button:hover { background: var(--vs-fill-2); color: var(--vs-text); }
+  .crumbs button:last-child { color: var(--vs-text); font-weight: 600; }
+  .crumbs .sep { color: var(--vs-text-3); }
+  .bar .search { width: 180px; flex-shrink: 1; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; position: relative; margin: 0 10px; outline: none; }
+  .scroll:focus-visible { box-shadow: none; }
+  .drop-hint { position: absolute; inset: 6px; z-index: 4; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 2px dashed var(--accent); border-radius: 16px; background: var(--accent-soft); color: var(--vs-text); font-weight: 600; pointer-events: none; }
+  .scroll.drag .drop-hint { display: flex; }
+  table.grid { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+  /* Column headers sit above the scrolling rows, not over them (a backdrop blur doesn't reach the
+     glass behind this transparent page, so a sticky header would need an opaque band). The file list
+     keeps its header in its own table (.grid-head) with the same columns and scrollbar gutter. */
+  table.grid th { height: 30px; padding: 0 10px; color: var(--vs-text-3); font-size: 11.5px; font-weight: 600; text-align: left; box-shadow: inset 0 -1px 0 var(--vs-separator); }
+  .grid-head { flex: none; margin: 0 10px; overflow: hidden; scrollbar-gutter: stable; }
+  .files-list { scrollbar-gutter: stable; }
+  .files-list table.grid { margin-top: 4px; }
+  table.grid th button { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+  table.grid th button:hover, table.grid th button.on { color: var(--vs-text); }
+  table.grid td { height: 34px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+  table.grid tbody tr.item td:first-child { border-radius: 10px 0 0 10px; }
+  table.grid tbody tr.item td:last-child { border-radius: 0 10px 10px 0; }
   table.grid tr.item { cursor: default; }
-  table.grid tr.item:hover td { background: var(--panel2); }
-  table.grid tr.item.sel td { background: rgba(91, 141, 239, .16); }
-  table.grid td.num { text-align: right; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  table.grid td.nm .cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  table.grid td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  table.grid td.nm .cell > span:not(.ic) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table.grid tr.item:hover td { background: var(--vs-fill); }
+  table.grid tr.item.sel td { background: var(--accent-soft); }
+  table.grid tr.item.cursor td { box-shadow: inset 0 1px 0 var(--accent-rim), inset 0 -1px 0 var(--accent-rim); }
+  table.grid tr.item.cursor td:first-child { box-shadow: inset 1px 1px 0 var(--accent-rim), inset 0 -1px 0 var(--accent-rim); }
+  table.grid tr.item.cursor td:last-child { box-shadow: inset -1px 1px 0 var(--accent-rim), inset 0 -1px 0 var(--accent-rim); }
+  .scroll:not(:focus-within) table.grid tr.item.cursor td { box-shadow: none; }
+  table.grid td.num, table.grid th.num { text-align: right; }
+  table.grid td.num { color: var(--vs-text-2); font-variant-numeric: tabular-nums; }
+  table.grid td.nm .cell { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  table.grid td.nm .cell > span:not(.ic):not(.chip) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   table.grid td.act { text-align: right; }
-  table.grid td.act .btn { opacity: .35; }
-  table.grid tr.item:hover td.act .btn, table.grid tr.item.sel td.act .btn { opacity: 1; }
-  .folder { color: #f5b84b; } .filei { color: var(--muted); }
-  .status { display: flex; gap: 12px; align-items: center; padding: 5px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  table.grid td.act .icon-btn { display: inline-grid; margin-left: 2px; opacity: 0; vertical-align: middle; }
+  table.grid tr.item:hover td.act .icon-btn, table.grid tr.item.sel td.act .icon-btn, table.grid td.act .icon-btn:focus-visible { opacity: 1; }
+  table.grid.always td.act .icon-btn { opacity: 1; }
+  table.grid.always td.act { white-space: nowrap; text-align: right; }
+  table.grid td.act .btn { vertical-align: middle; }
+  .folder { color: var(--folder); } .ft-image { color: var(--ft-image); } .ft-code { color: var(--ft-code); } .ft-archive { color: var(--ft-archive); } .filei { color: var(--ft-text); }
+  .status { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 16px; color: var(--vs-text-3); font-size: 12px; box-shadow: inset 0 1px 0 var(--vs-separator); flex-wrap: wrap; }
   .status .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chip { display: inline-block; padding: 1px 7px; border-radius: 10px; background: var(--panel3); font-size: 11px; color: var(--muted); }
-  .st-Running { color: var(--ok); } .st-Stopped { color: var(--muted); } .st-Frozen, .st-Error { color: var(--warn); }
+  .status b { color: var(--vs-text-2); font-weight: 600; }
+  .progress { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; color: var(--vs-text-2); }
+  .progress .bar-track { width: 160px; height: 6px; flex-shrink: 0; overflow: hidden; border-radius: 999px; background: var(--vs-fill-2); }
+  .progress .bar-track i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.2s; }
+  .progress .bar-track.busy i { width: 35% !important; animation: slide 1.1s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  .progress span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; }
+  .state.Running .dot { background: var(--ok); } .state.Frozen .dot, .state.Error .dot { background: var(--warn); }
+  .state.busy { color: var(--vs-text-2); }
 
+  /* Terminals */
   .term-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .term-tabs { display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); overflow-x: auto; flex-shrink: 0; }
-  .term-tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); white-space: nowrap; cursor: pointer; font-size: 12px; }
-  .term-tab.on { border-color: var(--accent); background: var(--panel3); }
-  .term-tab .x { background: none; border: none; padding: 0 2px; color: var(--muted); display: inline-flex; }
-  .term-tab .x:hover { color: var(--text); }
-  .term-host { flex: 1; min-height: 0; position: relative; background: var(--term); }
-  .term { position: absolute; inset: 6px 4px 4px 8px; }
+  .term-tabs { display: flex; align-items: center; gap: 4px; padding: 0 14px 8px; overflow-x: auto; flex-shrink: 0; }
+  .term-tab { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 5px 0 11px; border-radius: 999px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text-2); font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .term-tab:hover { color: var(--vs-text); }
+  .term-tab.on { background: var(--vs-fill-3); color: var(--vs-text); font-weight: 500; }
+  .term-tab .x { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--vs-text-3); }
+  .term-tab .x:hover { background: var(--vs-fill-2); color: var(--vs-text); }
+  .term-host { flex: 1; min-height: 0; position: relative; margin: 0 10px 10px; overflow: hidden; border-radius: 14px; background: var(--term-bg); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  .term-host > .empty { position: absolute; inset: 0; margin: auto; height: fit-content; }
+  .term { position: absolute; inset: 10px 6px 6px 12px; }
+  .term .xterm-viewport { background: transparent !important; }
   .term[hidden] { display: none; }
   .term-gone { position: absolute; right: 14px; bottom: 12px; z-index: 3; }
 
-  .mon { padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 12px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-  .tile { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .tile .k { color: var(--muted); font-size: 11.5px; }
-  .tile .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tile .sub { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .meter { height: 6px; border-radius: 3px; background: var(--panel3); overflow: hidden; }
-  .meter i { display: block; height: 100%; border-radius: 3px; background: #3987e5; }
-  .meter.hi i { background: var(--warn); } .meter.full i { background: var(--danger); }
+  /* Monitor */
+  .mon { display: flex; flex-direction: column; gap: 10px; padding: 0 4px 14px; }
+  .mon { container-type: inline-size; }
+  .tiles { display: grid; grid-template-columns: repeat(var(--half, 3), minmax(0, 1fr)); gap: 10px; }
+  @container (min-width: 900px) { .tiles { grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); } }
+  @container (max-width: 440px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 13px 11px; border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  .tile .k { color: var(--vs-text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+  .tile .v { overflow: hidden; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
+  .tile .sub { overflow: hidden; color: var(--vs-text-2); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+  .meter { height: 6px; overflow: hidden; border-radius: 999px; background: var(--vs-fill-2); }
+  .meter i { display: block; height: 100%; border-radius: 999px; background: var(--series-1); }
+  .meter.hi i { background: var(--meter-hi); } .meter.full i { background: var(--meter-full); }
   .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-  .chart { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px 22px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .chart { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 14px 24px; border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
   .chart-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .chart-head .now { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
-  .legend { display: flex; gap: 12px; color: var(--muted); font-size: 11.5px; }
-  .legend i { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 5px; border-radius: 1px; }
+  .chart-head .now { margin-left: auto; color: var(--vs-text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 12px; color: var(--vs-text-2); font-size: 11.5px; flex-wrap: wrap; }
+  .legend b { color: var(--vs-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .legend i { display: inline-block; width: 12px; height: 2px; margin-right: 5px; border-radius: 1px; vertical-align: middle; }
   .plot { position: relative; height: 118px; margin-left: 46px; cursor: crosshair; }
   .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .plot .ylab { position: absolute; right: calc(100% + 6px); font-size: 10.5px; color: var(--muted); white-space: nowrap; transform: translateY(-50%); }
-  .plot .xlab { position: absolute; top: calc(100% + 4px); font-size: 10.5px; color: var(--muted); white-space: nowrap; }
-  .plot .cross { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.35); pointer-events: none; }
-  .plot .tip { position: absolute; top: 2px; z-index: 2; background: rgba(12,14,19,.95); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 12px; pointer-events: none; white-space: nowrap; }
-  .plot .tip .key { display: inline-block; width: 10px; height: 2px; margin-right: 6px; vertical-align: middle; border-radius: 1px; }
-  .cores { display: flex; gap: 3px; align-items: flex-end; height: 40px; }
-  .cores span { flex: 1; min-width: 4px; background: #3987e5; border-radius: 3px 3px 0 0; min-height: 2px; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .seg button { background: none; border: none; padding: 4px 10px; color: var(--muted); font-size: 12px; }
-  .seg button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
+  .plot .ylab { position: absolute; right: calc(100% + 6px); color: var(--vs-text-3); font-size: 10.5px; white-space: nowrap; transform: translateY(-50%); }
+  .plot .xlab { position: absolute; top: calc(100% + 5px); color: var(--vs-text-3); font-size: 10.5px; white-space: nowrap; }
+  .plot .cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--chart-cross); pointer-events: none; }
+  .plot .tip { position: absolute; top: 2px; z-index: 2; padding: 6px 10px; border-radius: 10px; background: var(--vs-menu-bg); box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 8px 24px rgba(0, 0, 0, 0.25); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); font-size: 12px; white-space: nowrap; pointer-events: none; }
+  .plot .tip .key { display: inline-block; width: 10px; height: 2px; margin-right: 6px; border-radius: 1px; vertical-align: middle; }
+  .cores { display: flex; flex: 1; align-items: flex-end; gap: 3px; min-height: 44px; }
+  .cores span { flex: 1; min-width: 4px; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--series-1); }
+  .seg { display: inline-flex; padding: 2px; border-radius: 999px; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  .seg button { height: 24px; padding: 0 11px; border: 0; border-radius: 999px; background: none; color: var(--vs-text-2); font-size: 12px; font-weight: 500; }
+  .seg button[aria-pressed="true"] { background: var(--vs-fill-3); color: var(--vs-text); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
 
-  .dl { border: 1px dashed #3a4160; border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; text-align: left; background: var(--panel2); width: 100%; }
-  .dl b { font-size: 13px; }
+  /* The bridge download */
+  .dl { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 12px 14px; border-radius: 14px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); text-align: left; }
+  .dl b { color: var(--vs-text); font-size: 13px; }
   .dl .row { justify-content: flex-start; }
-  .dl a.btn { text-decoration: none; color: var(--text); }
   .dl a.btn.primary { color: #fff; }
-  .dl .sha { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; cursor: copy; background: none; border: none; padding: 0; text-align: left; }
-  .dl .sha:hover { color: var(--text); }
-  .overlay { position: fixed; inset: 0; background: rgba(5,7,12,.62); display: grid; place-items: center; z-index: 50; padding: 14px; }
-  .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; max-height: 92vh; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
-  .modal-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 14px; }
-  .modal-head .grow { flex: 1; }
-  .modal-body { padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-  .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-  .field input, .field select, .field textarea { color: var(--text); font-size: 13px; }
-  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px; }
-  .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .row.end { justify-content: flex-end; }
-  .hint { color: var(--muted); font-size: 12px; }
-  .err { color: var(--danger); font-size: 12px; }
+  .dl .sha { padding: 0; border: 0; background: none; color: var(--vs-text-3); font-family: var(--mono); font-size: 10.5px; text-align: left; overflow-wrap: anywhere; cursor: copy; }
+  .dl .sha:hover { color: var(--vs-text-2); }
+
+  /* Dialogs, menus, toasts */
+  .overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.22); animation: fade 0.12s ease-out; }
+  @keyframes fade { from { opacity: 0; } }
+  .modal { display: flex; flex-direction: column; max-height: calc(100vh - 32px); border-radius: 20px; background: var(--vs-dialog-bg); -webkit-backdrop-filter: blur(40px) saturate(170%); backdrop-filter: blur(40px) saturate(170%); box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 24px 60px rgba(0, 0, 0, 0.4); animation: pop 0.16s var(--vs-ease); }
+  @keyframes pop { from { opacity: 0; transform: scale(0.97); } }
+  .modal-head { display: flex; align-items: center; gap: 8px; padding: 16px 16px 4px 20px; font-size: 15px; font-weight: 600; }
+  .modal-head .grow { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .modal-body { display: flex; flex-direction: column; gap: 12px; padding: 10px 20px 20px; overflow-y: auto; }
+  .modal-body p { margin: 0; color: var(--vs-text-2); line-height: 1.5; }
+  .field { display: flex; flex-direction: column; gap: 5px; color: var(--vs-text-2); font-size: 12px; font-weight: 500; }
+  .field input, .field select, .field textarea { font-size: 13px; font-weight: 400; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 10px; }
+  .check { display: flex; align-items: center; gap: 10px; color: var(--vs-text); font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .row.end { justify-content: flex-end; margin-top: 4px; }
+  .hint { color: var(--vs-text-3); font-size: 12px; line-height: 1.5; }
+  .err { color: var(--bad-text); font-size: 12px; }
+  .err:empty { display: none; }
   .ok-text { color: var(--ok); font-size: 12px; }
-  .fp { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow-wrap: anywhere; }
-  .list { display: flex; flex-direction: column; }
-  .list .li { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-bottom: 1px solid var(--line); }
-  .list .li.click { cursor: pointer; } .list .li.click:hover { background: var(--panel2); }
-  .list .li .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .editor { width: 100%; min-height: 360px; height: 58vh; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre; tab-size: 4; background: var(--term); }
-  #toasts { position: fixed; right: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 8px; z-index: 90; pointer-events: none; }
-  .toast { background: var(--panel3); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 12px; max-width: 360px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
-  .toast.ok { border-left-color: var(--ok); } .toast.bad { border-left-color: var(--danger); } .toast.warn { border-left-color: var(--warn); }
+  .fp { padding: 9px 12px; border-radius: 10px; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+  .list { display: flex; flex-direction: column; padding: 4px; border-radius: 14px; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  .list .li { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 10px; }
+  .list .li.click { cursor: pointer; } .list .li.click:hover { background: var(--vs-fill-2); }
+  .list .li .grow { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .list .empty-li { padding: 10px; color: var(--vs-text-3); font-size: 12px; }
+  .editor { width: 100%; min-height: 340px; height: 58vh; padding: 12px 14px; border-radius: 12px; font: 12.5px/1.55 var(--mono); white-space: pre; tab-size: 4; resize: none; }
+  .menu { position: fixed; z-index: 80; min-width: 200px; max-width: 300px; padding: 5px; border-radius: 14px; outline: none; background: var(--vs-menu-bg); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%); box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 16px 44px rgba(0, 0, 0, 0.32); animation: fade 0.1s ease-out; }
+  .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--vs-text); font-size: 13px; text-align: left; }
+  .menu-item .ic { color: var(--vs-text-2); }
+  .menu-item.danger { color: var(--bad); } .menu-item.danger .ic { color: var(--bad); }
+  .menu-item:hover:not(:disabled), .menu-item:focus-visible { outline: none; box-shadow: none; background: var(--accent); color: #fff; }
+  .menu-item:hover:not(:disabled) .ic, .menu-item:focus-visible .ic { color: #fff; }
+  .menu-item:disabled { opacity: 0.38; cursor: default; }
+  .menu-item .label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .menu-sep { height: 1px; margin: 4px 8px; background: var(--vs-separator); }
+  #toasts { position: fixed; left: 50%; bottom: 16px; z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 8px; transform: translateX(-50%); pointer-events: none; }
+  .toast { display: flex; align-items: center; gap: 10px; max-width: min(460px, calc(100vw - 32px)); padding: 9px 10px 9px 14px; border-radius: 999px; background: var(--vs-menu-bg); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%); box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 10px 30px rgba(0, 0, 0, 0.28); pointer-events: auto; animation: pop 0.18s var(--vs-ease); }
+  .toast > .ic { color: var(--accent); }
+  .toast.ok > .ic { color: var(--ok); } .toast.bad > .ic { color: var(--bad); } .toast.warn > .ic { color: var(--warn); }
+  .toast .msg { flex: 1; min-width: 0; padding-right: 4px; line-height: 1.4; }
+  .toast:not(:has(.btn)) { padding-right: 16px; }
 
   /* Narrow windows: the machine list slides over the content. */
-  body.narrow #side { position: absolute; inset: 0 auto 0 0; z-index: 20; width: min(280px, 86vw); box-shadow: 0 10px 40px rgba(0,0,0,.5); transform: translateX(-102%); transition: transform .15s; }
+  body.narrow #side { position: absolute; inset: 0 auto 0 0; z-index: 20; width: min(280px, 86vw); background: var(--vs-dialog-bg); -webkit-backdrop-filter: blur(40px); backdrop-filter: blur(40px); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35); transform: translateX(-102%); transition: transform 0.18s var(--vs-ease); }
   body.narrow.side-open #side { transform: none; }
-  body.narrow #menu-btn { display: inline-flex; }
+  body.narrow #menu-btn { display: grid; }
   body.narrow .head .who { min-width: 100px; }
   body.narrow table.grid .wide { display: none; }
+  body.narrow .bar .search { width: 130px; }
 </style>
 </head>
 <body>
 <div id="app">
   <aside id="side">
     <div class="side-head"><div class="logo" id="logo"></div><div><div class="title">Remote Machines</div><div class="small muted">SSH through a bridge</div></div></div>
-    <div class="bridge" id="bridge" title="SSH bridge settings"></div>
-    <div class="sec"><span>Machines</span><button class="btn ghost sm" id="add-btn" title="Add a machine"></button></div>
+    <button type="button" class="bridge" id="bridge" title="SSH bridge settings"></button>
+    <div class="sec"><span>Machines</span><button type="button" class="icon-btn sm" id="add-btn" title="Add a machine" aria-label="Add a machine"></button></div>
+    <label class="search side-search" id="side-search" hidden></label>
     <div id="conns"></div>
   </aside>
   <section id="main"></section>
@@ -242,6 +470,10 @@ const ICONS = {
   folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
   folderPlus: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>',
   file: '<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>',
+  fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
+  code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+  archive: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5" rx="1"/><line x1="10" y1="12" x2="14" y2="12"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
   trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
@@ -251,8 +483,8 @@ const ICONS = {
   terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
   box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
   power: '<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>',
-  play: '<polygon points="5 3 19 12 5 21 5 3"/>',
-  stop: '<rect x="5" y="5" width="14" height="14" rx="1"/>',
+  play: '<polygon points="6 4 19 12 6 20 6 4"/>',
+  stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
   rotate: '<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
   key: '<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
@@ -261,20 +493,39 @@ const ICONS = {
   save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>',
   laptop: '<rect x="3" y="4" width="18" height="12" rx="2"/><line x1="2" y1="20" x2="22" y2="20"/>',
   activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  search: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+  chevronDown: '<polyline points="6 9 12 15 18 9"/>',
+  chevronUp: '<polyline points="18 15 12 9 6 15"/>',
+  chevronRight: '<polyline points="9 18 15 12 9 6"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+  loader: '<path d="M21 12a9 9 0 1 1-6.22-8.56"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  logIn: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>',
 };
 function ic(name, size = 16, cls) {
   const s = h('span', { class: 'ic' + (cls ? ' ' + cls : '') });
   s.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
   return s;
 }
-function toast(text, kind) {
-  const el = h('div', { class: 'toast ' + (kind || '') }, text);
+const TOAST_ICON = { ok: 'check', bad: 'alert', warn: 'alert' };
+/** A short message at the bottom; `action` ({ label, run }) adds a button, e.g. "Show" after a copy. */
+function toast(text, kind, action) {
+  const el = h('div', { class: 'toast ' + (kind || ''), role: kind === 'bad' ? 'alert' : 'status' },
+    ic(TOAST_ICON[kind] || 'info', 16), h('span', { class: 'msg' }, text),
+    action ? h('button', { type: 'button', class: 'btn sm', onclick: () => { el.remove(); action.run(); } }, action.label) : null);
   $('#toasts').append(el);
-  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : 4000);
+  while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove();
+  setTimeout(() => el.remove(), kind === 'bad' ? 8000 : action ? 7000 : 4000);
 }
 const errText = (e) => (e && e.message) || String(e);
 /** replaceChildren, skipping null / false like h() does. */
 const fill = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((k) => k != null && k !== false));
+const plural = (n, word, many = word + 's') => `${n.toLocaleString()} ${n === 1 ? word : many}`;
 
 const toBase64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 const fromBase64 = (data) => { const b = atob(data); const out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return out; };
@@ -698,34 +949,84 @@ function onSessionChange(s) {
 // ════════════════════════════════════════════════════════════════════════════
 // 5. Rendering
 // ════════════════════════════════════════════════════════════════════════════
-const DOT = { online: 'ok', connecting: 'warn', 'needs-login': 'warn', error: 'bad', 'host-key-changed': 'bad' };
+const DOT = { online: 'ok', connecting: 'warn pulse', 'needs-login': 'warn', error: 'bad', 'host-key-changed': 'bad' };
 const statusDot = (status) => h('span', { class: 'dot ' + (DOT[status] || '') });
 const STATUS_TEXT = { offline: 'Not connected', connecting: 'Connecting…', online: 'Connected', 'needs-login': 'Sign-in needed', 'host-key-changed': 'Host key changed', error: 'Could not connect' };
+const STATUS_TONE = { online: 'ok', connecting: 'warn', 'needs-login': 'warn', error: 'bad', 'host-key-changed': 'bad' };
 const addressOf = (c) => `${c.username}@${c.host}${c.port && c.port !== 22 ? ':' + c.port : ''}`;
+const sshCommand = (c) => `ssh ${c.port && c.port !== 22 ? `-p ${c.port} ` : ''}${c.username}@${c.host}`;
+const osLabel = (info) => (info ? `${info.os || ''}${info.arch ? ' ' + info.arch : ''}`.trim() : '');
+const reconnect = (s) => { s.status = 'offline'; s.connect(); };
+async function copyText(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done || 'Copied', 'ok'); }
+  catch (_) { toast(text); }
+}
+
+/** A coloured tile with the machine's initial (the hue follows the host name), with an optional status dot. */
+const hueOf = (s) => { let x = 7; for (const ch of String(s)) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return x % 360; };
+function avatar(c, status, large) {
+  const hue = hueOf(c.host);
+  return h('span', { class: 'avatar' + (large ? ' lg' : ''), 'aria-hidden': 'true', style: { background: `linear-gradient(160deg, hsl(${hue} 62% 58%), hsl(${(hue + 28) % 360} 56% 40%))` } },
+    (c.name || c.host || '?').trim().charAt(0).toUpperCase(), status ? statusDot(status) : null);
+}
 
 function renderBridge() {
   const el = $('#bridge');
   const s = bridge.state;
-  const dot = h('span', { class: 'dot ' + (s === 'ok' ? 'ok' : s === 'checking' ? 'warn' : 'bad') });
+  const dot = h('span', { class: 'dot ' + (s === 'ok' ? 'ok' : s === 'checking' ? 'warn pulse' : 'bad') });
   const text = s === 'ok' ? `Bridge ${bridge.info?.version || ''}`.trim() : s === 'checking' ? 'Checking the bridge…' : s === 'forbidden' ? 'Bridge refuses this site' : 'No bridge';
   const older = s === 'ok' && bridgeDownload && bridge.info?.version && compareVersions(bridge.info.version, bridgeDownload.version) < 0;
-  fill(el, h('div', { class: 'row1' }, dot, text, bridge.info?.token ? h('span', { class: 'chip', title: 'This bridge needs its access token' }, 'token') : null, older ? h('span', { class: 'chip', title: `Version ${bridgeDownload.version} is available` }, 'update') : null),
-    h('div', { class: 'addr' }, s === 'down' || s === 'forbidden' ? (s === 'down' ? 'Click to get it' : `Start it with --origin ${location.origin}`) : settings.bridgeUrl));
+  fill(el, h('div', { class: 'row1' }, dot, h('span', { style: { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, text),
+    bridge.info?.token ? h('span', { class: 'chip', title: 'This bridge needs its access token' }, 'token') : null,
+    older ? h('span', { class: 'chip accent', title: `Version ${bridgeDownload.version} is available` }, 'update') : null),
+  h('div', { class: 'addr' }, s === 'down' ? 'Not running · click to get it' : s === 'forbidden' ? `Start it with --origin ${location.origin}` : settings.bridgeUrl));
 }
 
+let sideQuery = '';
+function connSub(c, s) {
+  const status = s ? s.status : 'offline';
+  if (status === 'connecting') return ['Connecting…', ''];
+  if (status === 'needs-login') return ['Sign-in needed', 'warn'];
+  if (status === 'error') return ['Could not connect', 'bad'];
+  if (status === 'host-key-changed') return ['Host key changed', 'bad'];
+  if (status === 'offline' && s?.error) return ['Reconnecting…', 'warn'];
+  return [addressOf(c), ''];
+}
 function renderSide() {
   const list = $('#conns');
+  const search = $('#side-search');
+  search.hidden = conns.length <= 6;
+  if (search.hidden && sideQuery) sideQuery = '';
   if (!conns.length) {
-    fill(list, h('div', { class: 'hint', style: { padding: '8px' } }, 'No machines yet.'));
+    fill(list, h('div', { class: 'side-empty' }, 'No machines yet. ', h('button', { type: 'button', class: 'link', onclick: () => editConnection(null) }, 'Add one'), ' to open its terminals and files here.'));
     return;
   }
-  fill(list, ...conns.map((c) => {
+  const q = sideQuery.trim().toLowerCase();
+  const shown = q ? conns.filter((c) => `${c.name} ${addressOf(c)}`.toLowerCase().includes(q)) : conns;
+  fill(list, shown.map((c) => {
     const s = live.get(c.id)?.session;
-    return h('div', { class: 'conn' + (c.id === selectedId ? ' active' : ''), title: s ? STATUS_TEXT[s.status] : STATUS_TEXT.offline, onclick: () => select(c.id) },
-      ic('server', 16, 'muted'),
-      h('div', { class: 'txt' }, h('span', { class: 'name' }, c.name), h('span', { class: 'addr' }, addressOf(c))),
-      statusDot(s ? s.status : 'offline'));
-  }));
+    const status = s ? s.status : 'offline';
+    const [sub, tone] = connSub(c, s);
+    return h('button', {
+      type: 'button', class: 'conn' + (c.id === selectedId ? ' active' : ''), 'data-id': c.id, title: `${c.name} · ${STATUS_TEXT[status]}`,
+      onclick: () => select(c.id),
+      oncontextmenu: (e) => { e.preventDefault(); showMenu(machineMenu(c), { x: e.clientX, y: e.clientY }); },
+    }, avatar(c, status === 'offline' && !s?.error ? null : status === 'offline' ? 'connecting' : status), h('div', { class: 'txt' }, h('span', { class: 'name' }, c.name), h('span', { class: 'addr ' + tone }, sub)));
+  }), shown.length ? null : h('div', { class: 'side-empty' }, `No machine matches “${sideQuery.trim()}”.`));
+}
+
+function machineMenu(c) {
+  const s = stateOf(c).session;
+  const on = s.status === 'online' || s.status === 'connecting';
+  return [
+    on ? { label: 'Disconnect', icon: 'power', run: () => s.close() } : { label: 'Connect', icon: 'power', run: () => { select(c.id); reconnect(s); } },
+    'sep',
+    { label: 'Edit…', icon: 'pencil', run: () => editConnection(c) },
+    { label: 'Duplicate…', icon: 'copy', run: () => editConnection(c, { duplicate: true }) },
+    { label: 'Copy SSH Command', icon: 'terminal', run: () => copyText(sshCommand(c), `Copied: ${sshCommand(c)}`) },
+    'sep',
+    { label: 'Remove…', icon: 'trash', danger: true, run: () => removeConnection(c) },
+  ];
 }
 
 function select(id) {
@@ -740,93 +1041,200 @@ function select(id) {
   renderMain();
 }
 
+let windowTitle = '';
+function setWindowTitle(c) {
+  const t = c ? `${c.name} — Remote Machines` : 'Remote Machines';
+  if (t === windowTitle) return;
+  windowTitle = t;
+  document.title = t;
+  try { PLAT?.getService?.('props')?.setTitle?.(t); } catch (_) {}
+}
+
 function renderMain() {
   const main = $('#main');
-  const menu = h('button', { class: 'btn ghost sm', id: 'menu-btn', title: 'Machines', onclick: () => document.body.classList.toggle('side-open') }, ic('menu'));
+  const menuBtn = h('button', { type: 'button', class: 'icon-btn', id: 'menu-btn', title: 'Machines', 'aria-label': 'Machines', onclick: () => document.body.classList.toggle('side-open') }, ic('menu', 16));
   const c = current();
+  setWindowTitle(c);
   if (!c) {
-    const noBridge = bridge.state === 'down' || bridge.state === 'forbidden';
-    fill(main, h('div', { class: 'head' }, menu, h('div', { class: 'who' }, h('b', {}, 'Remote Machines'))),
-      h('div', { class: 'empty' },
-        h('div', { class: 'logo', style: { width: '48px', height: '48px' } }, ic('server', 26)),
-        h('h3', {}, conns.length ? 'Pick a machine on the left' : 'Reach your machines over SSH'),
-        h('div', {}, 'Terminals on the machine or inside its LXD containers, and a file browser that copies to and from Files. Nothing is installed on the machines.'),
-        noBridge ? h('div', {}, 'First start the SSH bridge on your computer (it listens on ', h('code', {}, DEFAULT_BRIDGE), ').') : null,
-        noBridge ? downloadBox() : null,
-        h('div', { class: 'row', style: { justifyContent: 'center' } },
-          h('button', { class: 'btn primary', onclick: () => editConnection(null) }, ic('plus', 14), 'Add a machine'),
-          h('button', { class: 'btn', onclick: () => openBridgeSettings() }, ic('link', 14), 'Bridge settings'))));
+    fill(main, narrowHead(menuBtn), welcomeScreen());
     return;
   }
   const st = stateOf(c);
   const s = st.session;
   const online = s.status === 'online';
   const info = s.info;
-  const head = h('div', { class: 'head' }, menu,
-    h('div', { class: 'who' }, h('b', {}, c.name), h('span', {}, [addressOf(c), online && info ? `${info.os}${info.arch ? ' ' + info.arch : ''} · folder ${info.root}` : STATUS_TEXT[s.status]].join(' · '))),
-    statusDot(s.status),
-    online || s.status === 'connecting' ? h('button', { class: 'btn sm', onclick: () => s.close() }, ic('power', 13), 'Disconnect') : h('button', { class: 'btn sm primary', onclick: () => { s.status = 'offline'; s.connect(); } }, ic('power', 13), 'Connect'),
-    h('button', { class: 'btn sm ghost', title: 'Edit this machine', onclick: () => editConnection(c) }, ic('pencil', 14)),
-    h('button', { class: 'btn sm ghost danger', title: 'Remove this machine', onclick: () => removeConnection(c) }, ic('trash', 14)));
-  const notices = [];
-  if (online && st.mount?.mounted) notices.push(h('div', { class: 'notice', style: { borderLeftColor: 'var(--ok)', flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' } },
-    ic('folder', 15, 'folder'), h('span', { style: { flex: 1, minWidth: '200px' } }, 'In Files at ', h('code', {}, st.mount.path), st.mount.pending ? ` · sending ${st.mount.pending} change${st.mount.pending === 1 ? '' : 's'}…` : ''),
-    h('button', { class: 'btn sm', onclick: () => openInFiles(st.mount.path) }, ic('folder', 13), 'Open in Files')));
-  if (s.status === 'needs-login') notices.push(signInNotice(c, st));
-  if (s.status === 'host-key-changed' && s.hostKeyChange) notices.push(h('div', { class: 'notice bad' },
-    h('b', {}, `The host key of ${c.host} has changed`),
-    h('div', { class: 'hint' }, 'Someone could be intercepting the connection, or the machine was reinstalled. Only continue if you know why.'),
-    h('div', { class: 'small muted' }, 'Trusted before:'), h('div', { class: 'fp' }, s.hostKeyChange.trusted || '(unknown)'),
-    h('div', { class: 'small muted' }, `Now (${s.hostKeyChange.type}):`), h('div', { class: 'fp' }, s.hostKeyChange.fingerprint),
-    h('div', { class: 'row' }, h('button', { class: 'btn danger', onclick: async () => { if (await trustHostKey(c, s.hostKeyChange, true)) { s.status = 'offline'; s.connect(); } } }, 'Trust the new key…'))));
-  if (s.status === 'error' || (s.status === 'offline' && s.error)) notices.push(h('div', { class: 'notice' + (s.status === 'error' ? ' bad' : '') }, h('div', {}, s.error), s.status === 'error' ? h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => { s.status = 'offline'; s.connect(); } }, 'Try again'), h('button', { class: 'btn sm ghost', onclick: () => openBridgeSettings() }, bridge.state === 'down' ? 'Get the bridge' : 'Bridge settings')) : null));
-  const tabBtn = (id, label, icon, disabled) => h('button', { class: st.tab === id ? 'on' : '', disabled, onclick: () => { st.tab = id; renderMain(); if (id === 'containers' && online && st.cts.list === null) loadContainers(c); } }, ic(icon, 13), ' ', label);
-  const tabs = h('div', { class: 'tabs' },
+  const mounted = online && st.mount?.mounted;
+  const sub = [addressOf(c), ...(online && info ? [osLabel(info), `folder ${info.root}`] : [STATUS_TEXT[s.status]])].filter(Boolean).join(' · ');
+  const head = h('div', { class: 'head' }, menuBtn, avatar(c, null, true),
+    h('div', { class: 'who' }, h('b', {}, c.name), h('span', { title: sub }, sub)),
+    h('div', { class: 'acts' },
+      mounted ? h('button', {
+        type: 'button', class: 'btn sm', title: `${st.mount.path} in Files` + (st.mount.pending ? ` · ${plural(st.mount.pending, 'change')} on the way to ${c.name}` : ''),
+        onclick: () => revealInFiles(st, st.tab === 'files' ? st.files.path : '/'),
+      }, st.mount.pending ? ic('loader', 14, 'spin') : ic('folder', 14, 'folder'), st.mount.pending ? `Sending ${st.mount.pending}…` : 'Open in Files') : null,
+      h('span', { class: 'pill ' + (STATUS_TONE[s.status] || '') }, statusDot(s.status), STATUS_TEXT[s.status]),
+      online || s.status === 'connecting'
+        ? h('button', { type: 'button', class: 'btn sm', onclick: () => s.close() }, ic('power', 13), 'Disconnect')
+        : h('button', { type: 'button', class: 'btn sm primary', onclick: () => reconnect(s) }, ic('power', 13), 'Connect'),
+      h('button', { type: 'button', class: 'icon-btn', title: 'More', 'aria-label': 'More', onclick: (e) => showMenu(machineMenu(c), { anchor: e.currentTarget }) }, ic('more', 16))));
+  const tabBtn = (id, label, icon, disabled, count) => h('button', {
+    type: 'button', class: st.tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(st.tab === id), disabled,
+    onclick: () => { st.tab = id; renderMain(); if (id === 'containers' && online && st.cts.list === null) loadContainers(c); if (id === 'terminal') st.terms.active?.term.focus(); },
+  }, ic(icon, 14), label, count ? h('span', { class: 'count' }, String(count)) : null);
+  const tabs = h('div', { class: 'tabs', role: 'tablist' },
     tabBtn('files', 'Files', 'folder', !online),
-    tabBtn('terminal', `Terminal${st.terms.list.length ? ` (${st.terms.list.length})` : ''}`, 'terminal', !online && !st.terms.list.length),
+    tabBtn('terminal', 'Terminal', 'terminal', !online && !st.terms.list.length, st.terms.list.length),
     tabBtn('containers', 'Containers', 'box', !online),
     tabBtn('monitor', 'Monitor', 'activity', !online));
   if (st.tab !== 'monitor') stopMonitor(st);
+  if (s.status !== 'needs-login') st.signin = null;
+  const notices = [];
   let pane;
-  if (st.tab === 'terminal') pane = terminalPane(c, st);
-  else if (!online) pane = h('div', { class: 'pane' }, s.status === 'connecting' ? h('div', { class: 'empty' }, s.error || 'Connecting…') : h('div', { class: 'empty' }, 'Connect to browse files, open terminals and see its containers.'));
-  else if (st.tab === 'containers') pane = containersPane(c, st);
-  else if (st.tab === 'monitor') pane = monitorPane(c, st);
-  else pane = filesPane(c, st);
+  if (online) pane = st.tab === 'terminal' ? terminalPane(c, st) : st.tab === 'containers' ? containersPane(c, st) : st.tab === 'monitor' ? monitorPane(c, st) : filesPane(c, st);
+  else if (st.tab === 'terminal' && st.terms.list.length) { notices.push(statusNotice(c, st)); pane = terminalPane(c, st); }
+  else pane = statusScreen(c, st);
   fill(main, head, notices, tabs, pane);
   if (st.tab === 'terminal') fitActive(st);
 }
+/** The header row is only needed in narrow windows (it holds the button that shows the machine list). */
+/** A narrow window shows the machine list as a drawer: the head keeps the button that opens it. */
+const narrowHead = (menuBtn) => (document.body.classList.contains('narrow') ? h('div', { class: 'head' }, menuBtn) : null);
 
-function signInNotice(c, st) {
-  const pass = h('input', { type: 'password', placeholder: c.auth === 'key' ? 'Key passphrase (if any)' : 'Password', autocomplete: 'current-password' });
-  const key = c.auth === 'key' ? h('textarea', { rows: 4, placeholder: '-----BEGIN OPENSSH PRIVATE KEY-----', class: 'mono', spellcheck: 'false' }) : null;
+/** What to do first: start the bridge, then add a machine. */
+function welcomeScreen() {
+  const b = bridge.state;
+  const ok = b === 'ok';
+  const addr = h('code', {}, settings.bridgeUrl || DEFAULT_BRIDGE);
+  const step1 = h('div', { class: 'step' },
+    h('span', { class: 'step-n' + (ok ? ' done' : '') }, ok ? ic('check', 13) : '1'),
+    h('div', { class: 'step-body' },
+      h('b', {}, ok ? `The SSH bridge is running (${bridge.info?.version || 'version unknown'})` : b === 'checking' ? 'Looking for the SSH bridge…' : b === 'forbidden' ? 'The SSH bridge refuses this site' : 'Start the SSH bridge on your computer'),
+      h('span', {}, ok ? ['At ', addr, '. It opens the SSH connections for this app and installs nothing on your machines.']
+        : b === 'forbidden' ? ['It runs at ', addr, ' but only accepts other sites. Restart it with ', h('code', {}, `--origin ${location.origin}`), '.']
+        : ['A browser can\'t open SSH connections itself, so a small bridge does it. This app looks for it at ', addr, '.']),
+      b === 'down' ? downloadBox() : null,
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'btn sm', onclick: () => openBridgeSettings() }, ic('link', 13), 'Bridge Settings…'),
+        ok ? null : h('button', { type: 'button', class: 'btn sm ghost', onclick: () => checkBridge() }, ic('refresh', 13), 'Check Again'))));
+  const step2 = h('div', { class: 'step' },
+    h('span', { class: 'step-n' + (conns.length ? ' done' : '') }, conns.length ? ic('check', 13) : '2'),
+    h('div', { class: 'step-body' },
+      h('b', {}, conns.length ? 'Pick a machine on the left' : 'Add a machine'),
+      h('span', {}, conns.length ? 'Or add another one.' : 'Its address (user@host) and how to sign in: a password, a private key or the SSH agent of the bridge’s computer.'),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn sm' + (ok ? ' primary' : ''), onclick: () => editConnection(null) }, ic('plus', 13), 'Add a Machine…'))));
+  return h('div', { class: 'pane' }, h('div', { class: 'scroll' }, h('div', { class: 'empty welcome' },
+    h('div', { class: 'logo' }, ic('server', 30)),
+    h('h1', {}, 'Remote Machines'),
+    h('p', {}, 'Terminals, files, containers and live load of your machines over SSH. A connected machine is also a folder in Files.'),
+    h('div', { class: 'steps' }, step1, step2))));
+}
+
+/** The pane while a machine isn't connected: what's going on and what to do. */
+function statusScreen(c, st) {
+  const s = st.session;
+  const wrap = (...kids) => h('div', { class: 'pane' }, h('div', { class: 'scroll' }, h('div', { class: 'empty' }, ...kids)));
+  if (s.status === 'connecting') return wrap(h('div', { class: 'big' }, ic('loader', 26, 'spin')), h('h3', {}, `Connecting to ${c.name}…`), h('p', {}, s.error || `${addressOf(c)} through the bridge at ${settings.bridgeUrl}`));
+  if (s.status === 'needs-login') {
+    // Kept while the state lasts, so a redraw doesn't drop what's typed.
+    if (!st.signin || st.signin.why !== s.error) st.signin = { why: s.error, el: signInCard(c, st) };
+    return wrap(st.signin.el);
+  }
+  if (s.status === 'host-key-changed' && s.hostKeyChange) return wrap(hostKeyChangedCard(c, s));
+  if (s.status === 'error') {
+    return wrap(h('div', { class: 'big bad' }, ic('alert', 26)), h('h3', {}, `Couldn't connect to ${c.name}`), h('p', {}, s.error || 'Could not connect.'),
+      h('div', { class: 'row', style: { justifyContent: 'center' } },
+        h('button', { type: 'button', class: 'btn primary', onclick: () => reconnect(s) }, ic('refresh', 14), 'Try Again'),
+        h('button', { type: 'button', class: 'btn', onclick: () => editConnection(c) }, ic('pencil', 14), 'Edit Machine…'),
+        h('button', { type: 'button', class: 'btn ghost', onclick: () => openBridgeSettings() }, bridge.state === 'down' ? 'Get the Bridge…' : 'Bridge Settings…')));
+  }
+  if (s.status === 'offline' && s.error) {
+    return wrap(h('div', { class: 'big warn' }, ic('loader', 26, 'spin')), h('h3', {}, 'Reconnecting…'), h('p', {}, s.error),
+      h('button', { type: 'button', class: 'btn primary', onclick: () => reconnect(s) }, ic('refresh', 14), 'Connect Now'));
+  }
+  return wrap(h('div', { class: 'big' }, ic('server', 26)), h('h3', {}, `${c.name} isn't connected`),
+    h('p', {}, 'Connect to browse its files, open terminals, manage its containers and watch its load.'),
+    h('button', { type: 'button', class: 'btn primary', onclick: () => reconnect(s) }, ic('power', 14), 'Connect'));
+}
+/** Above the terminal tabs when the machine went away: they keep their output. */
+function statusNotice(c, st) {
+  const s = st.session;
+  const bad = s.status === 'error' || s.status === 'host-key-changed';
+  const action = s.status === 'connecting' ? null
+    : s.status === 'needs-login' || s.status === 'host-key-changed' ? h('button', { type: 'button', class: 'btn sm', onclick: () => { st.tab = 'files'; renderMain(); } }, s.status === 'needs-login' ? 'Sign In…' : 'Review…')
+    : h('button', { type: 'button', class: 'btn sm', onclick: () => reconnect(s) }, 'Connect');
+  return h('div', { class: 'notice' + (bad ? ' bad' : '') }, ic(s.status === 'connecting' ? 'loader' : 'alert', 16, s.status === 'connecting' ? 'spin' : ''),
+    h('div', { class: 'grow' }, h('span', {}, s.error || `${STATUS_TEXT[s.status]}.`), h('span', { class: 'hint' }, 'The terminals below have ended; Restart opens them again once connected.')), action);
+}
+
+function signInCard(c, st) {
+  const pass = h('input', { type: 'password', placeholder: c.auth === 'key' ? 'Key passphrase (if any)' : 'Password', autocomplete: 'current-password', 'aria-label': c.auth === 'key' ? 'Key passphrase' : 'Password' });
+  const key = c.auth === 'key' ? h('textarea', { rows: 4, placeholder: '-----BEGIN OPENSSH PRIVATE KEY-----', class: 'mono', spellcheck: 'false', 'aria-label': 'Private key' }) : null;
   const remember = h('input', { type: 'checkbox', checked: c.remember !== false });
+  const problem = h('div', { class: 'err' });
   const go = async () => {
     const secret = c.auth === 'key' ? { privateKey: key.value.trim() + '\n', passphrase: pass.value || undefined } : { password: pass.value };
-    if (c.auth === 'key' ? !/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(key.value) : !pass.value) return toast(c.auth === 'key' ? 'Paste the private key' : 'Enter the password', 'warn');
+    if (c.auth === 'key' ? !/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(key.value) : !pass.value) { problem.textContent = c.auth === 'key' ? 'Paste the private key (it starts with -----BEGIN … PRIVATE KEY-----).' : 'Enter the password.'; return; }
     if (c.remember !== remember.checked) { c.remember = remember.checked; saveConns(); }
     await keepSecret(c.id, secret, remember.checked);
-    st.session.status = 'offline';
-    st.session.connect();
+    st.signin = null;
+    reconnect(st.session);
   };
   pass.addEventListener('keydown', (e) => e.key === 'Enter' && go());
   setTimeout(() => (key || pass).focus(), 0);
-  return h('div', { class: 'notice' }, h('div', {}, st.session.error || 'Sign in to connect.'), key, h('div', { class: 'row' }, pass, h('label', { class: 'check' }, remember, 'Remember (encrypted in this browser)'), h('button', { class: 'btn primary', onclick: go }, 'Sign in')));
+  const why = st.session.error && st.session.error !== 'Sign in to connect.' ? st.session.error : '';
+  return h('div', { class: 'card signin' },
+    h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, avatar(c, null, true), h('div', { style: { minWidth: '0' } }, h('h4', {}, `Sign in to ${c.name}`), h('div', { class: 'hint' }, addressOf(c)))),
+    why ? h('div', { class: 'err' }, why) : null,
+    key, pass,
+    h('label', { class: 'check' }, remember, 'Remember (encrypted in this browser)'),
+    problem,
+    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => editConnection(c) }, 'Edit Machine…'), h('button', { type: 'button', class: 'btn primary', onclick: go }, ic('logIn', 14), 'Sign In')));
+}
+function hostKeyChangedCard(c, s) {
+  return h('div', { class: 'card' },
+    h('div', { class: 'row', style: { flexWrap: 'nowrap', color: 'var(--bad)' } }, ic('shield', 20), h('h4', {}, `The host key of ${c.host} has changed`)),
+    h('div', { class: 'hint' }, 'Someone could be intercepting the connection, or the machine was reinstalled. Only continue if you know why.'),
+    h('div', { class: 'small muted' }, 'Trusted before:'), h('div', { class: 'fp' }, s.hostKeyChange.trusted || '(unknown)'),
+    h('div', { class: 'small muted' }, `Now (${s.hostKeyChange.type}):`), h('div', { class: 'fp' }, s.hostKeyChange.fingerprint),
+    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn danger', onclick: async () => { if (await trustHostKey(c, s.hostKeyChange, true)) reconnect(s); } }, 'Trust the new key…')));
 }
 
 // ════════════════════════════════════════════════════════════════════════════
 // 6. Files
 // ════════════════════════════════════════════════════════════════════════════
-async function loadDir(c, path) {
+const EXT_KIND = {};
+for (const [kind, exts] of Object.entries({
+  image: 'png jpg jpeg gif webp svg bmp ico avif tif tiff heic',
+  code: 'js mjs cjs ts tsx jsx py rb php pl lua go rs c h cc cpp hpp java kt swift sh bash zsh fish json yaml yml toml xml html htm css scss sql service dockerfile makefile',
+  archive: 'zip tar gz tgz bz2 xz zst 7z rar deb rpm iso jar war',
+  text: 'txt md markdown log csv tsv rst conf cfg ini env pem crt key pub',
+})) for (const e of exts.split(' ')) EXT_KIND[e] = kind;
+function fileKind(n) {
+  if (n.kind === 'dir') return 'dir';
+  const name = n.name.toLowerCase();
+  return EXT_KIND[name.slice(name.lastIndexOf('.') + 1)] || (name.startsWith('.') ? 'text' : 'file');
+}
+const KIND_ICON = { dir: ['folder', 'folder'], image: ['image', 'ft-image'], code: ['code', 'ft-code'], archive: ['archive', 'ft-archive'], text: ['fileText', 'filei'], file: ['file', 'filei'] };
+const nodeIcon = (n, size = 16) => { const [icon, cls] = KIND_ICON[fileKind(n)]; return ic(icon, size, cls); };
+/** A listed path (relative to the attached folder) as the machine sees it. */
+const remoteAbs = (st, p) => { const root = st.session.info?.root || '/'; return root === '/' ? p : p === '/' ? root : root + p; };
+
+async function loadDir(c, path, opts = {}) {
   const st = stateOf(c);
   const f = st.files;
   f.loading = true; f.error = '';
   if (selectedId === c.id && st.tab === 'files') renderMain();
   try {
     const list = await st.session.rpc('fs.list', { path });
+    const moved = f.path !== path;
     f.path = path;
-    f.entries = list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1));
-    f.sel = new Set();
+    f.entries = list;
+    const here = new Set(list.map((n) => n.path));
+    if (moved) { f.query = ''; f.sel = new Set(); f.cursor = null; f.anchor = null; f.scrollTop = 0; }
+    else { f.sel = new Set([...f.sel].filter((p) => here.has(p))); if (!here.has(f.cursor)) f.cursor = null; }
+    // Going up selects the folder you came from; a new or renamed item is selected too.
+    const pick = opts.select || (moved && opts.from);
+    if (pick && here.has(pick)) { f.sel = new Set([pick]); f.cursor = f.anchor = f.reveal = pick; }
   } catch (e) {
     f.error = errText(e);
     if (f.entries === null) f.entries = [];
@@ -834,93 +1242,304 @@ async function loadDir(c, path) {
   if (selectedId === c.id) renderMain();
 }
 
+const SORT_CMP = {
+  name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+  size: (a, b) => a.size - b.size,
+  mtime: (a, b) => a.mtime - b.mtime,
+};
 function filesPane(c, st) {
   const f = st.files;
   const s = st.session;
-  const parts = f.path.split('/').filter(Boolean);
-  const go = (p) => loadDir(c, p || '/');
-  const shown = (f.entries || []).filter((n) => f.hidden || !n.name.startsWith('.'));
-  const upload = h('input', { type: 'file', multiple: true, style: { display: 'none' }, onchange: async () => { const files = [...upload.files]; upload.value = ''; await uploadComputerFiles(c, files, f.path); } });
-  const bar = h('div', { class: 'bar' },
-    h('button', { class: 'btn sm ghost', title: 'Up', disabled: f.path === '/', onclick: () => go(parentOf(f.path)) }, ic('up', 14)),
-    h('button', { class: 'btn sm ghost', title: 'Refresh', onclick: () => go(f.path) }, ic('refresh', 14)),
-    h('div', { class: 'crumbs grow' }, h('button', { onclick: () => go('/') }, s.info?.root && s.info.root !== '/' ? s.info.root : '/'), parts.map((p, i) => [h('span', { class: 'muted' }, '›'), h('button', { onclick: () => go('/' + parts.slice(0, i + 1).join('/')) }, p)])),
-    h('button', { class: 'btn sm', title: 'New folder', onclick: () => newFolder(c) }, ic('folderPlus', 14)),
-    h('button', { class: 'btn sm', title: 'Upload files from this computer', onclick: () => upload.click() }, ic('laptop', 14), 'Upload'),
-    FS ? h('button', { class: 'btn sm', title: 'Copy files or a folder from Files (the workspace) to here', onclick: () => uploadFromVfs(c) }, ic('upload', 14), 'From Files') : null,
-    h('button', { class: 'btn sm ghost' + (f.hidden ? ' on' : ''), title: f.hidden ? 'Hide dotfiles' : 'Show dotfiles', onclick: () => { f.hidden = !f.hidden; renderMain(); } }, ic('eye', 14)),
-    upload);
-  let drawFilesStatus = () => {};
-  const rows = shown.map((n) => {
-    const tr = h('tr', { class: 'item' + (f.sel.has(n.path) ? ' sel' : ''), draggable: 'true' },
-      h('td', { class: 'nm' }, h('div', { class: 'cell' }, n.kind === 'dir' ? ic('folder', 16, 'folder') : ic('file', 16, 'filei'), h('span', { title: n.name }, n.name))),
-      h('td', { class: 'num' }, n.kind === 'dir' ? '' : fmtBytes(n.size)),
-      h('td', { class: 'num wide' }, fmtDate(n.mtime)),
-      h('td', { class: 'act' },
-        n.kind === 'file' ? h('button', { class: 'btn sm ghost', title: 'Open (text files)', onclick: (e) => { e.stopPropagation(); openRemoteFile(c, n); } }, ic('file', 13)) : null,
-        FS ? h('button', { class: 'btn sm ghost', title: 'Save a copy to Files (the workspace)', onclick: (e) => { e.stopPropagation(); saveToVfs(c, [n]); } }, ic('save', 13)) : null,
-        n.kind === 'file' ? h('button', { class: 'btn sm ghost', title: 'Download to this computer', onclick: (e) => { e.stopPropagation(); downloadToComputer(c, n); } }, ic('download', 13)) : null,
-        h('button', { class: 'btn sm ghost', title: 'Rename', onclick: (e) => { e.stopPropagation(); renameNode(c, n); } }, ic('pencil', 13)),
-        h('button', { class: 'btn sm ghost danger', title: 'Delete', onclick: (e) => { e.stopPropagation(); deleteNodes(c, [n]); } }, ic('trash', 13))));
-    tr.dataset.path = n.path;
-    tr.addEventListener('click', (e) => {
-      if (e.metaKey || e.ctrlKey) { f.sel.has(n.path) ? f.sel.delete(n.path) : f.sel.add(n.path); }
-      else f.sel = new Set([n.path]);
-      // In place: a full redraw would replace the row between the two clicks of a double-click.
-      for (const row of tr.parentElement.children) row.classList.toggle('sel', f.sel.has(row.dataset.path));
-      drawFilesStatus();
+  f.sort ||= { key: 'name', dir: 1 };
+  f.query ??= '';
+  // The bridge re-lists folders it listed recently and says what changed: keep this one current.
+  if (!f.watchOff) {
+    let timer = 0;
+    f.watchOff = s.on('fs', (d) => {
+      const p = d && typeof d.path === 'string' ? d.path : '';
+      if (!p || (parentOf(p) !== f.path && p !== f.path)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!f.loading && selectedId === c.id && st.tab === 'files' && s.status === 'online') loadDir(c, f.path); }, 500);
     });
-    tr.addEventListener('dblclick', () => (n.kind === 'dir' ? go(n.path) : openRemoteFile(c, n)));
-    tr.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', `${addressOf(c)}:${n.path}`); e.dataTransfer.effectAllowed = 'copy'; });
-    return tr;
+  }
+  const root = s.info?.root || '/';
+  const parts = f.path.split('/').filter(Boolean);
+  const go = (p, opts) => loadDir(c, p || '/', opts);
+  const goUp = () => { if (f.path !== '/') go(parentOf(f.path), { from: f.path }); };
+  const refocus = !!document.activeElement?.classList?.contains('files-list') || document.activeElement === document.body;
+
+  const upload = h('input', { type: 'file', multiple: true, hidden: true, onchange: async () => { const files = [...upload.files]; upload.value = ''; await uploadComputerFiles(c, files, f.path); } });
+  const filter = h('input', { type: 'text', placeholder: 'Filter', value: f.query, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Filter this folder' });
+  const clearFilter = h('button', { type: 'button', class: 'clear', title: 'Clear', 'aria-label': 'Clear the filter', hidden: !f.query, onclick: () => { filter.value = ''; f.query = ''; drawRows(); filter.focus(); } }, ic('x', 10));
+  filter.addEventListener('input', () => { f.query = filter.value; drawRows(); });
+  filter.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && filter.value) { e.stopPropagation(); filter.value = ''; f.query = ''; drawRows(); }
+    else if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); list.focus(); if (!f.cursor && shown[0]) moveTo(0, false); }
   });
-  const table = h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', { style: { textAlign: 'right', width: '84px' } }, 'Size'), h('th', { class: 'wide', style: { textAlign: 'right', width: '118px' } }, 'Modified'), h('th', { style: { width: FS ? '178px' : '146px' } }))), h('tbody', {}, rows));
-  const scroll = h('div', { class: 'scroll' },
-    f.error ? h('div', { class: 'notice bad' }, f.error) : null,
-    f.entries === null ? h('div', { class: 'empty' }, 'Loading…') : shown.length ? table : h('div', { class: 'empty' }, f.loading ? 'Loading…' : 'This folder is empty. Drop files here to upload them.'));
+  const crumbs = h('div', { class: 'crumbs grow' },
+    h('button', { type: 'button', title: `${root} on ${c.name}`, onclick: () => go('/') }, root),
+    parts.map((p, i) => [h('span', { class: 'sep' }, '›'), h('button', { type: 'button', title: remoteAbs(st, '/' + parts.slice(0, i + 1).join('/')), onclick: () => go('/' + parts.slice(0, i + 1).join('/')) }, p)]));
+  const uploadMenu = (e) => showMenu([
+    { label: 'From This Computer…', icon: 'laptop', run: () => upload.click() },
+    FS ? { label: 'From Files…', icon: 'folder', run: () => uploadFromVfs(c) } : null,
+  ], { anchor: e.currentTarget });
+  const bar = h('div', { class: 'bar' },
+    h('button', { type: 'button', class: 'icon-btn', title: 'Enclosing folder (⌫)', 'aria-label': 'Up', disabled: f.path === '/', onclick: goUp }, ic('up', 15)),
+    crumbs,
+    h('label', { class: 'search' }, ic('search', 14), filter, clearFilter),
+    h('button', { type: 'button', class: 'icon-btn', title: 'Refresh', 'aria-label': 'Refresh', onclick: () => go(f.path) }, ic(f.loading ? 'loader' : 'refresh', 15, f.loading ? 'spin' : '')),
+    h('button', { type: 'button', class: 'icon-btn' + (f.hidden ? ' on' : ''), title: f.hidden ? 'Hide hidden files' : 'Show hidden files', 'aria-label': 'Hidden files', 'aria-pressed': String(!!f.hidden), onclick: () => { f.hidden = !f.hidden; renderMain(); } }, ic('eye', 15)),
+    h('button', { type: 'button', class: 'icon-btn', title: 'New folder', 'aria-label': 'New folder', onclick: () => newFolder(c) }, ic('folderPlus', 15)),
+    h('button', { type: 'button', class: 'btn sm', onclick: uploadMenu }, ic('upload', 13), 'Upload', ic('chevronDown', 12)),
+    upload);
+
+  const all = (f.entries || []).filter((n) => f.hidden || !n.name.startsWith('.'));
+  const sorted = [...all].sort((a, b) => (a.kind !== b.kind ? (a.kind === 'dir' ? -1 : 1) : (SORT_CMP[f.sort.key](a, b) || SORT_CMP.name(a, b)) * f.sort.dir));
+  let shown = sorted;
+  const rowEls = new Map();
+  const selectedNodes = () => shown.filter((n) => f.sel.has(n.path));
+  const paintSel = () => {
+    for (const [p, tr] of rowEls) { tr.classList.toggle('sel', f.sel.has(p)); tr.classList.toggle('cursor', f.cursor === p); tr.setAttribute('aria-selected', String(f.sel.has(p))); }
+    drawStatus();
+  };
+  const selectRange = (a, b, add) => {
+    const i = shown.findIndex((n) => n.path === a), j = shown.findIndex((n) => n.path === b);
+    if (i < 0 || j < 0) { f.sel = new Set([b]); return; }
+    const next = add ? new Set(f.sel) : new Set();
+    for (let k = Math.min(i, j); k <= Math.max(i, j); k++) next.add(shown[k].path);
+    f.sel = next;
+  };
+  const moveTo = (i, extend) => {
+    const n = shown[Math.max(0, Math.min(shown.length - 1, i))];
+    if (!n) return;
+    if (extend && f.anchor) selectRange(f.anchor, n.path, false);
+    else { f.sel = new Set([n.path]); f.anchor = n.path; }
+    f.cursor = n.path;
+    paintSel();
+    rowEls.get(n.path)?.scrollIntoView({ block: 'nearest' });
+  };
+  const openNode = (n) => (n.kind === 'dir' ? go(n.path) : openRemoteFile(c, n));
+  const itemMenu = (n) => {
+    const nodes = selectedNodes();
+    if (nodes.length > 1) {
+      return [
+        FS ? { label: `Save ${nodes.length} Items to Files…`, icon: 'save', run: () => saveToVfs(c, nodes) } : null,
+        { label: 'Copy Paths', icon: 'copy', run: () => copyText(nodes.map((x) => remoteAbs(st, x.path)).join('\n'), `Copied ${nodes.length} paths`) },
+        'sep',
+        { label: `Delete ${nodes.length} Items…`, icon: 'trash', danger: true, run: () => deleteNodes(c, nodes) },
+      ];
+    }
+    return [
+      n.kind === 'dir' ? { label: 'Open', icon: 'folder', run: () => go(n.path) } : { label: 'Open in Editor', icon: 'fileText', run: () => openRemoteFile(c, n) },
+      st.mount?.mounted ? { label: 'Show in Files', icon: 'folder', run: () => revealInFiles(st, n.kind === 'dir' ? n.path : parentOf(n.path)) } : null,
+      'sep',
+      FS ? { label: 'Save to Files…', icon: 'save', run: () => saveToVfs(c, [n]) } : null,
+      n.kind === 'file' ? { label: 'Download', icon: 'download', run: () => downloadToComputer(c, n) } : null,
+      { label: 'Copy Path', icon: 'copy', run: () => copyText(remoteAbs(st, n.path), 'Path copied') },
+      'sep',
+      { label: 'Rename…', icon: 'pencil', kbd: 'F2', run: () => renameNode(c, n) },
+      { label: 'Delete…', icon: 'trash', danger: true, kbd: '⌦', run: () => deleteNodes(c, [n]) },
+    ];
+  };
+  const rowFor = (n) => {
+    const tr = h('tr', { class: 'item' + (f.sel.has(n.path) ? ' sel' : '') + (f.cursor === n.path ? ' cursor' : ''), draggable: 'true', role: 'row', 'aria-selected': String(f.sel.has(n.path)) },
+      h('td', { class: 'nm' }, h('div', { class: 'cell' }, nodeIcon(n), h('span', { title: n.name }, n.name))),
+      h('td', { class: 'num' }, n.kind === 'dir' ? '' : fmtBytes(n.size)),
+      narrow ? null : h('td', { class: 'num', title: n.mtime ? new Date(n.mtime).toLocaleString() : '' }, fmtDate(n.mtime)),
+      h('td', { class: 'act' },
+        FS ? h('button', { type: 'button', class: 'icon-btn sm flat', title: 'Save a copy to Files', 'aria-label': `Save ${n.name} to Files`, onclick: (e) => { e.stopPropagation(); saveToVfs(c, [n]); } }, ic('save', 14)) : null,
+        n.kind === 'file' ? h('button', { type: 'button', class: 'icon-btn sm flat', title: 'Download to this computer', 'aria-label': `Download ${n.name}`, onclick: (e) => { e.stopPropagation(); downloadToComputer(c, n); } }, ic('download', 14)) : null,
+        h('button', { type: 'button', class: 'icon-btn sm flat', title: 'More', 'aria-label': `More for ${n.name}`, onclick: (e) => { e.stopPropagation(); if (!f.sel.has(n.path)) { f.sel = new Set([n.path]); f.anchor = f.cursor = n.path; paintSel(); } showMenu(itemMenu(n), { anchor: e.currentTarget }); } }, ic('more', 14))));
+    tr.dataset.path = n.path;
+    rowEls.set(n.path, tr);
+    tr.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      if (e.shiftKey && f.anchor) selectRange(f.anchor, n.path, e.metaKey || e.ctrlKey);
+      else if (e.metaKey || e.ctrlKey) { const next = new Set(f.sel); next.has(n.path) ? next.delete(n.path) : next.add(n.path); f.sel = next; f.anchor = n.path; }
+      else { f.sel = new Set([n.path]); f.anchor = n.path; }
+      f.cursor = n.path;
+      // In place: a full redraw would replace the row between the two clicks of a double-click.
+      paintSel();
+      list.focus({ preventScroll: true });
+    });
+    tr.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) openNode(n); });
+    tr.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (!f.sel.has(n.path)) { f.sel = new Set([n.path]); f.anchor = n.path; }
+      f.cursor = n.path;
+      paintSel();
+      showMenu(itemMenu(n), { x: e.clientX, y: e.clientY });
+    });
+    tr.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', `${addressOf(c)}:${remoteAbs(st, n.path)}`); e.dataTransfer.effectAllowed = 'copy'; });
+    return tr;
+  };
+  const sortTh = (key, label, cls, width) => h('th', { class: cls || null, style: width ? { width } : null, 'aria-sort': f.sort.key === key ? (f.sort.dir > 0 ? 'ascending' : 'descending') : null },
+    h('button', { type: 'button', class: f.sort.key === key ? 'on' : '', title: `Sort by ${label.toLowerCase()}`, onclick: () => { f.sort = f.sort.key === key ? { key, dir: -f.sort.dir } : { key, dir: key === 'name' ? 1 : -1 }; renderMain(); } },
+      label, f.sort.key === key ? ic(f.sort.dir > 0 ? 'chevronUp' : 'chevronDown', 11) : null));
+  // The header is its own table above the scrolling one; both take their widths from the same columns.
+  const narrow = document.body.classList.contains('narrow');
+  const cols = () => h('colgroup', {}, h('col'), h('col', { style: { width: '88px' } }), narrow ? null : h('col', { style: { width: '124px' } }), h('col', { style: { width: FS ? '104px' : '72px' } }));
+  const tbody = h('tbody');
+  const head = h('div', { class: 'grid-head' }, h('table', { class: 'grid', role: 'presentation' }, cols(),
+    h('thead', {}, h('tr', {}, sortTh('name', 'Name'), sortTh('size', 'Size', 'num'), narrow ? null : sortTh('mtime', 'Modified', 'num'), h('th')))));
+  const table = h('table', { class: 'grid', role: 'grid', 'aria-label': `Files in ${remoteAbs(st, f.path)}` }, cols(), tbody);
+  const emptyEl = h('div');
+  const list = h('div', { class: 'scroll files-list', tabindex: '0', 'aria-label': 'Files' },
+    f.error ? h('div', { class: 'notice bad', style: { margin: '0 4px 10px' } }, ic('alert', 16), h('div', { class: 'grow' }, f.error)) : null,
+    table, emptyEl,
+    h('div', { class: 'drop-hint' }, ic('upload', 28), `Drop to upload to ${remoteAbs(st, f.path)}`));
+  const status = h('div', { class: 'status' });
+  const drawStatus = () => {
+    if (f.transfer) { fill(status, transferView(f.transfer)); return; }
+    const sel = selectedNodes();
+    const bytes = sel.reduce((a, n) => a + (n.kind === 'file' ? n.size : 0), 0);
+    const q = f.query.trim();
+    fill(status,
+      h('span', { class: 'grow' }, q ? [h('b', {}, plural(shown.length, 'item')), ` of ${all.length} match “${q}”`] : h('b', {}, plural(all.length, 'item')),
+        sel.length ? ` · ${sel.length} selected${bytes ? ` (${fmtBytes(bytes)})` : ''}` : '',
+        !f.hidden && (f.entries || []).length > all.length ? ` · ${(f.entries || []).length - all.length} hidden` : '',
+        f.loading ? ' · loading…' : ''),
+      sel.length > 1 && FS ? h('button', { type: 'button', class: 'btn sm', onclick: () => saveToVfs(c, sel) }, ic('save', 13), 'Save to Files') : null,
+      sel.length > 1 ? h('button', { type: 'button', class: 'btn sm danger', onclick: () => deleteNodes(c, sel) }, ic('trash', 13), 'Delete') : null);
+  };
+  f.drawStatus = drawStatus;
+  const drawRows = () => {
+    const q = f.query.trim().toLowerCase();
+    shown = q ? sorted.filter((n) => n.name.toLowerCase().includes(q)) : sorted;
+    clearFilter.hidden = !f.query;
+    rowEls.clear();
+    fill(tbody, shown.map(rowFor));
+    table.hidden = head.hidden = !shown.length;
+    fill(emptyEl, f.entries === null ? h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('loader', 24, 'spin')), 'Loading…')
+      : shown.length ? null
+      : q ? h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('search', 24)), h('h3', {}, 'No matches'), h('p', {}, `Nothing in this folder matches “${f.query.trim()}”.`), h('button', { type: 'button', class: 'btn sm', onclick: () => clearFilter.click() }, 'Clear Filter'))
+      : f.error ? null
+      : h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('folder', 24, 'folder')), h('h3', {}, (f.entries || []).length ? 'Only hidden files here' : 'This folder is empty'),
+        h('p', {}, 'Drop files here, or use Upload, to copy them to ', h('code', {}, remoteAbs(st, f.path)), '.'),
+        (f.entries || []).length ? h('button', { type: 'button', class: 'btn sm', onclick: () => { f.hidden = true; renderMain(); } }, ic('eye', 13), 'Show Hidden Files') : null));
+    drawStatus();
+  };
+  drawRows();
+
+  // Keyboard: arrows (with Shift to extend), Enter opens, ⌫ / ⌘↑ goes up, ⌦ / ⌘⌫ deletes, F2 renames,
+  // ⌘A selects everything, typing jumps to a name.
+  let typed = '', typedAt = 0;
+  list.addEventListener('keydown', (e) => {
+    if (e.target !== list) return;
+    const idx = shown.findIndex((n) => n.path === f.cursor);
+    const mod = e.metaKey || e.ctrlKey;
+    const key = e.key;
+    if (key === 'ArrowDown' && !mod) { e.preventDefault(); moveTo(idx < 0 ? 0 : idx + 1, e.shiftKey); }
+    else if (key === 'ArrowUp' && !mod && !e.altKey) { e.preventDefault(); moveTo(idx < 0 ? shown.length - 1 : idx - 1, e.shiftKey); }
+    else if (key === 'Home' || key === 'End') { e.preventDefault(); moveTo(key === 'Home' ? 0 : shown.length - 1, e.shiftKey); }
+    else if ((key === 'ArrowUp' && (mod || e.altKey)) || (key === 'Backspace' && !mod)) { e.preventDefault(); goUp(); }
+    else if (key === 'Enter' || (key === 'ArrowDown' && mod)) { const n = shown[idx]; if (n) { e.preventDefault(); openNode(n); } }
+    else if (key === 'Delete' || (key === 'Backspace' && mod)) { const nodes = selectedNodes(); if (nodes.length) { e.preventDefault(); deleteNodes(c, nodes); } }
+    else if (key === 'F2') { const n = shown[idx]; if (n) { e.preventDefault(); renameNode(c, n); } }
+    else if (mod && key.toLowerCase() === 'a') { e.preventDefault(); f.sel = new Set(shown.map((n) => n.path)); paintSel(); }
+    else if (mod && key.toLowerCase() === 'f') { e.preventDefault(); filter.focus(); filter.select(); }
+    else if (key === 'Escape' && f.sel.size) { f.sel = new Set(); paintSel(); }
+    else if (key.length === 1 && !mod && !e.altKey && key !== ' ') {
+      typed = Date.now() - typedAt > 800 ? key.toLowerCase() : typed + key.toLowerCase();
+      typedAt = Date.now();
+      const i = shown.findIndex((n) => n.name.toLowerCase().startsWith(typed));
+      if (i >= 0) moveTo(i, false);
+    }
+  });
   // Drops: files from this computer, or items dragged from the OS's file explorer (VFS paths).
-  scroll.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; scroll.classList.add('drag'); });
-  scroll.addEventListener('dragleave', (e) => { if (e.target === scroll) scroll.classList.remove('drag'); });
-  scroll.addEventListener('drop', async (e) => {
-    e.preventDefault(); scroll.classList.remove('drag');
+  const acceptsDrop = (e) => { const t = [...(e.dataTransfer?.types || [])]; return t.includes('Files') || t.includes('application/x-vfs-path'); };
+  list.addEventListener('dragover', (e) => { if (!acceptsDrop(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; list.classList.add('drag'); });
+  list.addEventListener('dragleave', (e) => { if (!list.contains(e.relatedTarget)) list.classList.remove('drag'); });
+  list.addEventListener('drop', async (e) => {
+    list.classList.remove('drag');
+    if (!acceptsDrop(e)) return;
+    e.preventDefault();
     const vfs = e.dataTransfer.getData('application/x-vfs-path');
     if (vfs && FS) return uploadVfsPaths(c, vfs.split('\n').map((p) => p.trim()).filter(Boolean), f.path);
     const files = [...(e.dataTransfer.files || [])];
     if (files.length) await uploadComputerFiles(c, files, f.path);
   });
-  const status = h('div', { class: 'status' });
-  drawFilesStatus = () => {
-    const sel = shown.filter((n) => f.sel.has(n.path));
-    fill(status, 
-      h('span', { class: 'grow' }, f.transfer ? `${f.transfer.label} ${f.transfer.done}/${f.transfer.total}` : `${shown.length} item${shown.length === 1 ? '' : 's'}${sel.length ? ` · ${sel.length} selected` : ''}${f.loading ? ' · loading…' : ''}`),
-      sel.length > 1 ? h('button', { class: 'btn sm', onclick: () => saveToVfs(c, sel), disabled: !FS }, ic('save', 13), 'Save to Files') : null,
-      sel.length > 1 ? h('button', { class: 'btn sm danger', onclick: () => deleteNodes(c, sel) }, ic('trash', 13), 'Delete') : null);
-  };
-  drawFilesStatus();
-  return h('div', { class: 'pane' }, bar, scroll, status);
+  list.addEventListener('scroll', () => { f.scrollTop = list.scrollTop; });
+  requestAnimationFrame(() => {
+    list.scrollTop = f.scrollTop || 0;
+    crumbs.scrollLeft = crumbs.scrollWidth;
+    if (f.reveal) { rowEls.get(f.reveal)?.scrollIntoView({ block: 'nearest' }); f.reveal = null; }
+    // Only when the redraw dropped the focus: a menu or dialog opened since keeps it.
+    const now = document.activeElement;
+    if (refocus && list.isConnected && !modalStack.length && !openMenuEl && (!now || now === document.body)) list.focus({ preventScroll: true });
+  });
+  return h('div', { class: 'pane' }, bar, head, list, status);
 }
 
-const setTransfer = (c, t) => { const st = stateOf(c); st.files.transfer = t; if (selectedId === c.id && st.tab === 'files') renderMain(); };
+/** The status bar while something is copied: how far along it is. */
+function transferView(t) {
+  const pct = t.total ? Math.round((t.done / t.total) * 100) : 0;
+  return h('div', { class: 'progress', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': t.label },
+    h('div', { class: 'bar-track' + (t.total ? '' : ' busy') }, h('i', { style: { width: `${pct}%` } })),
+    h('span', {}, t.total ? `${t.label} · ${t.done} of ${t.total}` : `${t.label}…`));
+}
+const setTransfer = (c, t) => { const st = stateOf(c); st.files.transfer = t; if (selectedId === c.id && st.tab === 'files') st.files.drawStatus?.(); };
 
+/** Opens Files at a folder of the machine (/mnt/ssh/<name>/…), listing the folders on the way first. */
+async function revealInFiles(st, rel) {
+  const m = st.mount;
+  if (!m?.mounted) return;
+  const parts = rel.split('/').filter(Boolean);
+  try { for (let i = 0; i <= parts.length; i++) await m.list('/' + parts.slice(0, i).join('/'), true); }
+  catch (e) { toast(errText(e), 'bad'); return; }
+  openInFiles(m.abs('/' + parts.join('/')));
+}
+
+const nameProblem = (v, taken, same) => {
+  if (String(v).includes('/')) return 'A name can’t contain “/”.';
+  const n = cleanName(v);
+  if (!n) return 'Enter a name.';
+  if (n !== same && taken.has(n)) return `“${n}” already exists here.`;
+  return '';
+};
 async function newFolder(c) {
   const st = stateOf(c);
-  const name = cleanName(prompt('Name of the new folder:', 'New folder') || '');
-  if (!name) return;
-  try { await st.session.rpc('fs.mkdir', { path: joinPath(st.files.path, name) }); loadDir(c, st.files.path); }
+  const f = st.files;
+  const taken = new Set((f.entries || []).map((n) => n.name));
+  let name = 'New folder';
+  for (let i = 2; taken.has(name); i++) name = `New folder ${i}`;
+  const answer = await promptDialog({ title: 'New Folder', label: `In ${remoteAbs(st, f.path)} on ${c.name}`, value: name, confirm: 'Create', validate: (v) => nameProblem(v, taken) });
+  if (answer == null) return;
+  const path = joinPath(f.path, cleanName(answer));
+  try { await st.session.rpc('fs.mkdir', { path }); await loadDir(c, f.path, { select: path }); }
   catch (e) { toast(errText(e), 'bad'); }
 }
 async function renameNode(c, n) {
   const st = stateOf(c);
-  const name = cleanName(prompt('New name:', n.name) || '');
+  const taken = new Set((st.files.entries || []).map((x) => x.name));
+  const dot = n.kind === 'file' ? n.name.lastIndexOf('.') : -1;
+  const answer = await promptDialog({ title: `Rename “${n.name}”`, value: n.name, select: [0, dot > 0 ? dot : n.name.length], confirm: 'Rename', validate: (v) => nameProblem(v, taken, n.name) });
+  if (answer == null) return;
+  const name = cleanName(answer);
   if (!name || name === n.name) return;
-  try { await st.session.rpc('fs.rename', { from: n.path, to: joinPath(parentOf(n.path), name) }); loadDir(c, st.files.path); }
+  const to = joinPath(parentOf(n.path), name);
+  try { await st.session.rpc('fs.rename', { from: n.path, to }); await loadDir(c, st.files.path, { select: to }); }
   catch (e) { toast(errText(e), 'bad'); }
 }
 async function deleteNodes(c, nodes) {
   const st = stateOf(c);
-  const what = nodes.length === 1 ? `"${nodes[0].name}"${nodes[0].kind === 'dir' ? ' and everything in it' : ''}` : `${nodes.length} items`;
-  if (!confirm(`Delete ${what} on ${c.name}? This can't be undone.`)) return;
-  for (const n of nodes) { try { await st.session.rpc('fs.remove', { path: n.path }, 120000); } catch (e) { toast(`${n.name}: ${errText(e)}`, 'bad'); } }
+  const one = nodes.length === 1 ? nodes[0] : null;
+  const names = nodes.slice(0, 3).map((n) => `“${n.name}”`).join(', ') + (nodes.length > 3 ? ` and ${nodes.length - 3} more` : '');
+  const ok = await confirmDialog({
+    title: one ? `Delete “${one.name}”?` : `Delete ${nodes.length} items?`,
+    message: (one ? (one.kind === 'dir' ? `The folder and everything in it are deleted on ${c.name}.` : `It’s deleted on ${c.name}.`)
+      : `${names} are deleted on ${c.name}${nodes.some((n) => n.kind === 'dir') ? ', folders with everything in them' : ''}.`) + ' This can’t be undone.',
+    confirm: 'Delete', danger: true,
+  });
+  if (!ok) return;
+  let done = 0, failed = 0;
+  for (const n of nodes) {
+    setTransfer(c, { label: `Deleting on ${c.name}`, done, total: nodes.length });
+    try { await st.session.rpc('fs.remove', { path: n.path }, 120000); } catch (e) { failed++; toast(`${n.name}: ${errText(e)}`, 'bad'); }
+    done++;
+  }
+  setTransfer(c, null);
+  if (!failed) toast(one ? `Deleted “${one.name}”` : `Deleted ${plural(nodes.length, 'item')}`, 'ok');
   loadDir(c, st.files.path);
 }
 
@@ -932,31 +1551,43 @@ async function openRemoteFile(c, n) {
   openEditors.add(key);
   try { await editRemoteFile(c, n, () => openEditors.delete(key)); } catch (e) { openEditors.delete(key); toast(errText(e), 'bad'); }
 }
+const copyAction = (c, n) => (FS ? { label: 'Save to Files…', run: () => saveToVfs(c, [n]) } : { label: 'Download', run: () => downloadToComputer(c, n) });
 async function editRemoteFile(c, n, closed) {
-  const s = stateOf(c).session;
-  if (n.size > 4 * 1024 * 1024) { closed(); return toast(`${n.name} is ${fmtBytes(n.size)}: too big to edit here. Save it to Files or download it.`, 'warn'); }
+  const st = stateOf(c);
+  const s = st.session;
+  if (n.size > 4 * 1024 * 1024) { closed(); return toast(`${n.name} is ${fmtBytes(n.size)}: too big to edit here.`, 'warn', copyAction(c, n)); }
   const res = await s.rpc('fs.read', { path: n.path }, 60000);
-  if (res.encoding !== 'utf8') { closed(); return toast(`${n.name} isn't a text file. Save it to Files or download it instead.`, 'warn'); }
-  let dirty = false;
-  const area = h('textarea', { class: 'editor', spellcheck: 'false' });
+  if (res.encoding !== 'utf8') { closed(); return toast(`${n.name} isn’t a text file.`, 'warn', copyAction(c, n)); }
+  let dirty = false, saving = false;
+  const area = h('textarea', { class: 'editor', spellcheck: 'false', 'aria-label': n.name });
   area.value = res.data;
-  const state = h('span', { class: 'hint' }, n.path);
+  const state = h('span', { class: 'hint' }, remoteAbs(st, n.path));
+  const saveBtn = h('button', { type: 'button', class: 'btn primary', disabled: true, title: 'Save to the machine (⌘S)', onclick: () => save() }, ic('save', 14), 'Save');
+  const setState = (text, cls) => { state.textContent = text; state.className = cls; };
   const save = async () => {
-    try { await writeRemote(s, n.path, area.value); dirty = false; state.textContent = 'Saved ' + new Date().toLocaleTimeString(); state.className = 'ok-text'; }
-    catch (e) { state.textContent = errText(e); state.className = 'err'; }
+    if (saving) return;
+    saving = true; saveBtn.disabled = true; setState('Saving…', 'hint');
+    try { await writeRemote(s, n.path, area.value); dirty = false; setState('Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), 'ok-text'); }
+    catch (e) { setState(errText(e), 'err'); }
+    saving = false;
+    saveBtn.disabled = !dirty;
   };
-  area.addEventListener('input', () => { if (!dirty) { dirty = true; state.textContent = 'Unsaved changes'; state.className = 'hint'; } });
+  area.addEventListener('input', () => { if (!dirty) { dirty = true; setState('Edited', 'hint'); } if (!saving) saveBtn.disabled = false; });
   area.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
-    if (e.key === 'Tab') { e.preventDefault(); const a = area.selectionStart; area.setRangeText('\t', a, area.selectionEnd, 'end'); }
+    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); const a = area.selectionStart; area.setRangeText('\t', a, area.selectionEnd, 'end'); area.dispatchEvent(new Event('input')); }
   });
-  const m = openModal({ title: `${n.name} on ${c.name}`, width: 900, onClose: closed, confirmClose: () => !dirty || confirm('Discard unsaved changes?'), render: () => [area, h('div', { class: 'row', style: { justifyContent: 'space-between' } }, state, h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Close'), h('button', { class: 'btn primary', onclick: save }, ic('save', 14), 'Save')))] });
+  const m = openModal({
+    title: `${n.name} — ${c.name}`, width: 900, onClose: closed,
+    confirmClose: () => !dirty || confirmDialog({ title: `Discard your changes to “${n.name}”?`, message: 'They haven’t been saved to the machine.', confirm: 'Discard', danger: true }),
+    render: () => [area, h('div', { class: 'row', style: { justifyContent: 'space-between' } }, state, h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => m.close() }, 'Close'), saveBtn))],
+  });
   setTimeout(() => area.focus(), 0);
 }
 
 async function downloadToComputer(c, n) {
   const s = stateOf(c).session;
-  setTransfer(c, { label: `Downloading ${n.name}`, done: 0, total: 1 });
+  setTransfer(c, { label: `Downloading ${n.name}`, done: 0, total: 0 });
   try {
     const data = await readRemote(s, n.path);
     const url = URL.createObjectURL(new Blob([data]));
@@ -970,7 +1601,7 @@ async function downloadToComputer(c, n) {
 /** Remote → VFS: files, and folders with everything in them. */
 async function saveToVfs(c, nodes) {
   if (!FS) return;
-  const dir = await pickVfsFolder({ title: `Save ${nodes.length === 1 ? `"${nodes[0].name}"` : `${nodes.length} items`} to…`, buttonLabel: 'Save here' });
+  const dir = await pickVfsFolder({ title: `Save ${nodes.length === 1 ? `“${nodes[0].name}”` : `${nodes.length} items`} to…`, buttonLabel: 'Save here' });
   if (!dir) return;
   const s = stateOf(c).session;
   const jobs = [];
@@ -989,15 +1620,19 @@ async function saveToVfs(c, nodes) {
     if (jobs.length > 5000) throw new Error('More than 5000 items: copy a smaller folder.');
   };
   try {
-    setTransfer(c, { label: 'Listing', done: 0, total: 0 });
+    setTransfer(c, { label: 'Listing what to copy', done: 0, total: 0 });
     for (const n of nodes) {
       const name = cleanName(n.name);
       if (!name || !PP().isValidName(name)) { skipped++; continue; }
       await collect(n, name);
     }
     const files = jobs.filter((j) => j.kind === 'file');
-    const clash = jobs.find((j) => FS.existsSync(j.dest) && j.kind === 'file');
-    if (clash && !confirm(`${clash.dest} already exists${files.length > 1 ? ' (and maybe others)' : ''}. Overwrite?`)) return setTransfer(c, null);
+    const clashes = jobs.filter((j) => j.kind === 'file' && FS.existsSync(j.dest));
+    if (clashes.length && !(await confirmDialog({
+      title: clashes.length === 1 ? `Replace “${baseName(clashes[0].dest)}”?` : `Replace ${clashes.length} files?`,
+      message: `${clashes.length === 1 ? clashes[0].dest + ' already exists' : `${clashes.length} of the files already exist in ${dir}`}. Replacing overwrites ${clashes.length === 1 ? 'it' : 'them'} with the copies from ${c.name}.`,
+      confirm: 'Replace', danger: true,
+    }))) return setTransfer(c, null);
     let done = 0;
     for (const j of jobs) {
       if (j.kind === 'dir') { mkdirp(j.dest); continue; }
@@ -1007,7 +1642,8 @@ async function saveToVfs(c, nodes) {
       FS.writeFileSync(j.dest, typeof data === 'string' ? data : (B ? B.from(data) : data));
       done++;
     }
-    toast(`Saved ${files.length} file${files.length === 1 ? '' : 's'} to ${dir}` + (skipped ? ` (${skipped} item${skipped === 1 ? '' : 's'} with an invalid name skipped)` : ''), skipped ? 'warn' : 'ok');
+    vfsChanged(dir);
+    toast(`Saved ${plural(files.length, 'file')} to ${dir}` + (skipped ? ` (${plural(skipped, 'item')} with an invalid name skipped)` : ''), skipped ? 'warn' : 'ok', { label: 'Show', run: () => openInFiles(dir) });
   } catch (e) { toast(errText(e), 'bad'); }
   setTransfer(c, null);
 }
@@ -1030,7 +1666,7 @@ async function uploadVfsPaths(c, paths, remoteDir) {
     const files = jobs.filter((j) => j.kind === 'file');
     const existing = new Set((st.files.entries || []).map((n) => n.path));
     const clash = jobs.find((j) => existing.has(j.dest));
-    if (clash && !confirm(`${baseName(clash.dest)} already exists on ${c.name}. Overwrite?`)) return;
+    if (clash && !(await confirmDialog({ title: `Replace “${baseName(clash.dest)}”?`, message: `It already exists in ${remoteAbs(st, remoteDir)} on ${c.name}. Replacing overwrites it${files.length > 1 ? ' (and any other file with the same name)' : ''}.`, confirm: 'Replace', danger: true }))) return;
     let done = 0;
     for (const j of jobs) {
       if (j.kind === 'dir') { await s.rpc('fs.mkdir', { path: j.dest }).catch(() => {}); continue; }
@@ -1038,13 +1674,16 @@ async function uploadVfsPaths(c, paths, remoteDir) {
       await writeRemote(s, j.dest, new Uint8Array(FS.readFileSync(j.src)));
       done++;
     }
-    toast(`Copied ${files.length} file${files.length === 1 ? '' : 's'} to ${c.name}:${remoteDir}`, 'ok');
+    toast(`Copied ${plural(files.length, 'file')} to ${c.name}:${remoteAbs(st, remoteDir)}`, 'ok');
   } catch (e) { toast(errText(e), 'bad'); }
   setTransfer(c, null);
   loadDir(c, st.files.path);
 }
 async function uploadComputerFiles(c, files, remoteDir) {
   const st = stateOf(c);
+  const existing = new Set((st.files.entries || []).map((n) => n.name));
+  const clashes = files.filter((file) => existing.has(cleanName(file.name)));
+  if (clashes.length && !(await confirmDialog({ title: clashes.length === 1 ? `Replace “${clashes[0].name}”?` : `Replace ${clashes.length} files?`, message: `${clashes.length === 1 ? 'A file with that name' : 'Files with those names'} already exist${clashes.length === 1 ? 's' : ''} in ${remoteAbs(st, remoteDir)} on ${c.name}. Replacing overwrites ${clashes.length === 1 ? 'it' : 'them'}.`, confirm: 'Replace', danger: true }))) return;
   let done = 0;
   try {
     for (const file of files) {
@@ -1052,13 +1691,13 @@ async function uploadComputerFiles(c, files, remoteDir) {
       await writeRemote(st.session, joinPath(remoteDir, cleanName(file.name)), new Uint8Array(await file.arrayBuffer()));
       done++;
     }
-    toast(`Uploaded ${done} file${done === 1 ? '' : 's'}`, 'ok');
+    toast(`Uploaded ${plural(done, 'file')} to ${remoteAbs(st, remoteDir)}`, 'ok');
   } catch (e) { toast(errText(e), 'bad'); }
   setTransfer(c, null);
-  loadDir(c, st.files.path);
+  loadDir(c, st.files.path, files.length === 1 ? { select: joinPath(remoteDir, cleanName(files[0].name)) } : {});
 }
 async function uploadFromVfs(c) {
-  const picked = await pickVfsEntries({ title: `Copy to ${c.name}:${stateOf(c).files.path}` });
+  const picked = await pickVfsEntries({ title: `Copy to ${c.name}:${remoteAbs(stateOf(c), stateOf(c).files.path)}` });
   if (picked?.length) uploadVfsPaths(c, picked, stateOf(c).files.path);
 }
 
@@ -1066,25 +1705,37 @@ async function uploadFromVfs(c) {
 function vfsEntries(path) {
   const out = [];
   try { for (const n of FS.readdirSync(path)) { try { const l = FS.lstatSync(joinPath(path, n)); if (l.isSymbolicLink()) continue; out.push({ n, d: l.isDirectory(), s: l.size }); } catch (_) {} } } catch (_) {}
-  return out.sort((a, b) => (b.d - a.d) || a.n.localeCompare(b.n));
+  return out.sort((a, b) => (b.d - a.d) || a.n.localeCompare(b.n, undefined, { numeric: true, sensitivity: 'base' }));
 }
 function vfsCrumbs(path, go) {
   const parts = path.split('/').filter(Boolean);
-  return h('div', { class: 'crumbs' }, h('button', { onclick: () => go('/') }, '/'), parts.map((p, i) => [h('span', { class: 'muted' }, '›'), h('button', { onclick: () => go('/' + parts.slice(0, i + 1).join('/')) }, p)]));
+  const el = h('div', { class: 'crumbs' }, h('button', { type: 'button', onclick: () => go('/') }, '/'), parts.map((p, i) => [h('span', { class: 'sep' }, '›'), h('button', { type: 'button', onclick: () => go('/' + parts.slice(0, i + 1).join('/')) }, p)]));
+  requestAnimationFrame(() => { el.scrollLeft = el.scrollWidth; });
+  return el;
 }
 function pickVfsFolder({ title, buttonLabel, start }) {
   return new Promise((resolve) => {
     let path = start || '/home/user1', done = false;
-    const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
+    const finish = (v) => { if (done) return; done = true; m.close(true); resolve(v); };
+    const newDir = async () => {
+      const taken = new Set(vfsEntries(path).map((e) => e.n));
+      let name = 'New folder';
+      for (let i = 2; taken.has(name); i++) name = `New folder ${i}`;
+      const answer = await promptDialog({ title: 'New Folder', label: `In ${path}`, value: name, confirm: 'Create', validate: (v) => nameProblem(v, taken) || (PP().isValidName(cleanName(v)) ? '' : 'That name isn’t allowed.') });
+      if (answer == null) return;
+      try { const p = PP().safeJoin(path, cleanName(answer)); FS.mkdirSync(p); path = p; m.refresh(); }
+      catch (e) { toast(errText(e), 'bad'); }
+    };
     const m = openModal({ title, width: 520, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => {
       const go = (p) => { path = p || '/'; m.refresh(); };
       const dirs = vfsEntries(path).filter((e) => e.d);
-      return [vfsCrumbs(path, go),
-        h('div', { class: 'list', style: { maxHeight: '300px', overflowY: 'auto' } },
-          path !== '/' ? h('div', { class: 'li click', onclick: () => go(parentOf(path)) }, ic('up', 14), h('span', { class: 'grow' }, '..')) : null,
-          dirs.map((e) => h('div', { class: 'li click', onclick: () => go(joinPath(path, e.n)) }, ic('folder', 15, 'folder'), h('span', { class: 'grow' }, e.n))),
-          !dirs.length ? h('div', { class: 'hint', style: { padding: '8px' } }, 'No sub-folders here.') : null),
-        h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('span', { class: 'hint' }, path), h('button', { class: 'btn primary', onclick: () => finish(path) }, buttonLabel))];
+      return [h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('button', { type: 'button', class: 'icon-btn', title: 'Enclosing folder', 'aria-label': 'Up', disabled: path === '/', onclick: () => go(parentOf(path)) }, ic('up', 15)), h('div', { style: { flex: '1', minWidth: '0' } }, vfsCrumbs(path, go))),
+        h('div', { class: 'list', style: { height: '280px', overflowY: 'auto' } },
+          dirs.map((e) => h('div', { class: 'li click', onclick: () => go(joinPath(path, e.n)) }, ic('folder', 16, 'folder'), h('span', { class: 'grow' }, e.n), ic('chevronRight', 13, 'muted'))),
+          !dirs.length ? h('div', { class: 'empty-li' }, 'No folders in here.') : null),
+        h('div', { class: 'row', style: { justifyContent: 'space-between' } },
+          h('button', { type: 'button', class: 'btn sm ghost', onclick: newDir }, ic('folderPlus', 14), 'New Folder…'),
+          h('div', { class: 'row' }, h('span', { class: 'hint', title: path, style: { maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, path), h('button', { type: 'button', class: 'btn primary', onclick: () => finish(path) }, buttonLabel)))];
     } });
   });
 }
@@ -1092,20 +1743,22 @@ function pickVfsEntries({ title }) {
   return new Promise((resolve) => {
     let path = '/home/user1', done = false;
     const chosen = new Set();
-    const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
+    const finish = (v) => { if (done) return; done = true; m.close(true); resolve(v); };
     const m = openModal({ title, width: 560, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => {
       const go = (p) => { path = p || '/'; m.refresh(); };
       const entries = vfsEntries(path);
-      return [vfsCrumbs(path, go),
-        h('div', { class: 'list', style: { maxHeight: '320px', overflowY: 'auto' } },
-          path !== '/' ? h('div', { class: 'li click', onclick: () => go(parentOf(path)) }, ic('up', 14), h('span', { class: 'grow' }, '..')) : null,
+      return [h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('button', { type: 'button', class: 'icon-btn', title: 'Enclosing folder', 'aria-label': 'Up', disabled: path === '/', onclick: () => go(parentOf(path)) }, ic('up', 15)), h('div', { style: { flex: '1', minWidth: '0' } }, vfsCrumbs(path, go))),
+        h('div', { class: 'list', style: { height: '300px', overflowY: 'auto' } },
           entries.map((e) => {
             const full = joinPath(path, e.n);
-            const box = h('input', { type: 'checkbox', checked: chosen.has(full), onclick: (ev) => { ev.stopPropagation(); ev.target.checked ? chosen.add(full) : chosen.delete(full); m.refresh(); } });
-            return h('div', { class: 'li click', onclick: () => (e.d ? go(full) : (chosen.has(full) ? chosen.delete(full) : chosen.add(full), m.refresh())) }, box, ic(e.d ? 'folder' : 'file', 15, e.d ? 'folder' : 'filei'), h('span', { class: 'grow', title: e.n }, e.n), e.d ? null : h('span', { class: 'hint' }, fmtBytes(e.s)));
+            const box = h('input', { type: 'checkbox', class: 'tick', checked: chosen.has(full), 'aria-label': `Choose ${e.n}`, onclick: (ev) => { ev.stopPropagation(); ev.target.checked ? chosen.add(full) : chosen.delete(full); m.refresh(); } });
+            return h('div', { class: 'li click', onclick: () => (e.d ? go(full) : (chosen.has(full) ? chosen.delete(full) : chosen.add(full), m.refresh())) },
+              box, nodeIcon({ kind: e.d ? 'dir' : 'file', name: e.n }), h('span', { class: 'grow', title: e.n }, e.n), e.d ? null : h('span', { class: 'hint' }, fmtBytes(e.s)));
           }),
-          !entries.length ? h('div', { class: 'hint', style: { padding: '8px' } }, 'This folder is empty.') : null),
-        h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('span', { class: 'hint' }, chosen.size ? `${chosen.size} chosen (folders are copied with everything in them)` : 'Tick files or folders, or open a folder.'), h('button', { class: 'btn primary', disabled: !chosen.size, onclick: () => finish([...chosen]) }, ic('upload', 14), 'Copy'))];
+          !entries.length ? h('div', { class: 'empty-li' }, 'This folder is empty.') : null),
+        h('div', { class: 'row', style: { justifyContent: 'space-between' } },
+          h('span', { class: 'hint' }, chosen.size ? `${chosen.size} chosen · folders are copied with everything in them` : 'Tick files or folders, or open a folder.'),
+          h('button', { type: 'button', class: 'btn primary', disabled: !chosen.size, onclick: () => finish([...chosen]) }, ic('upload', 14), 'Copy'))];
     } });
   });
 }
@@ -1436,27 +2089,58 @@ function openInFiles(path) {
 // ════════════════════════════════════════════════════════════════════════════
 // 7. Terminals (real PTYs over SSH; in a container through `lxc exec`)
 // ════════════════════════════════════════════════════════════════════════════
+// Light / dark like the Terminal app: xterm draws on a transparent background (the glass shows
+// through) with a palette that stays readable on it.
+const XTERM_THEMES = {
+  dark: {
+    background: 'rgba(0, 0, 0, 0)', foreground: 'rgba(255, 255, 255, 0.92)',
+    cursor: '#ffffff', cursorAccent: '#1c1c1e', selectionBackground: 'rgba(255, 255, 255, 0.28)',
+    black: '#1c1c1e', red: '#ff6b6b', green: '#5ee28a', yellow: '#ffd866',
+    blue: '#7cc7ff', magenta: '#d7a6ff', cyan: '#6fe3e1', white: '#e5e5ea',
+    brightBlack: '#8e8e93', brightRed: '#ff8a80', brightGreen: '#8af0a8', brightYellow: '#ffe599',
+    brightBlue: '#a6d8ff', brightMagenta: '#e4c1ff', brightCyan: '#9ff0ee', brightWhite: '#ffffff',
+  },
+  light: {
+    background: 'rgba(0, 0, 0, 0)', foreground: '#1c1c1e',
+    cursor: '#1c1c1e', cursorAccent: '#ffffff', selectionBackground: 'rgba(0, 0, 0, 0.16)',
+    black: '#1c1c1e', red: '#c4242b', green: '#1d7f3a', yellow: '#8a6100',
+    blue: '#0a5cc2', magenta: '#8f3fb8', cyan: '#0b7f86', white: '#6e6e73',
+    brightBlack: '#48484a', brightRed: '#d70015', brightGreen: '#248a3d', brightYellow: '#a35200',
+    brightBlue: '#0a64d6', brightMagenta: '#a550c9', brightCyan: '#0f8f99', brightWhite: '#3a3a3c',
+  },
+};
+let appearance = 'dark';
+const xtermTheme = () => XTERM_THEMES[appearance] || XTERM_THEMES.dark;
+function applyAppearance(a) {
+  appearance = a === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-appearance', appearance);
+  for (const st of live.values()) for (const t of st.terms.list) t.term.options.theme = xtermTheme();
+}
+
 function terminalPane(c, st) {
   const T = st.terms;
   if (!T.root) {
     T.host = h('div', { class: 'term-host' });
-    T.strip = h('div', { class: 'term-tabs' });
+    T.strip = h('div', { class: 'term-tabs', role: 'tablist', 'aria-label': 'Terminals' });
     T.root = h('div', { class: 'term-wrap' }, T.strip, T.host);
   }
   drawTermTabs(c, st);
+  T.host.querySelector(':scope > .empty')?.remove();
   if (!T.list.length) {
-    T.host.querySelector('.empty')?.remove();
-    T.host.append(h('div', { class: 'empty' }, 'No terminal yet.', st.session.status === 'online' ? h('button', { class: 'btn primary', onclick: () => openTerminal(c, {}) }, ic('terminal', 14), 'Open a shell') : 'Connect first.'));
-  } else T.host.querySelector('.empty')?.remove();
+    T.host.append(h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('terminal', 26)), h('h3', {}, 'No terminal yet'),
+      h('p', {}, `A login shell on ${c.name} as ${c.username}. Containers have their own in the Containers tab.`),
+      st.session.status === 'online' ? h('button', { type: 'button', class: 'btn primary', onclick: () => openTerminal(c, {}) }, ic('terminal', 14), 'Open a Shell') : h('p', {}, 'Connect first.')));
+  }
   return h('div', { class: 'pane' }, T.root);
 }
 function drawTermTabs(c, st) {
   const T = st.terms;
-  fill(T.strip, 
-    ...T.list.map((t) => h('div', { class: 'term-tab' + (t === T.active ? ' on' : ''), onclick: () => activateTerm(st, t), title: t.exited ? 'Ended' : t.title },
-      t.exited ? h('span', { class: 'dot' }) : h('span', { class: 'dot ok' }), t.title,
-      h('button', { class: 'x', title: 'Close', onclick: (e) => { e.stopPropagation(); closeTerminal(c, st, t); } }, ic('x', 12)))),
-    h('button', { class: 'btn sm ghost', title: 'New shell', disabled: st.session.status !== 'online', onclick: () => openTerminal(c, {}) }, ic('plus', 14)));
+  T.strip.hidden = !T.list.length;
+  fill(T.strip,
+    ...T.list.map((t) => h('div', { class: 'term-tab' + (t === T.active ? ' on' : ''), role: 'tab', 'aria-selected': String(t === T.active), tabindex: '0', title: t.exited ? `${t.title} (ended)` : t.title, onclick: () => activateTerm(st, t), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activateTerm(st, t); } } },
+      h('span', { class: 'dot' + (t.exited ? '' : ' ok') }), t.title,
+      h('button', { type: 'button', class: 'x', title: 'Close', 'aria-label': `Close ${t.title}`, onclick: (e) => { e.stopPropagation(); closeTerminal(c, st, t); } }, ic('x', 11)))),
+    h('button', { type: 'button', class: 'icon-btn sm', title: `New shell on ${c.name}`, 'aria-label': 'New shell', disabled: st.session.status !== 'online', onclick: () => openTerminal(c, {}) }, ic('plus', 14)));
 }
 function activateTerm(st, t) {
   st.terms.active = t;
@@ -1478,12 +2162,17 @@ async function openTerminal(c, { title, command }) {
   const T = st.terms;
   const el = h('div', { class: 'term' });
   T.host.append(el);
-  const term = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: 'ui-monospace, Menlo, Consolas, monospace', theme: { background: '#0c0e13' }, scrollback: 5000 });
+  T.host.querySelector(':scope > .empty')?.remove();
+  const term = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: '"SF Mono", ui-monospace, Menlo, Consolas, monospace', allowTransparency: true, theme: xtermTheme(), scrollback: 5000 });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.open(el);   // open() before any resize (see CLAUDE.md: resizing first corrupts the buffer)
-  const t = { title: title || `${c.name} shell`, term, fit, el, id: null, exited: false, command: command || null, offs: [], gone: null };
+  // A second shell on the same machine is "web (2)".
+  const base = title || c.name;
+  const same = T.list.filter((x) => x.base === base).length;
+  const t = { base, title: same ? `${base} (${same + 1})` : base, term, fit, el, id: null, exited: false, command: command || null, offs: [], gone: null };
   T.list.push(t);
+  renderMain();   // the tab count; re-rendering moves the pane, so focus the shell after it
   activateTerm(st, t);
   term.onData((data) => { if (t.id && !t.exited) st.session.rpc('term.write', { id: t.id, data }).catch(() => {}); });
   term.onResize(({ cols, rows }) => { if (t.id && !t.exited) st.session.rpc('term.resize', { id: t.id, cols, rows }).catch(() => {}); });
@@ -1514,7 +2203,7 @@ function markExited(st, t, why) {
   t.id = null;
   t.term.write(`\r\n\x1b[2m[${why}]\x1b[0m\r\n`);
   const c = conns.find((x) => live.get(x.id) === st);
-  t.gone = h('button', { class: 'btn sm term-gone', onclick: () => c && st.session.status === 'online' ? startShell(c, st, t) : toast('Connect first', 'warn') }, ic('rotate', 13), 'Restart');
+  t.gone = h('button', { type: 'button', class: 'btn sm primary term-gone', onclick: () => (c && st.session.status === 'online' ? startShell(c, st, t) : toast('Connect first', 'warn')) }, ic('rotate', 13), 'Restart');
   t.el.append(t.gone);
   if (c) drawTermTabs(c, st);
 }
@@ -1522,13 +2211,18 @@ function closeTerminal(c, st, t) {
   if (t.id && !t.exited) st.session.rpc('term.close', { id: t.id }).catch(() => {});
   for (const off of t.offs) off();
   t.ro?.disconnect();
-  t.term.dispose();
   t.el.remove();
+  // xterm 5.3 refreshes its viewport on animation frames that dispose() doesn't cancel (they then
+  // throw "reading 'dimensions'"), and detaching it queues more: dispose once those have run. Frames,
+  // not only a timer, so a hidden tab (frames paused) still runs them first.
+  const term = t.term;
+  const frame = () => new Promise((r) => requestAnimationFrame(r));
+  frame().then(() => sleep(500)).then(frame).then(() => { try { term.dispose(); } catch (_) {} });
   const T = st.terms;
   T.list = T.list.filter((x) => x !== t);
   if (T.active === t) T.active = T.list[T.list.length - 1] || null;
-  if (T.active) activateTerm(st, T.active);
   renderMain();
+  if (T.active) activateTerm(st, T.active);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1560,7 +2254,7 @@ async function loadContainers(c) {
   const st = stateOf(c);
   const k = st.cts;
   k.loading = true; k.error = '';
-  renderMain();
+  if (selectedId === c.id && st.tab === 'containers') renderMain();
   try {
     if (!k.cli) {
       const r = await runExec(st.session, FIND_CLI);
@@ -1580,14 +2274,26 @@ async function loadContainers(c) {
   k.loading = false;
   if (selectedId === c.id) renderMain();
 }
+const instanceKey = (i) => `${i.project}/${i.name}`;
 function containersPane(c, st) {
   const k = st.cts;
-  const projects = new Set((k.list || []).map((i) => i.project));
-  const clustered = (k.list || []).some((i) => i.location);
+  k.query ??= '';
+  k.busy ||= new Map();
+  const all = k.list || [];
+  const projects = new Set(all.map((i) => i.project));
+  const clustered = all.some((i) => i.location);
+  const kind = k.cli ? (k.cli.split('/').pop() === 'incus' ? 'Incus' : 'LXD') : '';
   const act = async (i, verb) => {
-    const r = await lxcRun(c, `${q(k.cli)} ${verb} ${q(i.name)}${i.project !== 'default' ? ` --project ${q(i.project)}` : ''}${verb === 'stop' || verb === 'restart' ? ' --timeout 60' : ''}`);
-    if (r.code !== 0) toast((r.stderr || r.stdout).trim().split('\n').pop() || `${verb} failed`, 'bad');
-    loadContainers(c);
+    if (verb === 'stop' && !(await confirmDialog({ title: `Stop ${i.name}?`, message: `It’s asked to shut down (up to a minute) on ${c.name}. Its terminals end.`, confirm: 'Stop', danger: true }))) return;
+    k.busy.set(instanceKey(i), verb === 'start' ? 'Starting…' : verb === 'stop' ? 'Stopping…' : 'Restarting…');
+    drawRows();
+    try {
+      const r = await lxcRun(c, `${q(k.cli)} ${verb} ${q(i.name)}${i.project !== 'default' ? ` --project ${q(i.project)}` : ''}${verb === 'stop' || verb === 'restart' ? ' --timeout 60' : ''}`);
+      if (r.code !== 0) toast((r.stderr || r.stdout).trim().split('\n').pop() || `${verb} failed`, 'bad');
+      else toast(`${i.name} ${verb === 'start' ? 'started' : verb === 'stop' ? 'stopped' : 'restarted'}`, 'ok');
+    } catch (e) { toast(errText(e), 'bad'); }
+    k.busy.delete(instanceKey(i));
+    await loadContainers(c);
   };
   const shell = (i) => {
     const inner = 'if command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi';
@@ -1595,21 +2301,47 @@ function containersPane(c, st) {
     const sudo = st.session.info?.user !== 'root' && k.sudo ? 'sudo ' : '';
     openTerminal(c, { title: i.name, command: `${sudo}${q(k.cli)} exec ${q(i.name)}${i.project !== 'default' ? ` --project ${q(i.project)}` : ''} -- sh -c ${q(inner)}` });
   };
-  const rows = (k.list || []).map((i) => h('tr', { class: 'item' },
-    h('td', { class: 'nm' }, h('div', { class: 'cell' }, ic('box', 15, 'muted'), h('span', {}, i.name), i.type === 'virtual-machine' ? h('span', { class: 'chip' }, 'VM') : null, projects.size > 1 ? h('span', { class: 'chip' }, i.project) : null)),
-    h('td', { class: 'st-' + i.status }, i.status),
-    h('td', { class: 'num mono wide', title: i.ipv4.join('\n') }, i.ipv4.find((a) => !a.startsWith('172.17.')) || i.ipv4[0] || ''),
-    clustered ? h('td', { class: 'num wide' }, i.location) : null,
-    h('td', { class: 'act' },
-      i.status === 'Running' ? h('button', { class: 'btn sm', title: 'A shell inside it', onclick: () => shell(i) }, ic('terminal', 13), 'Terminal') : null,
-      i.status === 'Running' ? h('button', { class: 'btn sm ghost', title: 'Restart', onclick: () => act(i, 'restart') }, ic('rotate', 13)) : null,
-      i.status === 'Running' ? h('button', { class: 'btn sm ghost', title: 'Stop', onclick: () => confirm(`Stop ${i.name}?`) && act(i, 'stop') }, ic('stop', 13)) : h('button', { class: 'btn sm ghost', title: 'Start', onclick: () => act(i, 'start') }, ic('play', 13)))));
+  const row = (i) => {
+    const busy = k.busy.get(instanceKey(i));
+    const running = i.status === 'Running';
+    return h('tr', { class: 'item' },
+      h('td', { class: 'nm' }, h('div', { class: 'cell' }, ic(i.type === 'virtual-machine' ? 'laptop' : 'box', 16, running ? 'ft-code' : 'filei'), h('span', { title: i.name }, i.name),
+        i.type === 'virtual-machine' ? h('span', { class: 'chip' }, 'VM') : null, projects.size > 1 ? h('span', { class: 'chip' }, i.project) : null)),
+      h('td', {}, busy ? h('span', { class: 'state busy' }, ic('loader', 13, 'spin'), busy) : h('span', { class: 'state ' + i.status }, h('span', { class: 'dot' }), i.status)),
+      h('td', { class: 'num mono wide', title: i.ipv4.join('\n') }, i.ipv4.find((a) => !a.startsWith('172.17.')) || i.ipv4[0] || '—'),
+      clustered ? h('td', { class: 'num wide' }, i.location) : null,
+      h('td', { class: 'act' }, busy ? null : running ? [
+        h('button', { type: 'button', class: 'btn sm', title: 'A shell inside it', onclick: () => shell(i) }, ic('terminal', 13), 'Terminal'),
+        h('button', { type: 'button', class: 'icon-btn sm flat', title: 'Restart', 'aria-label': `Restart ${i.name}`, onclick: () => act(i, 'restart') }, ic('rotate', 14)),
+        h('button', { type: 'button', class: 'icon-btn sm flat danger', title: 'Stop', 'aria-label': `Stop ${i.name}`, onclick: () => act(i, 'stop') }, ic('stop', 13)),
+      ] : h('button', { type: 'button', class: 'btn sm', title: 'Start it', onclick: () => act(i, 'start') }, ic('play', 12), 'Start')));
+  };
+  const filter = h('input', { type: 'text', placeholder: 'Filter', value: k.query, spellcheck: 'false', 'aria-label': 'Filter instances', oninput: () => { k.query = filter.value; drawRows(); } });
+  const tbody = h('tbody');
+  const table = h('table', { class: 'grid always' }, h('thead', {}, h('tr', {}, h('th', {}, 'Instance'), h('th', { style: { width: '120px' } }, 'State'), h('th', { class: 'num wide', style: { width: '128px' } }, 'IPv4'), clustered ? h('th', { class: 'num wide', style: { width: '128px' } }, 'Member') : null, h('th', { style: { width: '196px' } }))), tbody);
+  const emptyEl = h('div');
+  const status = h('div', { class: 'status' });
+  const drawRows = () => {
+    const qy = k.query.trim().toLowerCase();
+    const shown = qy ? all.filter((i) => `${i.name} ${i.project} ${i.status} ${i.ipv4.join(' ')}`.toLowerCase().includes(qy)) : all;
+    fill(tbody, shown.map(row));
+    table.hidden = !shown.length;
+    fill(emptyEl, k.list === null || (k.loading && !all.length) ? h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('loader', 24, 'spin')), 'Looking for containers…')
+      : shown.length ? null
+      : qy ? h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('search', 24)), h('h3', {}, 'No matches'), h('p', {}, `No instance matches “${k.query.trim()}”.`))
+      : k.error ? h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('box', 24)), h('h3', {}, 'No containers here'), h('p', {}, k.error))
+      : h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('box', 24)), h('h3', {}, 'No instances yet'), h('p', {}, 'Create one on the machine (', h('code', {}, `${kind === 'Incus' ? 'incus' : 'lxc'} launch ubuntu:24.04 web`), ') and refresh.')));
+    const running = all.filter((i) => i.status === 'Running').length;
+    fill(status, h('span', { class: 'grow' }, k.list ? [h('b', {}, plural(all.length, 'instance')), ` · ${running} running`, qy ? ` · ${shown.length} shown` : '', k.loading ? ' · refreshing…' : ''] : ''));
+  };
+  drawRows();
   return h('div', { class: 'pane' },
-    h('div', { class: 'bar' }, h('button', { class: 'btn sm ghost', title: 'Refresh', onclick: () => loadContainers(c) }, ic('refresh', 14)), h('span', { class: 'grow hint' }, k.cli ? `${k.cli.split('/').pop() === 'incus' ? 'Incus' : 'LXD'} on ${c.name}${k.sudo && st.session.info?.user !== 'root' ? ' (with sudo)' : ''}` : 'LXD / Incus instances on this machine')),
-    h('div', { class: 'scroll' },
-      k.error ? h('div', { class: 'notice' + (k.list && k.list.length ? '' : ' bad') }, k.error) : null,
-      k.list === null || (k.loading && !k.list.length) ? h('div', { class: 'empty' }, 'Looking for containers…') : k.list.length ? h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', {}, 'Instance'), h('th', { style: { width: '78px' } }, 'State'), h('th', { class: 'wide', style: { textAlign: 'right', width: '120px' } }, 'IPv4'), clustered ? h('th', { class: 'wide', style: { textAlign: 'right', width: '128px' } }, 'Member') : null, h('th', { style: { width: '156px' } }))), h('tbody', {}, rows)) : (!k.error ? h('div', { class: 'empty' }, 'No instances.') : null)),
-    h('div', { class: 'status' }, h('span', { class: 'grow' }, k.list ? `${k.list.length} instance${k.list.length === 1 ? '' : 's'} · ${k.list.filter((i) => i.status === 'Running').length} running${k.loading ? ' · refreshing…' : ''}` : '')));
+    h('div', { class: 'bar' },
+      h('button', { type: 'button', class: 'icon-btn', title: 'Refresh', 'aria-label': 'Refresh', onclick: () => loadContainers(c) }, ic(k.loading ? 'loader' : 'refresh', 15, k.loading ? 'spin' : '')),
+      h('span', { class: 'grow hint' }, kind ? `${kind} on ${c.name}${k.sudo && st.session.info?.user !== 'root' ? ' (with sudo)' : ''}` : `LXD / Incus instances on ${c.name}`),
+      all.length > 3 ? h('label', { class: 'search' }, ic('search', 14), filter) : null),
+    h('div', { class: 'scroll' }, k.error && all.length ? h('div', { class: 'notice bad', style: { margin: '0 4px 10px' } }, ic('alert', 16), h('div', { class: 'grow' }, k.error)) : null, table, emptyEl),
+    status);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1617,13 +2349,15 @@ function containersPane(c, st) {
 // folder, network, load, each core) and keeps an hour; this tab reads what's new every 5 s while it
 // is open, plus the busiest processes.
 // ════════════════════════════════════════════════════════════════════════════
-// Two categorical steps from ts-playground's chart kit (validated on a dark surface): receive, send.
-const SERIES = ['#3987e5', '#d95926'];
+// Two categorical steps (receive, send), picked per appearance in the stylesheet (--series-1/2) and
+// checked with the dataviz palette validator against the glass surface in both modes. In light mode
+// the second sits under 3:1, so the network chart also prints both values next to their keys.
+const SERIES = ['var(--series-1)', 'var(--series-2)'];
 const RANGES = [['5m', '5 min', 5 * 60e3], ['15m', '15 min', 15 * 60e3], ['1h', '1 hour', 60 * 60e3]];
 const pct = (used, total) => (total > 0 ? Math.max(0, Math.min(100, (used / total) * 100)) : 0);
 const fmtRate = (n) => (n == null ? '—' : `${fmtBytes(n)}/s`);
 const fmtClock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const meter = (value) => h('div', { class: 'meter' + (value >= 90 ? ' full' : value >= 75 ? ' hi' : '') }, h('i', { style: { width: `${value.toFixed(1)}%` } }));
+const meter = (value) => h('div', { class: 'meter' + (value >= 90 ? ' full' : value >= 75 ? ' hi' : ''), role: 'meter', 'aria-valuenow': value.toFixed(0), 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i', { style: { width: `${value.toFixed(1)}%` } }));
 
 function monState(st) { return (st.mon ||= { samples: [], top: [], range: '15m', timer: 0, el: null, error: '', topError: '' }); }
 async function pollMonitor(c) {
@@ -1655,15 +2389,18 @@ function stopMonitor(st) { if (st.mon?.timer) { clearInterval(st.mon.timer); st.
 function monitorPane(c, st) {
   const mon = monState(st);
   mon.el = h('div', { class: 'scroll mon' });
-  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Time range' }, RANGES.map(([id, label]) => h('button', { 'aria-pressed': String(mon.range === id), onclick: () => { mon.range = id; for (const b of seg.children) b.setAttribute('aria-pressed', String(b.textContent === label)); drawMonitor(c, st); } }, label)));
+  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Time range' }, RANGES.map(([id, label]) => h('button', { type: 'button', 'aria-pressed': String(mon.range === id), onclick: () => { mon.range = id; for (const b of seg.children) b.setAttribute('aria-pressed', String(b.textContent === label)); drawMonitor(c, st); } }, label)));
   drawMonitor(c, st);
   startMonitor(c);
-  return h('div', { class: 'pane' }, h('div', { class: 'bar' }, h('button', { class: 'btn sm ghost', title: 'Refresh', onclick: () => pollMonitor(c) }, ic('refresh', 14)), h('span', { class: 'grow hint' }, `Live from ${c.name}, every 5 s`), seg), mon.el);
+  return h('div', { class: 'pane' }, h('div', { class: 'bar' },
+    h('button', { type: 'button', class: 'icon-btn', title: 'Refresh now', 'aria-label': 'Refresh', onclick: () => pollMonitor(c) }, ic('refresh', 15)),
+    h('span', { class: 'grow hint', style: { display: 'inline-flex', alignItems: 'center', gap: '7px' } }, h('span', { class: 'dot ok pulse' }), `Live from ${c.name} · every 5 s`), seg), mon.el);
 }
 
 /**
  * A time series: thin lines in a 1000×100 viewBox stretched to the box (non-scaling strokes keep them
- * 2px), axis labels in HTML, and a crosshair with one tooltip for every series on hover.
+ * 2px), axis labels in HTML, and a crosshair with one tooltip for every series on hover. Colours come
+ * from CSS variables, so a light / dark switch repaints it without a redraw.
  */
 function lineChart({ title, samples, series, yMax, fmt, now }) {
   const t0 = samples[0].t, t1 = samples[samples.length - 1].t, span = Math.max(1, t1 - t0);
@@ -1671,22 +2408,25 @@ function lineChart({ title, samples, series, yMax, fmt, now }) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 1000 100'); svg.setAttribute('preserveAspectRatio', 'none');
-  for (const y of [0, 50, 100]) { const l = document.createElementNS(NS, 'line'); Object.entries({ x1: 0, x2: 1000, y1: y, y2: y, stroke: 'rgba(255,255,255,.08)', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }).forEach(([k, v]) => l.setAttribute(k, v)); svg.append(l); }
-  series.forEach((sr, i) => {
+  svg.setAttribute('aria-hidden', 'true');
+  for (const y of [0, 50, 100]) { const l = document.createElementNS(NS, 'line'); Object.entries({ x1: 0, x2: 1000, y1: y, y2: y, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }).forEach(([k, v]) => l.setAttribute(k, v)); l.style.stroke = 'var(--chart-grid)'; svg.append(l); }
+  series.forEach((sr) => {
     let d = '', pen = false;
     samples.forEach((smp) => { const v = sr.value(smp); if (v == null || !Number.isFinite(v)) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(smp.t).toFixed(1)},${Y(v).toFixed(2)}`; pen = true; });
     if (series.length === 1 && d) {   // a faint area under a single series
       const a = document.createElementNS(NS, 'path');
       const first = samples.find((smp) => sr.value(smp) != null), last = [...samples].reverse().find((smp) => sr.value(smp) != null);
-      a.setAttribute('d', `${d}L${X(last.t).toFixed(1)},100L${X(first.t).toFixed(1)},100Z`); a.setAttribute('fill', sr.color); a.setAttribute('opacity', '0.12');
+      a.setAttribute('d', `${d}L${X(last.t).toFixed(1)},100L${X(first.t).toFixed(1)},100Z`); a.setAttribute('opacity', '0.14');
+      a.style.fill = sr.color;
       svg.append(a);
     }
     const p = document.createElementNS(NS, 'path');
-    Object.entries({ d, fill: 'none', stroke: sr.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }).forEach(([k, v]) => p.setAttribute(k, v));
+    Object.entries({ d, fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }).forEach(([k, v]) => p.setAttribute(k, v));
+    p.style.stroke = sr.color;
     svg.append(p);
   });
   const cross = h('div', { class: 'cross', hidden: true }), tip = h('div', { class: 'tip', hidden: true });
-  const plot = h('div', { class: 'plot' }, svg,
+  const plot = h('div', { class: 'plot', role: 'img', 'aria-label': `${title}: ${now || series.map((sr) => `${sr.name} ${sr.now || ''}`).join(', ')}` }, svg,
     h('span', { class: 'ylab', style: { top: '0%' } }, fmt(yMax)), h('span', { class: 'ylab', style: { top: '50%' } }, fmt(yMax / 2)), h('span', { class: 'ylab', style: { top: '100%' } }, fmt(0)),
     h('span', { class: 'xlab', style: { left: 0 } }, fmtClock(t0)), h('span', { class: 'xlab', style: { right: 0 } }, fmtClock(t1)),
     cross, tip);
@@ -1705,8 +2445,8 @@ function lineChart({ title, samples, series, yMax, fmt, now }) {
   plot.addEventListener('mouseleave', () => { cross.hidden = tip.hidden = true; });
   return h('div', { class: 'chart' },
     h('div', { class: 'chart-head' }, h('b', {}, title),
-      series.length > 1 ? h('div', { class: 'legend' }, series.map((sr) => h('span', {}, h('i', { style: { background: sr.color } }), sr.name))) : null,
-      h('span', { class: 'now' }, now)),
+      series.length > 1 ? h('div', { class: 'legend' }, series.map((sr) => h('span', {}, h('i', { style: { background: sr.color } }), sr.name, sr.now != null ? [' ', h('b', {}, sr.now)] : null))) : null,
+      now ? h('span', { class: 'now' }, now) : null),
     plot);
 }
 const niceMax = (v) => { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; };
@@ -1720,61 +2460,162 @@ function drawMonitor(c, st) {
   const all = mon.samples;
   const samples = all.length ? all.filter((smp) => smp.t >= all[all.length - 1].t - ms) : [];
   if (samples.length < 2) {
-    fill(mon.el, mon.error ? h('div', { class: 'notice bad' }, mon.error) : null, h('div', { class: 'empty' }, !linux && s.info ? `Monitoring needs a Linux machine (${c.name} runs ${s.info.os}).` : 'Collecting the first samples (every 5 s)…'));
+    fill(mon.el, mon.error ? h('div', { class: 'notice bad' }, ic('alert', 16), h('div', { class: 'grow' }, mon.error)) : null,
+      !linux && s.info ? h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('activity', 24)), h('h3', {}, 'Monitoring needs Linux'), h('p', {}, `${c.name} runs ${s.info.os}. The bridge reads the load from /proc, which Linux has.`))
+        : h('div', { class: 'empty' }, h('div', { class: 'big' }, ic('loader', 24, 'spin')), h('h3', {}, 'Collecting the first samples'), h('p', {}, 'The bridge measures every 5 seconds; the charts appear in a moment.')));
     return;
   }
   const last = samples[samples.length - 1];
   const nCores = last.cores?.length || 0;
   const tile = (k, v, sub, value) => h('div', { class: 'tile' }, h('span', { class: 'k' }, k), h('span', { class: 'v' }, v), value != null ? meter(value) : null, sub ? h('span', { class: 'sub' }, sub) : null);
   const tiles = h('div', { class: 'tiles' },
-    tile('CPU', `${last.cpu.toFixed(1)}%`, nCores ? `${nCores} core${nCores === 1 ? '' : 's'}` : '', last.cpu),
-    tile('Memory', fmtBytes(last.memUsed), `of ${fmtBytes(last.memTotal)}`, pct(last.memUsed, last.memTotal)),
+    tile('CPU', `${last.cpu.toFixed(1)}%`, nCores ? plural(nCores, 'core') : '', last.cpu),
+    tile('Memory', fmtBytes(last.memUsed), `of ${fmtBytes(last.memTotal)} · ${pct(last.memUsed, last.memTotal).toFixed(0)}%`, pct(last.memUsed, last.memTotal)),
     last.swapTotal ? tile('Swap', fmtBytes(last.swapUsed || 0), `of ${fmtBytes(last.swapTotal)}`, pct(last.swapUsed || 0, last.swapTotal)) : null,
     tile('Load', last.load.toFixed(2), nCores ? `${(last.load / nCores).toFixed(2)} per core` : '1-minute average', null),
     tile('Disk', fmtBytes(last.diskUsed), `of ${fmtBytes(last.diskTotal)} · ${s.info?.root || '/'}`, pct(last.diskUsed, last.diskTotal)),
     tile('Network', `↓ ${fmtRate(last.rx)}`, `↑ ${fmtRate(last.tx)}`, null));
+  tiles.style.setProperty('--n', String(tiles.children.length));
+  tiles.style.setProperty('--half', String(Math.ceil(tiles.children.length / 2)));
   const netMax = niceMax(Math.max(1024, ...samples.flatMap((smp) => [smp.rx || 0, smp.tx || 0])) * 1.1);
   const charts = h('div', { class: 'charts' },
     lineChart({ title: 'CPU', samples, series: [{ name: 'CPU', color: SERIES[0], value: (smp) => smp.cpu }], yMax: 100, fmt: (v) => `${Math.round(v)}%`, now: `${last.cpu.toFixed(1)}%` }),
     lineChart({ title: 'Memory', samples, series: [{ name: 'Used', color: SERIES[0], value: (smp) => smp.memUsed }], yMax: last.memTotal || niceMax(Math.max(...samples.map((smp) => smp.memUsed))), fmt: fmtBytes, now: `${fmtBytes(last.memUsed)} · ${pct(last.memUsed, last.memTotal).toFixed(0)}%` }),
-    lineChart({ title: 'Network', samples, series: [{ name: 'Received', color: SERIES[0], value: (smp) => smp.rx }, { name: 'Sent', color: SERIES[1], value: (smp) => smp.tx }], yMax: netMax, fmt: fmtRate, now: '' }));
+    lineChart({ title: 'Network', samples, series: [{ name: 'Received', color: SERIES[0], value: (smp) => smp.rx, now: fmtRate(last.rx) }, { name: 'Sent', color: SERIES[1], value: (smp) => smp.tx, now: fmtRate(last.tx) }], yMax: netMax, fmt: fmtRate, now: '' }));
   const cores = nCores ? h('div', { class: 'chart' }, h('div', { class: 'chart-head' }, h('b', {}, 'Each core'), h('span', { class: 'now' }, 'now')),
     h('div', { class: 'cores' }, last.cores.map((v, i) => h('span', { title: `core ${i}: ${v.toFixed(0)}%`, style: { height: `${Math.max(3, v)}%`, opacity: String(0.45 + v / 180) } })))) : null;
   const procs = mon.top.length ? h('div', { class: 'chart', style: { paddingBottom: '10px' } },
     h('div', { class: 'chart-head' }, h('b', {}, 'Busiest processes'), h('span', { class: 'now' }, mon.topError || `top ${mon.top.length} by CPU`)),
-    h('table', { class: 'grid' }, h('thead', {}, h('tr', {}, h('th', { style: { width: '72px' } }, 'PID'), h('th', { class: 'wide', style: { width: '90px' } }, 'User'), h('th', { style: { width: '64px', textAlign: 'right' } }, 'CPU'), h('th', { style: { width: '64px', textAlign: 'right' } }, 'Mem'), h('th', { class: 'wide', style: { width: '92px', textAlign: 'right' } }, 'Running'), h('th', {}, 'Command'), h('th', { style: { width: '72px' } }))),
+    h('table', { class: 'grid always' }, h('thead', {}, h('tr', {}, h('th', { style: { width: '72px' } }, 'PID'), h('th', { class: 'wide', style: { width: '90px' } }, 'User'), h('th', { class: 'num', style: { width: '64px' } }, 'CPU'), h('th', { class: 'num', style: { width: '64px' } }, 'Mem'), h('th', { class: 'num wide', style: { width: '92px' } }, 'Running'), h('th', {}, 'Command'), h('th', { style: { width: '48px' } }))),
       h('tbody', {}, mon.top.map((p) => h('tr', { class: 'item' },
         h('td', { class: 'mono' }, String(p.pid)), h('td', { class: 'wide' }, p.user), h('td', { class: 'num' }, `${p.cpu.toFixed(1)}%`), h('td', { class: 'num' }, `${p.mem.toFixed(1)}%`), h('td', { class: 'num wide' }, p.time),
         h('td', { class: 'mono', title: p.command }, p.command),
-        h('td', { class: 'act' }, h('button', { class: 'btn sm ghost danger', title: `Stop ${p.pid} (SIGTERM)`, onclick: async () => {
-          if (!confirm(`Stop process ${p.pid} on ${c.name}?\n\n${p.command.slice(0, 200)}\n\nIt is sent SIGTERM (asked to exit).`)) return;
+        h('td', { class: 'act' }, h('button', { type: 'button', class: 'icon-btn sm flat danger', title: `Stop ${p.pid} (SIGTERM)`, 'aria-label': `Stop process ${p.pid}`, onclick: async () => {
+          if (!(await confirmDialog({ title: `Stop process ${p.pid}?`, message: `${p.command.slice(0, 200)}\n\nIt’s sent SIGTERM on ${c.name} (asked to exit).`, confirm: 'Stop Process', danger: true }))) return;
           try { await s.rpc('proc.kill', { pid: p.pid, signal: 'SIGTERM' }); toast(`Sent SIGTERM to ${p.pid}`, 'ok'); pollMonitor(c); } catch (e) { toast(errText(e), 'bad'); }
         } }, ic('stop', 13)))))))) : null;
-  fill(mon.el, mon.error ? h('div', { class: 'notice bad' }, mon.error) : null, tiles, charts, cores, procs);
+  if (cores) charts.append(cores);
+  fill(mon.el, mon.error ? h('div', { class: 'notice bad' }, ic('alert', 16), h('div', { class: 'grow' }, mon.error)) : null, tiles, charts, procs);
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// 9. Dialogs
+// 9. Dialogs and menus
 // ════════════════════════════════════════════════════════════════════════════
 const modalStack = [];
 function openModal({ title, width = 560, render, onClose, confirmClose }) {
+  const before = document.activeElement;
   const overlay = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === overlay) handle.close(); } });
   const body = h('div', { class: 'modal-body' });
   // Anchor to the viewport (a grid overlay's track is content-sized; see bootstrapper CLAUDE.md).
-  const box = h('div', { class: 'modal', style: { width: `min(calc(100vw - 28px), ${width}px)` } },
-    h('div', { class: 'modal-head' }, h('span', { class: 'grow' }, title), h('button', { class: 'btn ghost sm', title: 'Close', onclick: () => handle.close() }, ic('x'))), body);
+  const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, style: { width: `min(calc(100vw - 28px), ${width}px)` } },
+    h('div', { class: 'modal-head' }, h('span', { class: 'grow' }, title), h('button', { type: 'button', class: 'icon-btn sm flat', title: 'Close', 'aria-label': 'Close', onclick: () => handle.close() }, ic('x', 14))), body);
   overlay.append(box);
+  // Tab stays inside the dialog.
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const items = [...box.querySelectorAll('button:not(:disabled), input:not([type=hidden]):not(:disabled), select, textarea, a[href], [tabindex="0"]')].filter((x) => x.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0], lastEl = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); lastEl.focus(); }
+    else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); first.focus(); }
+  });
+  let asking = false;
   const handle = {
     body,
-    refresh() { body.replaceChildren(...[].concat(render(handle)).filter(Boolean)); },
-    close(force) { if (!force && confirmClose && !confirmClose()) return; overlay.remove(); const i = modalStack.indexOf(handle); if (i >= 0) modalStack.splice(i, 1); onClose?.(); },
+    refresh() { body.replaceChildren(...[].concat(render(handle)).flat().filter(Boolean)); },
+    async close(force) {
+      if (!overlay.isConnected || asking) return;
+      if (!force && confirmClose) { asking = true; const ok = await confirmClose(); asking = false; if (!ok) return; }
+      overlay.remove();
+      const i = modalStack.indexOf(handle);
+      if (i >= 0) modalStack.splice(i, 1);
+      onClose?.();
+      if (before && before.isConnected) try { before.focus({ preventScroll: true }); } catch (_) {}
+    },
   };
   handle.refresh();
   $('#modals').append(overlay);
   modalStack.push(handle);
   return handle;
 }
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalStack.length) modalStack[modalStack.length - 1].close(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalStack.length && !e.defaultPrevented) { e.preventDefault(); modalStack[modalStack.length - 1].close(); } });
+
+/** An in-app "are you sure": resolves true for the confirm button, false otherwise. */
+function confirmDialog({ title, message, confirm = 'OK', danger = false }) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; m.close(true); resolve(v); };
+    const yes = h('button', { type: 'button', class: 'btn ' + (danger ? 'danger solid' : 'primary'), onclick: () => finish(true) }, confirm);
+    const m = openModal({ title, width: 420, onClose: () => { if (!done) { done = true; resolve(false); } }, render: () => [
+      message ? h('p', { style: { whiteSpace: 'pre-line', overflowWrap: 'anywhere' } }, message) : null,
+      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', onclick: () => finish(false) }, 'Cancel'), yes),
+    ] });
+    yes.focus();
+  });
+}
+/** An in-app prompt; `validate(value)` returns a problem to show, or '' to accept. Resolves null on cancel. */
+function promptDialog({ title, label, value = '', confirm = 'OK', validate, select }) {
+  return new Promise((resolve) => {
+    let done = false;
+    const input = h('input', { type: 'text', value, spellcheck: 'false', autocomplete: 'off', 'aria-label': label || title });
+    const problem = h('div', { class: 'err', role: 'alert' });
+    const finish = (v) => {
+      if (done) return;
+      if (v != null && validate) { const why = validate(v); if (why) { problem.textContent = why; input.focus(); return; } }
+      done = true; m.close(true); resolve(v);
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(input.value); } });
+    input.addEventListener('input', () => { problem.textContent = ''; });
+    const m = openModal({ title, width: 420, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => [
+      label ? h('label', { class: 'field' }, label, input) : input, problem,
+      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', onclick: () => finish(null) }, 'Cancel'), h('button', { type: 'button', class: 'btn primary', onclick: () => finish(input.value) }, confirm)),
+    ] });
+    // At once, not on a timer: keys typed right after the dialog opens belong to it.
+    input.focus();
+    input.setSelectionRange(...(select || [0, value.length]));
+  });
+}
+
+/** A menu at the pointer ({ x, y }) or under a button ({ anchor }). Items: { label, icon, run, danger, disabled, kbd }, 'sep' or null. */
+let openMenuEl = null;
+function closeMenu() { openMenuEl?.remove(); openMenuEl = null; }
+function showMenu(items, { x = 0, y = 0, anchor } = {}) {
+  closeMenu();
+  const clean = [];
+  for (const it of items) { if (!it) continue; if (it === 'sep') { if (clean.length && clean[clean.length - 1] !== 'sep') clean.push('sep'); } else clean.push(it); }
+  while (clean[clean.length - 1] === 'sep') clean.pop();
+  if (!clean.length) return;
+  const before = document.activeElement;
+  const back = () => { if (before && before.isConnected) try { before.focus({ preventScroll: true }); } catch (_) {} };
+  const menu = h('div', { class: 'menu', role: 'menu', tabindex: '-1' }, clean.map((it) => it === 'sep' ? h('div', { class: 'menu-sep', role: 'separator' })
+    : h('button', { type: 'button', class: 'menu-item' + (it.danger ? ' danger' : ''), role: 'menuitem', disabled: it.disabled, onclick: () => { closeMenu(); back(); it.run(); } },
+      it.icon ? ic(it.icon, 15) : h('span', { style: { width: '15px' } }), h('span', { class: 'label' }, it.label), it.kbd ? h('span', { class: 'hint' }, it.kbd) : null)));
+  document.body.append(menu);
+  openMenuEl = menu;
+  const r = menu.getBoundingClientRect();
+  let left = x, top = y;
+  if (anchor) {
+    const a = anchor.getBoundingClientRect();
+    left = a.right - r.width; top = a.bottom + 4;
+    if (top + r.height > innerHeight - 8) top = a.top - r.height - 4;
+  } else {
+    if (left + r.width > innerWidth - 8) left = x - r.width;
+    if (top + r.height > innerHeight - 8) top = innerHeight - r.height - 8;
+  }
+  menu.style.left = `${Math.max(8, Math.min(left, innerWidth - r.width - 8))}px`;
+  menu.style.top = `${Math.max(8, top)}px`;
+  const buttons = [...menu.querySelectorAll('.menu-item:not(:disabled)')];
+  menu.addEventListener('keydown', (e) => {
+    const i = buttons.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); buttons[(i + 1) % buttons.length]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); buttons[(i - 1 + buttons.length) % buttons.length]?.focus(); }
+    else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); closeMenu(); back(); }
+  });
+  menu.focus({ preventScroll: true });
+}
+document.addEventListener('mousedown', (e) => { if (openMenuEl && !openMenuEl.contains(e.target)) closeMenu(); }, true);
+window.addEventListener('blur', closeMenu);
+window.addEventListener('resize', closeMenu);
 
 /** Like ssh's "authenticity of host can't be established": the person checks the fingerprint. */
 function trustHostKey(c, key, changed) {
@@ -1785,11 +2626,15 @@ function trustHostKey(c, key, changed) {
       if (ok) { knownHosts[`${c.host}:${c.port}`] = { fingerprint: key.fingerprint, type: key.type }; saveKnownHosts(); }
       m.close(true); resolve(ok);
     };
+    const yes = h('button', { type: 'button', class: 'btn ' + (changed ? 'danger solid' : 'primary'), onclick: () => finish(true) }, changed ? 'Trust the new key' : 'Trust and connect');
     const m = openModal({ title: changed ? `Trust the new host key of ${c.host}?` : `First connection to ${c.host}`, width: 520, onClose: () => { if (!done) { done = true; resolve(false); } }, render: () => [
-      h('div', { class: 'hint' }, `Check that this matches the machine's ${key.type || 'host'} key (on the machine: `, h('code', { class: 'mono' }, 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'), ').'),
+      h('div', { class: 'row', style: { flexWrap: 'nowrap', alignItems: 'flex-start', gap: '12px' } }, h('span', { style: { color: changed ? 'var(--bad)' : 'var(--accent)' } }, ic('shield', 22)),
+        h('p', {}, changed ? `This isn’t the key ${c.host} had before. Trust it only if you know the machine was reinstalled or its keys were replaced.` : `This app hasn’t connected to ${c.host} before. Check that this fingerprint matches the machine’s ${key.type || 'host'} key, then trust it: later connections are refused if it changes.`)),
       h('div', { class: 'fp' }, key.fingerprint),
-      h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => finish(false) }, 'Cancel'), h('button', { class: 'btn ' + (changed ? 'danger' : 'primary'), onclick: () => finish(true) }, changed ? 'Trust the new key' : 'Trust and connect')),
+      h('div', { class: 'hint' }, 'On the machine: ', h('code', {}, 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub')),
+      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', onclick: () => finish(false) }, 'Cancel'), yes),
     ] });
+    yes.focus();
   });
 }
 
@@ -1800,22 +2645,22 @@ function askPrompts(c, msg) {
     const inputs = (msg.prompts || []).map((p) => h('input', { type: p.echo ? 'text' : 'password', autocomplete: 'one-time-code' }));
     const finish = (v) => { if (done) return; done = true; m.close(true); resolve(v); };
     const m = openModal({ title: msg.name || `${c.host} asks`, width: 440, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => [
-      msg.instructions ? h('div', { class: 'hint' }, msg.instructions) : null,
+      msg.instructions ? h('p', {}, msg.instructions) : null,
       ...(msg.prompts || []).map((p, i) => h('label', { class: 'field' }, p.prompt.trim() || 'Answer', inputs[i])),
-      h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => finish(null) }, 'Cancel'), h('button', { class: 'btn primary', onclick: () => finish(inputs.map((x) => x.value)) }, 'Continue')),
+      h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', onclick: () => finish(null) }, 'Cancel'), h('button', { type: 'button', class: 'btn primary', onclick: () => finish(inputs.map((x) => x.value)) }, 'Continue')),
     ] });
     inputs.forEach((x) => x.addEventListener('keydown', (e) => e.key === 'Enter' && finish(inputs.map((y) => y.value))));
-    setTimeout(() => inputs[0]?.focus(), 0);
+    inputs[0]?.focus();
   });
 }
 function askPassword(title, hint) {
   return new Promise((resolve) => {
     let done = false;
-    const input = h('input', { type: 'password', autocomplete: 'current-password' });
+    const input = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Password' });
     const finish = (v) => { if (done) return; done = true; m.close(true); resolve(v); };
-    const m = openModal({ title, width: 420, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => [hint ? h('div', { class: 'hint' }, hint) : null, input, h('div', { class: 'hint' }, 'Kept only while this window is open.'), h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => finish(null) }, 'Cancel'), h('button', { class: 'btn primary', onclick: () => finish(input.value) }, 'OK'))] });
+    const m = openModal({ title, width: 420, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => [hint ? h('p', {}, hint) : null, input, h('div', { class: 'hint' }, 'Kept only while this window is open.'), h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', onclick: () => finish(null) }, 'Cancel'), h('button', { type: 'button', class: 'btn primary', onclick: () => finish(input.value) }, 'OK'))] });
     input.addEventListener('keydown', (e) => e.key === 'Enter' && finish(input.value));
-    setTimeout(() => input.focus(), 0);
+    input.focus();
   });
 }
 
@@ -1823,25 +2668,27 @@ function openBridgeSettings() {
   const url = h('input', { type: 'url', value: settings.bridgeUrl, spellcheck: 'false', placeholder: DEFAULT_BRIDGE });
   const token = h('input', { type: 'password', placeholder: 'Only if the bridge printed one', autocomplete: 'off' });
   secretOf('bridge').then((s) => { if (s?.token) token.value = s.token; });
-  const result = h('div', { class: 'hint' });
+  const result = h('div', { class: 'hint', role: 'status' });
+  const show = (cls, icon, text) => { result.className = cls; fill(result, h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, ic(icon, 14, icon === 'loader' ? 'spin' : ''), text)); };
   const test = async () => {
-    result.className = 'hint'; result.textContent = 'Checking…';
+    show('hint', 'loader', 'Checking…');
     try {
       const res = await fetch(new URL('health', url.value.trim().replace(/\/+$/, '') + '/'), { cache: 'no-store', signal: AbortSignal.timeout(6000) });
       const body = await res.json();
       if (body.bridge !== 'workspace-ssh') throw new Error("That isn't the SSH bridge");
-      result.className = body.originAllowed === false ? 'err' : 'ok-text';
-      result.textContent = body.originAllowed === false ? `Bridge ${body.version} is running but refuses this site: start it with --origin ${location.origin}` : `Bridge ${body.version} is running${body.token ? ' (it needs its token)' : ''}${body.sshAgent ? ' · its SSH agent can sign in' : ''}.`;
-    } catch (e) { result.className = 'err'; result.textContent = `No bridge there (${errText(e)}).`; }
+      if (body.originAllowed === false) show('err', 'alert', `Bridge ${body.version} is running but refuses this site: start it with --origin ${location.origin}`);
+      else show('ok-text', 'check', `Bridge ${body.version} is running${body.token ? ' (it needs its token)' : ''}${body.sshAgent ? ' · its SSH agent can sign in' : ''}.`);
+    } catch (e) { show('err', 'alert', `No bridge there (${errText(e)}).`); }
   };
-  const m = openModal({ title: 'SSH bridge', width: 560, render: () => [
-    h('div', { class: 'hint' }, 'A browser can\'t open SSH connections itself, so a small bridge does it: the workspace-ssh bridge (ts-playground\'s bridge/, or its download bridge.mjs). It writes nothing on your machines.'),
+  url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); test(); } });
+  const m = openModal({ title: 'SSH Bridge', width: 560, render: () => [
+    h('p', {}, 'A browser can’t open SSH connections itself, so a small bridge on your computer does it: the workspace-ssh bridge. It installs and writes nothing on your machines.'),
     h('label', { class: 'field' }, 'Bridge address', url),
     h('label', { class: 'field' }, 'Access token', token),
     result,
-    h('div', { class: 'hint' }, 'On this computer: ', h('code', { class: 'mono' }, 'node bridge.mjs'), ' (localhost sites are allowed). On another machine: ', h('code', { class: 'mono' }, `node bridge.mjs --host 0.0.0.0 --origin ${location.origin}`), ' — it prints a token to paste above. From an https site, put the bridge behind https too.'),
+    h('div', { class: 'hint' }, 'On this computer: ', h('code', {}, 'node bridge.mjs'), ' (localhost sites are allowed). On another machine: ', h('code', {}, `node bridge.mjs --host 0.0.0.0 --origin ${location.origin}`), ', which prints a token to paste above. From an https site, put the bridge behind https too.'),
     downloadBox(),
-    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: test }, 'Test'), h('button', { class: 'btn primary', onclick: async () => {
+    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', onclick: test }, 'Test'), h('button', { type: 'button', class: 'btn primary', onclick: async () => {
       settings.bridgeUrl = (url.value.trim() || DEFAULT_BRIDGE).replace(/\/+$/, '');
       saveSettings();
       // Saving here is the person choosing this bridge: approve its origin and seal the token with it.
@@ -1852,11 +2699,15 @@ function openBridgeSettings() {
       checkBridge();
     } }, 'Save')),
   ] });
+  url.focus();
 }
 
-function editConnection(c) {
-  const isNew = !c;
-  const conf = c ? { ...c } : { id: uid(), name: '', host: '', port: 22, username: 'root', auth: 'password', root: '/', remember: true };
+async function editConnection(c, { duplicate = false } = {}) {
+  const isNew = !c || duplicate;
+  // A duplicate starts with the original's sign-in, so only the folder or name needs changing.
+  const inherited = duplicate ? await secretOf(c.id) : null;
+  const conf = !c ? { id: uid(), name: '', host: '', port: 22, username: 'root', auth: 'password', root: '/', remember: true }
+    : duplicate ? { ...c, id: uid(), name: `${c.name} copy` } : { ...c };
   const address = h('input', { value: c ? addressOf(c).replace(/:\d+$/, '') : '', placeholder: 'user@host, e.g. root@192.168.1.200', spellcheck: 'false', autocomplete: 'off' });
   const port = h('input', { type: 'number', min: 1, max: 65535, value: String(conf.port) });
   const name = h('input', { value: conf.name, placeholder: 'Empty: the host name' });
@@ -1864,27 +2715,29 @@ function editConnection(c) {
   auth.value = conf.auth;
   const password = h('input', { type: 'password', autocomplete: 'new-password' });
   const key = h('textarea', { rows: 5, class: 'mono', spellcheck: 'false' });
-  const keyFile = h('input', { type: 'file', style: { display: 'none' }, onchange: async () => { const f = keyFile.files[0]; if (f) key.value = await f.text(); keyFile.value = ''; } });
+  const keyFile = h('input', { type: 'file', hidden: true, onchange: async () => { const f = keyFile.files[0]; if (f) key.value = await f.text(); keyFile.value = ''; } });
   const passphrase = h('input', { type: 'password', placeholder: 'Only if the key has one', autocomplete: 'off' });
   const root = h('input', { value: conf.root || '/', placeholder: '/', spellcheck: 'false' });
   const remember = h('input', { type: 'checkbox', checked: conf.remember !== false });
-  const problem = h('div', { class: 'err' });
-  const hasSaved = !!c && (sessionSecrets.has(c.id) || !!sealed[c.id]);
+  const problem = h('div', { class: 'err', role: 'alert' });
+  const hasSaved = !!c && !duplicate && (sessionSecrets.has(c.id) || !!sealed[c.id]);
   const pwField = h('label', { class: 'field' }, 'Password', password);
-  const keyField = h('label', { class: 'field' }, 'Private key', key, h('button', { class: 'btn sm', type: 'button', style: { alignSelf: 'flex-start' }, onclick: () => keyFile.click() }, ic('upload', 13), 'Load key file…'), keyFile);
+  const keyField = h('label', { class: 'field' }, 'Private key', key, h('button', { class: 'btn sm', type: 'button', style: { alignSelf: 'flex-start' }, onclick: () => keyFile.click() }, ic('upload', 13), 'Load Key File…'), keyFile);
   const ppField = h('label', { class: 'field' }, 'Key passphrase', passphrase);
   const remField = h('label', { class: 'check' }, remember, 'Remember the sign-in (encrypted in this browser)');
   const sync = () => {
-    const same = !isNew && auth.value === c.auth;
+    const same = !!c && auth.value === c.auth;
     pwField.hidden = auth.value !== 'password';
     keyField.hidden = ppField.hidden = auth.value !== 'key';
     remField.hidden = auth.value === 'agent';
-    password.placeholder = same && hasSaved ? 'Empty: keep the saved password' : '';
-    key.placeholder = same && hasSaved ? 'Empty: keep the saved key' : '-----BEGIN OPENSSH PRIVATE KEY-----';
+    const keep = same && hasSaved ? 'keep the saved' : same && inherited ? `use ${c.name}’s` : '';
+    password.placeholder = keep ? `Empty: ${keep} password` : '';
+    key.placeholder = keep ? `Empty: ${keep} key` : '-----BEGIN OPENSSH PRIVATE KEY-----';
   };
   auth.addEventListener('change', sync);
   sync();
   const save = async () => {
+    problem.textContent = '';
     const m1 = /^(?:([^@\s]+)@)?(\[[^\]]+\]|[^:\s]+)(?::(\d+))?$/.exec(address.value.trim());
     if (!m1 || !m1[1]) return (problem.textContent = 'Enter user@host, e.g. root@192.168.1.200');
     const p = Number(m1[3] || port.value || 22);
@@ -1897,6 +2750,7 @@ function editConnection(c) {
       if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(key.value)) return (problem.textContent = 'Paste the private key (it starts with -----BEGIN … PRIVATE KEY-----)');
       secret = { privateKey: key.value.trim() + '\n', passphrase: passphrase.value || undefined };
     }
+    if (!secret && inherited && auth.value === c.auth && auth.value !== 'agent') secret = inherited;
     if (!secret && auth.value !== 'agent' && (isNew || auth.value !== c.auth || !hasSaved)) return (problem.textContent = auth.value === 'password' ? 'Enter the password' : 'Paste the private key');
     const host = m1[2].replace(/^\[|\]$/g, '');
     const next = { ...conf, name: name.value.trim() || host, host, port: p, username: m1[1], auth: auth.value, root: folder.replace(/(.)\/+$/, '$1'), remember: auth.value !== 'agent' && remember.checked };
@@ -1911,7 +2765,7 @@ function editConnection(c) {
     if (isNew || moved || secret) {
       // New address, folder or sign-in: start over.
       st.session.close();
-      st.files = { ...st.files, path: '/', entries: null, sel: new Set(), error: '' };
+      st.files = { ...st.files, path: '/', entries: null, sel: new Set(), error: '', query: '', cursor: null, anchor: null, scrollTop: 0 };
       st.cts = { loading: false, error: '', list: null, cli: '', sudo: false, password: '' };
       st.session.everOnline = false;
       st.session.status = 'offline';
@@ -1920,7 +2774,8 @@ function editConnection(c) {
     renderSide(); renderMain();
     if (st.session.status === 'offline') st.session.connect();
   };
-  const m = openModal({ title: isNew ? 'Add a machine' : `Edit ${c.name}`, width: 560, render: () => [
+  for (const el of [address, port, name, password, passphrase, root]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+  const m = openModal({ title: !c ? 'Add a Machine' : duplicate ? `Duplicate ${c.name}` : `Edit ${c.name}`, width: 560, render: () => [
     h('div', { class: 'cols' }, h('label', { class: 'field' }, 'User and host', address), h('label', { class: 'field' }, 'SSH port', port)),
     h('label', { class: 'field' }, 'Name', name),
     h('label', { class: 'field' }, 'Sign in with', auth),
@@ -1928,20 +2783,21 @@ function editConnection(c) {
     h('label', { class: 'field' }, 'Folder the file browser shows (/ for the whole disk)', root),
     remField,
     problem,
-    h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => m.close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: save }, isNew ? 'Add and connect' : 'Save')),
+    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', onclick: () => m.close() }, 'Cancel'), h('button', { type: 'button', class: 'btn primary', onclick: save }, isNew ? 'Add and connect' : 'Save')),
   ] });
-  setTimeout(() => address.focus(), 0);
+  (duplicate ? name : address).focus();
 }
 
 async function removeConnection(c) {
-  if (!confirm(`Remove ${c.name}? Its saved sign-in is deleted from this browser.`)) return;
+  if (!(await confirmDialog({ title: `Remove ${c.name}?`, message: `Its saved sign-in is deleted from this browser and its terminals close. Nothing changes on ${addressOf(c)}.`, confirm: 'Remove', danger: true }))) return;
   const st = live.get(c.id);
-  if (st) { for (const t of [...st.terms.list]) closeTerminal(c, st, t); st.session.close(); live.delete(c.id); }
+  if (st) { for (const t of [...st.terms.list]) closeTerminal(c, st, t); st.files.watchOff?.(); st.session.close(); live.delete(c.id); }
   await keepSecret(c.id, null, false);
   conns = conns.filter((x) => x.id !== c.id);
   saveConns();
   if (selectedId === c.id) selectedId = conns[0]?.id || null;
   renderSide(); renderMain();
+  toast(`Removed ${c.name}`, 'ok');
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1950,15 +2806,31 @@ async function removeConnection(c) {
 async function init() {
   PLAT = await whenPlatform();
   try { FS = PLAT && PLAT.host.getFS(); } catch (_) { FS = null; }
+  // Light / dark: the OS setting when there is an OS, else the browser's.
+  let appearanceSub = null;
+  try {
+    applyAppearance(PLAT?.host?.getAppearance?.() || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+    appearanceSub = PLAT?.host?.appearance$?.subscribe?.((a) => applyAppearance(a)) || null;
+    PLAT?.getService?.('props')?.setWindowMaterial?.('glass');
+  } catch (_) {}
   settings = { ...settings, ...readJson('settings.json', {}) };
   conns = (readJson('connections.json', []) || []).filter((c) => c && c.id && c.host);
   knownHosts = readJson('known_hosts.json', {}) || {};
   sealed = readJson('secrets.json', {}) || {};
   $('#logo').append(ic('server', 17));
-  $('#add-btn').append(ic('plus', 14));
+  $('#add-btn').append(ic('plus', 15));
   $('#add-btn').addEventListener('click', () => editConnection(null));
   $('#bridge').addEventListener('click', () => openBridgeSettings());
-  const narrow = () => document.body.classList.toggle('narrow', window.innerWidth < 640);
+  // The drawer (narrow window) closes on a click beside it or Escape.
+  $('#main').addEventListener('mousedown', (e) => { if (!e.target.closest('#menu-btn')) document.body.classList.remove('side-open'); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('side-open') && !modalStack.length && !openMenuEl) document.body.classList.remove('side-open'); });
+  const sideFind = h('input', { type: 'text', placeholder: 'Find a machine', spellcheck: 'false', 'aria-label': 'Find a machine', oninput: () => { sideQuery = sideFind.value; renderSide(); } });
+  $('#side-search').append(ic('search', 13), sideFind);
+  const narrow = () => {
+    const was = document.body.classList.contains('narrow');
+    document.body.classList.toggle('narrow', window.innerWidth < 640);
+    if (was !== document.body.classList.contains('narrow')) renderMain();
+  };
   window.addEventListener('resize', () => { narrow(); const c = current(); if (c) fitActive(stateOf(c)); });
   narrow();
   selectedId = conns[0]?.id || null;
@@ -1967,11 +2839,11 @@ async function init() {
   renderBridge(); renderMain();
   const c = current();
   if (c && bridge.state === 'ok') select(c.id);
-  const cleanup = () => { for (const st of live.values()) { for (const t of st.terms.list) if (t.id) st.session.rpc('term.close', { id: t.id }).catch(() => {}); st.mount?.unmount(); st.mount = null; st.session.close(); } };
+  const cleanup = () => { appearanceSub?.unsubscribe?.(); for (const st of live.values()) { for (const t of st.terms.list) if (t.id) st.session.rpc('term.close', { id: t.id }).catch(() => {}); st.mount?.unmount(); st.mount = null; st.session.close(); } };
   window.addEventListener('pagehide', cleanup);
   window.addEventListener('beforeunload', cleanup);
   // For tests and the console.
-  window.__remoteMachines = { RemoteMount, live, ensureBridgeApproved, get conns() { return conns; }, get settings() { return settings; }, get bridge() { return bridge; }, select, openTerminal, loadDir, loadContainers, stateOf, uploadVfsPaths, saveToVfs };
+  window.__remoteMachines = { RemoteMount, live, ensureBridgeApproved, get conns() { return conns; }, get settings() { return settings; }, get bridge() { return bridge; }, select, openTerminal, loadDir, loadContainers, stateOf, uploadVfsPaths, saveToVfs, get appearance() { return appearance; } };
 }
 init();
 </script>

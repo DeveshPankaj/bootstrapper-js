@@ -3,893 +3,2429 @@
 <head>
 <meta charset="utf-8">
 <title>Vector Store</title>
+<script>
+// The launcher (main.js) passes the light/dark mode in the hash so the first paint matches.
+if (/^#(light|dark)$/.test(location.hash)) document.documentElement.setAttribute('data-appearance', location.hash.slice(1));
+</script>
 <style>
-:root{--bg:#0f1117;--s1:#161922;--s2:#1d2130;--s3:#252a3d;--bd:#2d3148;--tx:#dde1f5;--mu:#7880a0;--ac:#6366f1;--gr:#22c55e;--yw:#eab308;--rd:#ef4444;--ab:rgba(99,102,241,.15);font-size:13px;color-scheme:dark}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--tx);height:100vh;display:flex;flex-direction:column;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
-input,textarea,select,button{font-family:inherit;font-size:13px}
-/* Top bar */
-.tb{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--s1);border-bottom:1px solid var(--bd);flex-shrink:0}
-.tb h1{font-size:14px;font-weight:700;color:var(--ac);flex-shrink:0}
-.tb-space{flex:1}
-.btn{padding:5px 12px;background:var(--ac);color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;transition:opacity .15s;white-space:nowrap}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.btn:not(:disabled):hover{opacity:.8}
-.btn-sm{padding:3px 9px;font-size:11px}
-.btn-ghost{background:var(--s3);color:var(--tx)}
-.btn-danger{background:var(--rd)}
-/* Status */
-.sb{padding:3px 12px;background:var(--s1);border-bottom:1px solid var(--bd);font-size:11px;color:var(--mu);display:flex;align-items:center;gap:6px;flex-shrink:0}
-.dot{width:6px;height:6px;border-radius:50%;background:var(--mu);flex-shrink:0}
-.dot.ok{background:var(--gr)} .dot.busy{background:var(--yw);animation:pulse 1s infinite} .dot.err{background:var(--rd)}
-.pb{flex:1;max-width:180px;height:3px;background:var(--s3);border-radius:2px;overflow:hidden;display:none}
-.pf{height:100%;background:var(--ac);border-radius:2px;transition:width .2s;width:0}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-/* Layout */
-.layout{display:flex;flex:1;overflow:hidden}
-/* Sidebar */
-.sidebar{width:200px;flex-shrink:0;background:var(--s1);border-right:1px solid var(--bd);display:flex;flex-direction:column;overflow:hidden}
-.sh{padding:8px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--mu);border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:6px}
-.sh button{margin-left:auto;background:var(--s3);border:1px solid var(--bd);color:var(--tx);border-radius:4px;padding:2px 7px;cursor:pointer;font-size:11px}
-.sh button:hover{background:var(--ac);border-color:var(--ac);color:#fff}
-.proj-list{flex:1;overflow-y:auto;padding:6px}
-.proj-item{padding:7px 9px;border-radius:6px;cursor:pointer;display:flex;flex-direction:column;gap:2px;border:1px solid transparent;transition:background .12s,border-color .12s}
-.proj-item:hover{background:var(--s2)} .proj-item.active{background:var(--ab);border-color:var(--ac)}
-.proj-name{font-weight:600;font-size:12px} .proj-meta{font-size:10px;color:var(--mu)}
-.proj-empty{padding:20px 12px;text-align:center;color:var(--mu);font-size:11px}
-/* Main */
-.main{flex:1;display:flex;flex-direction:column;overflow:hidden}
-.no-proj{flex:1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--mu);font-size:13px}
-.no-proj span{font-size:32px}
-/* Project header */
-.ph{padding:10px 14px;border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:8px;flex-shrink:0;background:var(--s1)}
-.proj-title-input{background:none;border:none;color:var(--tx);font-size:15px;font-weight:700;flex:1;outline:none;padding:2px 4px;border-radius:4px}
-.proj-title-input:focus{background:var(--s2)}
-/* Tabs */
-.tabs{display:flex;border-bottom:1px solid var(--bd);flex-shrink:0;background:var(--s1);padding:0 14px;gap:0}
-.tab{padding:7px 14px;font-size:12px;font-weight:600;color:var(--mu);cursor:pointer;border-bottom:2px solid transparent;transition:color .12s}
-.tab.active{color:var(--ac);border-bottom-color:var(--ac)}
-.tab:hover:not(.active){color:var(--tx)}
-/* Tab panels */
-.panel{flex:1;overflow:hidden;display:none;flex-direction:column}
-.panel.active{display:flex}
-/* Data tab */
-.data-bar{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--bd);flex-shrink:0;flex-wrap:wrap}
-.model-sel{background:var(--s2);border:1px solid var(--bd);color:var(--tx);border-radius:6px;padding:5px 8px;cursor:pointer;font-size:12px;outline:none}
-.model-sel:focus{border-color:var(--ac)}
-.data-table-wrap{flex:1;overflow-y:auto}
-table{width:100%;border-collapse:collapse}
-th{position:sticky;top:0;background:var(--s2);padding:7px 10px;text-align:left;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap;z-index:1}
-td{padding:7px 10px;border-bottom:1px solid rgba(45,49,72,.5);vertical-align:top;font-size:12px}
-tr:hover td{background:rgba(255,255,255,.02)}
-.vec-badge{font-size:10px;padding:1px 6px;border-radius:10px;font-weight:600}
-.vec-badge.ok{background:rgba(34,197,94,.15);color:var(--gr)}
-.vec-badge.pending{background:rgba(234,179,8,.1);color:var(--yw)}
-.txt-cell{max-width:320px;word-break:break-word;white-space:pre-wrap;line-height:1.4}
-.row-del{background:none;border:none;color:var(--mu);cursor:pointer;padding:2px 5px;border-radius:4px;font-size:14px;line-height:1}
-.row-del:hover{color:var(--rd);background:rgba(239,68,68,.1)}
-/* Add row form */
-.add-row-form{padding:10px 14px;border-top:1px solid var(--bd);flex-shrink:0;display:none;flex-direction:column;gap:6px;background:var(--s1)}
-.add-row-form.open{display:flex}
-.ar-ta{width:100%;background:var(--s2);border:1px solid var(--bd);color:var(--tx);border-radius:6px;padding:7px 10px;resize:vertical;min-height:70px;outline:none}
-.ar-ta:focus{border-color:var(--ac)}
-.ar-row{display:flex;gap:6px}
-/* Import modal */
-.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:100}
-.modal-bg.open{display:flex}
-.modal{background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:20px;width:560px;max-width:92vw;display:flex;flex-direction:column;gap:10px;max-height:80vh;overflow:hidden}
-.modal h3{font-size:14px;margin-bottom:2px}
-.modal p{font-size:11px;color:var(--mu)}
-.modal textarea{width:100%;background:var(--s2);border:1px solid var(--bd);color:var(--tx);border-radius:6px;padding:8px;resize:vertical;height:140px;font-family:'Cascadia Code',monospace;font-size:11px;outline:none}
-.modal textarea:focus{border-color:var(--ac)}
-.modal-foot{display:flex;gap:8px;justify-content:flex-end;flex-shrink:0}
-/* Import modal tabs */
-.import-tabs{display:flex;gap:0;border-bottom:1px solid var(--bd);margin:0 -20px;padding:0 20px}
-.import-tab{padding:6px 14px;font-size:12px;font-weight:600;color:var(--mu);cursor:pointer;border-bottom:2px solid transparent;transition:color .12s;white-space:nowrap}
-.import-tab.active{color:var(--ac);border-bottom-color:var(--ac)}
-.import-tab:hover:not(.active){color:var(--tx)}
-.import-panel{display:none;flex-direction:column;gap:8px;overflow-y:auto}
-.import-panel.active{display:flex}
-/* VFS browser */
-.file-check-list{background:var(--s2);border:1px solid var(--bd);border-radius:6px;padding:6px;min-height:80px;max-height:160px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
-.vfs-file-item{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:4px;cursor:pointer;font-size:11px}
-.vfs-file-item:hover{background:rgba(255,255,255,.04)}
-.vfs-file-item input[type=checkbox]{accent-color:var(--ac);cursor:pointer;flex-shrink:0}
-.vfs-file-item .fi-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.vfs-file-item .fi-type{font-size:10px;color:var(--mu);flex-shrink:0}
-/* Upload area */
-.upload-area{display:flex;align-items:center;justify-content:center;text-align:center;background:var(--s2);border:1.5px dashed var(--bd);border-radius:8px;padding:18px;cursor:pointer;transition:border-color .15s;font-size:12px;color:var(--mu)}
-.upload-area:hover{border-color:var(--ac);color:var(--tx)}
-.upload-file-item{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--s2);border-radius:6px;font-size:11px}
-.upload-file-item .ufi-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.upload-file-item .ufi-rows{color:var(--gr);font-size:10px;font-weight:700}
-/* 3D panel */
-.canvas-wrap{flex:1;position:relative;overflow:hidden}
-#c3d{display:block;width:100%;height:100%;cursor:grab}
-#c3d:active{cursor:grabbing}
-.c3d-info{position:absolute;top:10px;left:10px;background:rgba(15,17,23,.8);padding:6px 10px;border-radius:6px;font-size:11px;color:var(--mu);border:1px solid var(--bd);pointer-events:none}
-.c3d-tooltip{position:absolute;background:var(--s1);border:1px solid var(--ac);border-radius:8px;padding:8px 11px;font-size:11px;max-width:260px;word-break:break-word;pointer-events:none;display:none;box-shadow:0 4px 16px rgba(0,0,0,.5);line-height:1.45}
-.c3d-bar{padding:8px 14px;border-bottom:1px solid var(--bd);display:flex;align-items:center;gap:8px;flex-shrink:0;font-size:12px}
-/* Query panel */
-.query-panel{padding:14px;display:flex;flex-direction:column;gap:12px;overflow-y:auto}
-.qrow{display:flex;gap:8px;align-items:center}
-.q-input{flex:1;background:var(--s2);border:1px solid var(--bd);color:var(--tx);border-radius:6px;padding:7px 10px;outline:none}
-.q-input:focus{border-color:var(--ac)}
-label{font-size:11px;color:var(--mu);white-space:nowrap}
-input[type=range]{accent-color:var(--ac)}
-.q-results{display:flex;flex-direction:column;gap:6px}
-.q-result{background:var(--s2);border:1px solid var(--bd);border-radius:8px;padding:10px}
-.q-result-top{display:flex;align-items:center;gap:8px;margin-bottom:4px}
-.q-result-rank{font-size:10px;font-weight:700;color:var(--ac)}
-.q-result-score{font-size:11px;color:var(--mu);margin-left:auto}
-.score-bar{height:3px;background:var(--bd);border-radius:2px;overflow:hidden;margin-bottom:4px}
-.score-fill{height:100%;background:linear-gradient(90deg,var(--ac),#a78bfa);border-radius:2px}
-.q-result-text{font-size:12px;color:var(--tx);line-height:1.4;word-break:break-word}
-/* Scroll */
-::-webkit-scrollbar{width:5px;height:5px} ::-webkit-scrollbar-track{background:transparent} ::-webkit-scrollbar-thumb{background:var(--bd);border-radius:3px}
+/* Spatial glass look (the same --vs-* tokens as Settings, Files and Notebook). The window
+   paints the frosted material (props.setWindowMaterial('glass')); this page is transparent.
+   data-appearance (light / dark) comes from main.js: the hash, then 'wos:appearance' messages.
+   Don't set color-scheme here: a scheme different from the desktop's paints the frame opaque. */
+:root {
+  --vs-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+  --vs-text: rgba(255, 255, 255, 0.96);
+  --vs-text-2: rgba(255, 255, 255, 0.66);
+  --vs-text-3: rgba(255, 255, 255, 0.44);
+  --vs-fill: rgba(255, 255, 255, 0.075);
+  --vs-fill-2: rgba(255, 255, 255, 0.13);
+  --vs-fill-3: rgba(255, 255, 255, 0.21);
+  --vs-recessed: rgba(0, 0, 0, 0.20);
+  --vs-stroke: rgba(255, 255, 255, 0.13);
+  --vs-separator: rgba(255, 255, 255, 0.09);
+  --vs-sidebar: rgba(255, 255, 255, 0.045);
+  --vs-selected-rim: rgba(255, 255, 255, 0.6);
+  --vs-strong: rgba(255, 255, 255, 0.94);
+  --vs-on-strong: #1c1c1e;
+  --vs-scroll: rgba(255, 255, 255, 0.22);
+  --vs-menu-bg: rgba(58, 58, 64, 0.82);
+  --vs-dialog-bg: rgba(54, 54, 60, 0.88);
+  --vs-danger: #ff7a70;
+  --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.22);
+  --green: #30d158;
+  --amber: #ffd60a;
+  --red: #ff6961;
+  --option-bg: #2c2c2e;
+  --option-text: #ffffff;
+}
+:root[data-appearance="light"] {
+  --vs-text: rgba(0, 0, 0, 0.86);
+  --vs-text-2: rgba(0, 0, 0, 0.56);
+  --vs-text-3: rgba(0, 0, 0, 0.38);
+  --vs-fill: rgba(255, 255, 255, 0.50);
+  --vs-fill-2: rgba(0, 0, 0, 0.06);
+  --vs-fill-3: rgba(255, 255, 255, 0.88);
+  --vs-recessed: rgba(0, 0, 0, 0.055);
+  --vs-stroke: rgba(0, 0, 0, 0.07);
+  --vs-separator: rgba(0, 0, 0, 0.08);
+  --vs-sidebar: rgba(255, 255, 255, 0.28);
+  --vs-selected-rim: rgba(0, 0, 0, 0.22);
+  --vs-strong: #1c1c1e;
+  --vs-on-strong: #ffffff;
+  --vs-scroll: rgba(0, 0, 0, 0.22);
+  --vs-menu-bg: rgba(250, 250, 252, 0.88);
+  --vs-dialog-bg: rgba(246, 246, 249, 0.92);
+  --vs-danger: #d70015;
+  --accent: #007aff;
+  --accent-soft: rgba(0, 122, 255, 0.15);
+  --green: #248a3d;
+  --amber: #b25000;
+  --red: #d70015;
+  --option-bg: #ffffff;
+  --option-text: #1c1c1e;
+}
+[hidden] { display: none !important; }
+*, *::before, *::after { box-sizing: border-box; }
+* { scrollbar-width: thin; scrollbar-color: var(--vs-scroll) transparent; }
+html, body { margin: 0; height: 100%; background: transparent; }
+body {
+  display: flex; overflow: hidden;
+  font-family: var(--vs-font); font-size: 13px; color: var(--vs-text);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font-family: inherit; font-size: 13px; color: inherit; }
+option { background: var(--option-bg); color: var(--option-text); }
+input[type=checkbox], input[type=range] { accent-color: var(--accent); }
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  src: url(https://fonts.gstatic.com/s/materialsymbolsoutlined/v138/kJEhBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oFsLjBuVY.woff2) format('woff2');
+}
+.ms {
+  font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal;
+  font-size: 18px; line-height: 1; letter-spacing: normal; text-transform: none;
+  display: inline-block; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400; user-select: none;
+  width: 1em; height: 1em; overflow: hidden; flex-shrink: 0;
+}
+@keyframes pulse { 50% { opacity: 0.3; } }
+@keyframes flash { 0% { box-shadow: inset 0 0 0 2px var(--accent); } 100% { box-shadow: inset 0 0 0 1px var(--vs-stroke); } }
+
+/* ── Buttons ─────────────────────────────────────────────────────────── */
+.tb-btn, .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0;
+  height: 30px; padding: 0 13px; border: 0; border-radius: 999px;
+  background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+  color: var(--vs-text); font-size: 12.5px; font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background 0.18s var(--vs-ease), color 0.18s var(--vs-ease), transform 0.18s var(--vs-ease), opacity 0.18s;
+}
+.btn { height: 32px; padding: 0 16px; font-size: 13px; }
+.btn.sm { height: 28px; padding: 0 12px; font-size: 12.5px; }
+.tb-btn:hover:not(:disabled), .btn:hover:not(:disabled) { background: var(--vs-fill-3); }
+.tb-btn:active:not(:disabled), .btn:active:not(:disabled) { transform: scale(0.97); }
+.tb-btn:disabled, .btn:disabled { opacity: 0.4; cursor: default; }
+.tb-btn .ms, .btn .ms { font-size: 17px; margin-left: -3px; }
+.tb-btn.primary, .btn.accent { background: var(--accent); box-shadow: none; color: #fff; font-weight: 600; }
+.tb-btn.primary:hover:not(:disabled), .btn.accent:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.tb-btn.primary.stop { background: var(--red); }
+.btn.primary { background: var(--vs-strong); box-shadow: none; color: var(--vs-on-strong); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--vs-strong); filter: brightness(1.08); }
+.btn.danger { background: var(--red); box-shadow: none; color: #fff; font-weight: 600; }
+.btn.danger:hover:not(:disabled) { background: var(--red); filter: brightness(1.08); }
+.tb-btn.icon { width: 30px; padding: 0; background: transparent; box-shadow: none; color: var(--vs-text-2); }
+.tb-btn.icon .ms { margin: 0; font-size: 19px; }
+.tb-btn.icon:hover:not(:disabled) { background: var(--vs-fill-2); color: var(--vs-text); }
+.tb-btn.icon.danger:hover:not(:disabled) { color: var(--red); }
+.icon-btn {
+  display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--vs-text-2); cursor: pointer;
+}
+.icon-btn .ms { font-size: 18px; }
+.icon-btn:hover:not(:disabled) { background: var(--vs-fill-2); color: var(--vs-text); }
+.icon-btn.danger:hover:not(:disabled) { color: var(--red); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.link-btn {
+  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--vs-text-2); font-size: 12px; cursor: pointer;
+}
+.link-btn .ms { font-size: 15px; }
+.link-btn:hover { background: var(--vs-fill-2); color: var(--vs-text); }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: transparent; box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text-2); font-size: 12px; cursor: pointer;
+}
+.chip .ms { font-size: 15px; }
+.chip:hover { color: var(--vs-text); }
+.chip[aria-pressed="true"] { background: var(--vs-fill-3); color: var(--vs-text); }
+.search {
+  display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px;
+  background: var(--vs-recessed); color: var(--vs-text-3);
+}
+.search .ms { font-size: 16px; }
+.search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--vs-text); font-size: 12.5px; }
+.search input::placeholder { color: var(--vs-text-3); }
+.search:focus-within { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+
+/* ── Sidebar ─────────────────────────────────────────────────────────── */
+.sidebar {
+  width: 228px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px;
+  padding: 14px 10px 10px; background: var(--vs-sidebar); border-right: 1px solid var(--vs-separator);
+}
+.side-head { display: flex; align-items: center; gap: 6px; padding: 0 2px 0 8px; }
+.side-title { flex: 1; color: var(--vs-text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.proj-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.proj-item {
+  display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 12px; cursor: pointer; outline: none;
+  transition: background 0.15s var(--vs-ease);
+}
+.proj-item:hover, .proj-item:focus-visible { background: var(--vs-fill); }
+.proj-item.active { background: var(--vs-fill-3); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+.proj-icon, .ph-icon {
+  --hue: 220;
+  display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; border-radius: 9px; color: #fff;
+  background: linear-gradient(140deg, hsl(var(--hue) 78% 62%), hsl(calc(var(--hue) + 40) 70% 46%));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+.proj-icon .ms { font-size: 17px; }
+.proj-text { flex: 1; min-width: 0; }
+.proj-name { overflow: hidden; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.proj-meta { margin-top: 1px; overflow: hidden; color: var(--vs-text-3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.proj-empty { padding: 24px 8px; color: var(--vs-text-3); font-size: 12px; text-align: center; }
+.proj-empty p { margin: 0 0 10px; }
+
+/* ── Main column ─────────────────────────────────────────────────────── */
+.main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#projView { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ph { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px 18px; }
+.ph-icon { width: 40px; height: 40px; border-radius: 12px; }
+.ph-icon .ms { font-size: 22px; }
+.ph-text { flex: 1; min-width: 0; display: flex; flex-direction: column; margin-left: 4px; }
+.proj-title-input {
+  width: 100%; min-width: 0; margin-left: -6px; padding: 2px 6px; border: 0; border-radius: 8px; outline: none;
+  background: transparent; color: var(--vs-text); font-size: 17px; font-weight: 600; text-overflow: ellipsis;
+}
+.proj-title-input:hover { background: var(--vs-fill); }
+.proj-title-input:focus { background: var(--vs-recessed); box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+.ph-meta { overflow: hidden; color: var(--vs-text-3); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.tabbar { display: flex; align-items: center; gap: 10px; padding: 0 16px 10px 18px; border-bottom: 1px solid var(--vs-separator); }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--vs-recessed); }
+.seg button {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--vs-text-2); font-size: 12.5px; font-weight: 500; cursor: pointer;
+  transition: background 0.18s var(--vs-ease), color 0.18s var(--vs-ease);
+}
+.seg button .ms { font-size: 16px; margin-left: -3px; }
+.seg button:hover { color: var(--vs-text); }
+.seg button.active { background: var(--vs-fill-3); color: var(--vs-text); box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 1px 3px rgba(0, 0, 0, 0.12); }
+.model-pick { position: relative; display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--vs-text-3); font-size: 12px; }
+.model-pick select {
+  height: 28px; max-width: 300px; padding: 0 30px 0 12px; border: 0; border-radius: 999px; outline: none; appearance: none; cursor: pointer;
+  background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text); font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+.model-pick select:focus-visible { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+.model-pick .chev { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); font-size: 16px; color: var(--vs-text-2); pointer-events: none; }
+.panel { flex: 1; min-height: 0; display: none; flex-direction: column; }
+.panel.active { display: flex; }
+
+/* ── Data ────────────────────────────────────────────────────────────── */
+.data-bar { display: flex; align-items: center; gap: 8px; padding: 10px 16px 8px 18px; }
+.data-bar .search { width: 250px; }
+#rowCount { margin-left: auto; color: var(--vs-text-3); font-size: 11.5px; white-space: nowrap; }
+.add-row-form {
+  display: none; flex-direction: column; gap: 8px; margin: 0 16px 8px 18px; padding: 10px;
+  border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+}
+.add-row-form.open { display: flex; }
+.ar-ta, .row-edit, .import-panel textarea {
+  width: 100%; min-height: 70px; padding: 9px 12px; border: 0; border-radius: 12px; outline: none; resize: vertical;
+  background: var(--vs-recessed); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12); color: var(--vs-text); line-height: 1.45;
+}
+.ar-ta:focus, .row-edit:focus, .import-panel textarea:focus { box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 2px var(--vs-selected-rim); }
+.ar-ta::placeholder, .import-panel textarea::placeholder { color: var(--vs-text-3); }
+.ar-row, .row-edit-bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.hint { margin-right: auto; color: var(--vs-text-3); font-size: 11.5px; }
+.rows { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px 16px 16px 18px; }
+.row {
+  display: flex; align-items: flex-start; gap: 12px; padding: 10px 8px 10px 12px; border-radius: 14px;
+  background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); transition: background 0.15s var(--vs-ease);
+}
+.row:hover { background: var(--vs-fill-2); }
+.row.flash { animation: flash 1.4s var(--vs-ease); }
+.row-num { min-width: 24px; padding-top: 1px; color: var(--vs-text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; text-align: right; }
+.row-body { flex: 1; min-width: 0; }
+.row-text, .q-result-text {
+  display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+  line-height: 1.45; white-space: pre-wrap; word-break: break-word; cursor: pointer;
+}
+.row.expanded .row-text, .q-result.expanded .q-result-text { display: block; }
+.row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.vec-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.vec-badge.ok { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); }
+.vec-badge.pending { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
+.src-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 280px; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: var(--vs-fill-2); color: var(--vs-text-2); font-size: 11px;
+}
+.src-chip .ms { font-size: 13px; }
+.cat-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 20px; padding: 0 8px; border: 0; border-radius: 999px;
+  background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text); font-size: 11px; font-weight: 500; cursor: pointer;
+}
+.cat-chip:hover { background: var(--vs-fill-3); }
+.cat-chip span:last-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-chip b { margin-left: 2px; color: var(--vs-text-2); font-weight: 600; }
+.cat-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; }
+.cat-field { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; background: var(--vs-recessed); color: var(--vs-text-3); }
+.cat-field .ms { font-size: 15px; }
+.cat-field input { width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--vs-text); font-size: 12.5px; }
+.cat-field input::placeholder { color: var(--vs-text-3); }
+.cat-field:focus-within { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+.ar-row .cat-field { width: 220px; margin-right: auto; }
+.row-edit-bar .cat-field { width: 220px; margin-right: auto; }
+.import-opts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.import-opts .cat-field { flex: 1; min-width: 240px; }
+.cat-filter { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 0 0 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text-2); }
+.cat-filter[hidden] { display: none; }
+.cat-filter.on { background: var(--vs-fill-3); color: var(--vs-text); }
+.cat-filter > .ms:first-child { font-size: 15px; }
+.cat-filter select { max-width: 190px; height: 100%; padding: 0 26px 0 2px; border: 0; outline: 0; appearance: none; background: transparent; color: inherit; font-size: 12px; cursor: pointer; text-overflow: ellipsis; }
+.cat-filter .chev { position: absolute; right: 7px; font-size: 15px; pointer-events: none; }
+.cat-filter:focus-within { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+.q-vote { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 2px 6px; }
+.q-vote-label { margin-right: 4px; color: var(--vs-text-3); font-size: 11.5px; }
+.lg-title { margin-bottom: 2px; color: var(--vs-text-3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.color-by button { height: 26px; font-size: 12px; }
+.src-chip span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-actions { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
+.row:hover .row-actions, .row:focus-within .row-actions { opacity: 1; }
+.rows-none { padding: 40px 12px; color: var(--vs-text-3); text-align: center; }
+.more { align-self: center; margin-top: 4px; }
+
+/* ── Empty states ────────────────────────────────────────────────────── */
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--vs-text-2); text-align: center; }
+.empty-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text-2); }
+.empty-icon .ms { font-size: 32px; }
+.empty.hero .empty-icon { width: 76px; height: 76px; border-radius: 22px; color: #fff; background: linear-gradient(140deg, #5e9bff, #8a5cf6); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 10px 30px rgba(94, 92, 230, 0.3); }
+.empty.hero .empty-icon .ms { font-size: 38px; }
+.empty h2 { margin: 4px 0 0; color: var(--vs-text); font-size: 18px; font-weight: 600; }
+.empty p { max-width: 440px; margin: 0; font-size: 13px; line-height: 1.5; }
+.empty .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+.steps { display: flex; gap: 10px; margin-top: 18px; }
+.step { width: 150px; padding: 12px; border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); text-align: left; }
+.step .ms { color: var(--accent); font-size: 20px; }
+.step b { display: block; margin: 6px 0 2px; color: var(--vs-text); font-size: 12.5px; font-weight: 600; }
+.step span:last-child { color: var(--vs-text-3); font-size: 11.5px; line-height: 1.4; }
+
+/* ── 3D view ─────────────────────────────────────────────────────────── */
+.c3d-bar { display: flex; align-items: center; gap: 8px; padding: 10px 16px 8px 18px; }
+#pcaStatus { margin-left: auto; color: var(--vs-text-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.canvas-wrap { position: relative; flex: 1; min-height: 0; margin: 0 16px 16px 18px; overflow: hidden; border-radius: 18px; background: var(--vs-recessed); }
+#c3d { display: block; width: 100%; height: 100%; outline: none; cursor: grab; touch-action: none; }
+#c3d.dragging { cursor: grabbing; }
+#c3d:focus-visible { box-shadow: inset 0 0 0 2px var(--vs-selected-rim); }
+.c3d-info { position: absolute; left: 14px; top: 11px; color: var(--vs-text-3); font-size: 11px; pointer-events: none; }
+.c3d-legend {
+  position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 4px; max-width: 220px; max-height: calc(100% - 20px);
+  overflow: auto; padding: 8px 10px; border-radius: 12px; background: var(--vs-menu-bg); font-size: 11.5px;
+  -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+}
+.c3d-legend:empty { display: none; }
+.lg-item { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lg-dot { width: 9px; height: 9px; flex-shrink: 0; border-radius: 50%; }
+.lg-dot.query { border-radius: 2px; transform: rotate(45deg) scale(0.9); }
+.lg-name { flex: 1; min-width: 0; overflow: hidden; color: var(--vs-text-2); text-overflow: ellipsis; white-space: nowrap; }
+.lg-count { color: var(--vs-text-3); font-variant-numeric: tabular-nums; }
+.c3d-tooltip {
+  position: absolute; display: none; max-width: 280px; padding: 8px 11px; border-radius: 12px; pointer-events: none;
+  background: var(--vs-menu-bg); -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 8px 24px rgba(0, 0, 0, 0.25); font-size: 12px; line-height: 1.45; word-break: break-word;
+}
+.tip-head { margin-bottom: 3px; overflow: hidden; color: var(--vs-text-3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.c3d-card {
+  position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100% - 24px));
+  padding: 12px 12px 8px 14px; border-radius: 16px; background: var(--vs-dialog-bg);
+  -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.card-head { display: flex; align-items: center; gap: 8px; color: var(--vs-text-3); font-size: 11.5px; }
+.card-head .src-chip { min-width: 0; }
+.card-head .icon-btn { margin-left: auto; }
+.card-text { max-height: 110px; overflow: auto; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.card-actions { display: flex; gap: 2px; margin-left: -8px; }
+.c3d-empty { position: absolute; inset: 0; }
+
+/* ── Query ───────────────────────────────────────────────────────────── */
+.query-panel { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px 18px; }
+.qrow { display: flex; align-items: center; gap: 10px; }
+.qrow .search { flex: 1; height: 36px; padding: 0 12px; }
+.qrow .search input { font-size: 13.5px; }
+.k { display: flex; align-items: center; gap: 6px; color: var(--vs-text-3); font-size: 12px; white-space: nowrap; }
+.k input { width: 90px; }
+#kVal { min-width: 18px; color: var(--vs-text-2); font-variant-numeric: tabular-nums; }
+.q-head { display: flex; align-items: center; gap: 8px; min-height: 26px; color: var(--vs-text-2); font-size: 12px; }
+.q-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-results { display: flex; flex-direction: column; gap: 8px; }
+.q-results .empty { padding: 40px 24px; }
+.q-result { padding: 12px 14px 8px; border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+.q-result-top { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; min-width: 0; }
+.q-result-rank { display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; }
+.q-row { color: var(--vs-text-3); font-size: 11.5px; white-space: nowrap; }
+.q-result-top .src-chip { min-width: 0; }
+.q-result-score { margin-left: auto; font-size: 12.5px; font-variant-numeric: tabular-nums; font-weight: 600; }
+.score-bar { height: 4px; margin-bottom: 8px; overflow: hidden; border-radius: 2px; background: var(--vs-fill-2); }
+.score-fill { height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent), #bf5af2); }
+.q-actions { display: flex; flex-wrap: wrap; gap: 2px; margin: 6px 0 0 -8px; }
+
+/* ── Status bar ──────────────────────────────────────────────────────── */
+.sb { display: flex; align-items: center; gap: 8px; flex-shrink: 0; height: 30px; padding: 0 16px 0 18px; border-top: 1px solid var(--vs-separator); color: var(--vs-text-3); font-size: 11.5px; }
+#stTxt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--vs-text-3); }
+.dot.ok { background: var(--green); }
+.dot.busy { background: var(--amber); animation: pulse 1s infinite; }
+.dot.err { background: var(--red); }
+.pb { display: none; flex-shrink: 0; width: 140px; height: 4px; overflow: hidden; border-radius: 2px; background: var(--vs-fill-2); }
+.pf { width: 0; height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.2s; }
+.sb-right { display: flex; align-items: center; gap: 5px; margin-left: auto; white-space: nowrap; }
+.sb-right .ms { font-size: 14px; }
+
+/* ── Dialogs ─────────────────────────────────────────────────────────── */
+.overlay, .modal-bg { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.28); }
+.modal-bg { display: none; }
+.modal-bg.open { display: flex; }
+.dlg {
+  display: flex; flex-direction: column; gap: 12px; width: min(440px, 100%); max-height: 100%; overflow: hidden;
+  padding: 20px; border-radius: 22px; background: var(--vs-dialog-bg); color: var(--vs-text);
+  -webkit-backdrop-filter: blur(36px) saturate(170%); backdrop-filter: blur(36px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+.dlg.import { width: min(580px, 100%); }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dlg h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.dlg p { margin: 0; color: var(--vs-text-2); font-size: 12.5px; line-height: 1.5; }
+.dlg-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.dlg-actions .count { margin-right: auto; color: var(--vs-text-3); font-size: 12px; }
+.dlg-error { color: var(--red); font-size: 12px; }
+.dlg-error:empty { display: none; }
+.field { display: flex; flex-direction: column; gap: 5px; color: var(--vs-text-2); font-size: 12px; font-weight: 500; }
+.field input, .field select {
+  height: 34px; padding: 0 12px; border: 0; border-radius: 10px; outline: none;
+  background: var(--vs-recessed); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12); color: var(--vs-text); font-size: 13px; font-weight: 400;
+}
+.field input:focus, .field select:focus { box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 2px var(--vs-selected-rim); }
+.field-hint { color: var(--vs-text-3); font-size: 11.5px; font-weight: 400; }
+.import-panel { display: none; flex-direction: column; gap: 8px; min-height: 0; }
+.import-panel.active { display: flex; }
+.import-panel textarea { height: 190px; font-family: var(--mono); font-size: 12px; }
+.fd-bar { display: flex; align-items: center; gap: 6px; }
+.path-input {
+  flex: 1; min-width: 0; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; outline: none;
+  background: var(--vs-recessed); color: var(--vs-text); font-size: 12.5px;
+}
+.path-input:focus { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+.file-check-list { display: flex; flex-direction: column; gap: 1px; height: 230px; overflow-y: auto; padding: 4px; border-radius: 14px; background: var(--vs-recessed); }
+.vfs-dir-item, .vfs-file-item {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--vs-text); font-size: 13px; text-align: left; cursor: pointer;
+}
+.vfs-dir-item:hover, .vfs-file-item:hover { background: var(--vs-fill-2); }
+.vfs-file-item.on { background: var(--accent-soft); }
+.vfs-dir-item .folder { color: #64a8ff; font-variation-settings: 'FILL' 1, 'wght' 400; }
+.vfs-dir-item .chev { color: var(--vs-text-3); }
+.vfs-file-item .ms { color: var(--vs-text-2); }
+.fi-name, .fi-dir-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fi-type { color: var(--vs-text-3); font-size: 10.5px; font-weight: 600; }
+.fi-size { min-width: 52px; color: var(--vs-text-3); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
+.fl-note { padding: 32px 12px; color: var(--vs-text-3); font-size: 12px; text-align: center; }
+.fl-note.err { color: var(--red); }
+.fd-foot { display: flex; align-items: center; justify-content: space-between; color: var(--vs-text-3); font-size: 12px; }
+.check { display: inline-flex; align-items: center; gap: 8px; color: var(--vs-text-2); font-size: 12.5px; cursor: pointer; }
+.upload-area {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 28px 16px; border: 1.5px dashed var(--vs-stroke); border-radius: 16px;
+  color: var(--vs-text-2); text-align: center; cursor: pointer; transition: background 0.15s, border-color 0.15s;
+}
+.upload-area .ms { font-size: 28px; color: var(--vs-text-3); }
+.upload-area small { color: var(--vs-text-3); }
+.upload-area:hover, .upload-area.over { border-color: var(--accent); background: var(--accent-soft); color: var(--vs-text); }
+#uploadFileList { display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow-y: auto; }
+.upload-file-item { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 12px; border-radius: 10px; background: var(--vs-fill); font-size: 12.5px; }
+.upload-file-item .ufi-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload-file-item .ufi-rows { color: var(--green); font-size: 11.5px; font-weight: 600; }
+.upload-file-item .ufi-rows.err { color: var(--red); }
+body.drop-on::after {
+  content: 'Drop files to import them'; position: fixed; inset: 8px; z-index: 150; display: grid; place-items: center;
+  border: 2px dashed var(--accent); border-radius: 18px; background: var(--accent-soft); color: var(--vs-text);
+  font-size: 15px; font-weight: 600; pointer-events: none;
+}
+
+/* Toast */
+#toast {
+  position: fixed; left: 50%; bottom: 42px; z-index: 300; display: flex; align-items: center; gap: 12px;
+  max-width: calc(100% - 32px); padding: 6px 8px 6px 16px; border-radius: 999px; transform: translate(-50%, 12px);
+  background: var(--vs-menu-bg); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%);
+  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 10px 30px rgba(0, 0, 0, 0.28);
+  font-size: 12.5px; opacity: 0; pointer-events: none; transition: opacity 0.2s var(--vs-ease), transform 0.2s var(--vs-ease);
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#toast span { min-height: 26px; overflow: hidden; line-height: 26px; text-overflow: ellipsis; white-space: nowrap; }
+#toast:not(:has(button)) { padding-right: 16px; }
+#toast button { height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--vs-fill-2); color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+#toast button:hover { background: var(--vs-fill-3); }
+
+@media (max-width: 760px) {
+  .sidebar { width: 180px; }
+  .ph .lbl-wide { display: none; }
+  .steps { display: none; }
+}
 </style>
 </head>
 <body>
 
-<div class="tb">
-  <h1>⬡ Vector Store</h1>
-  <div class="tb-space"></div>
-  <button class="btn btn-ghost btn-sm" id="exportBtn" style="display:none">Export JSON</button>
-</div>
-<div class="sb">
-  <div class="dot" id="dot"></div>
-  <span id="stTxt">Ready</span>
-  <div class="pb" id="pb"><div class="pf" id="pf"></div></div>
-</div>
+<aside class="sidebar">
+  <div class="side-head">
+    <span class="side-title">Projects</span>
+    <button class="icon-btn" id="newProjBtn" type="button" title="New Project" aria-label="New Project"><span class="ms" aria-hidden="true">add</span></button>
+  </div>
+  <label class="search"><span class="ms" aria-hidden="true">search</span><input id="projSearch" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off" spellcheck="false"></label>
+  <div class="proj-list" id="projList"></div>
+</aside>
 
-<div class="layout">
-  <div class="sidebar">
-    <div class="sh">Projects <button id="newProjBtn" title="New project">+</button></div>
-    <div class="proj-list" id="projList">
-      <div class="proj-empty">No projects yet.<br>Click + to create one.</div>
+<main class="main" id="mainArea">
+  <div class="empty hero" id="noProj">
+    <div class="empty-icon"><span class="ms" aria-hidden="true">scatter_plot</span></div>
+    <h2>Vector Store</h2>
+    <p>Turn text into embedding vectors, see how it clusters in 3D, and search it by meaning. The model runs in your browser, and projects are saved in your VFS.</p>
+    <div class="actions">
+      <button class="btn accent" id="heroNewBtn" type="button"><span class="ms" aria-hidden="true">add</span>New Project</button>
+      <button class="btn" id="sampleBtn" type="button"><span class="ms" aria-hidden="true">auto_awesome</span>Try a Sample</button>
+    </div>
+    <div class="steps">
+      <div class="step"><span class="ms" aria-hidden="true">post_add</span><b>Add text</b><span>Type rows, paste lines, or import .txt, .md, .csv and .json files.</span></div>
+      <div class="step"><span class="ms" aria-hidden="true">bolt</span><b>Embed</b><span>A small model turns every row into a vector.</span></div>
+      <div class="step"><span class="ms" aria-hidden="true">travel_explore</span><b>Explore</b><span>Rotate the 3D map and find rows by meaning.</span></div>
     </div>
   </div>
 
-  <div class="main" id="mainArea">
-    <div class="no-proj" id="noProj">
-      <span>🗄️</span>
-      Select or create a project to get started.
-    </div>
-
-    <div id="projView" style="display:none;flex:1;display:none;flex-direction:column;overflow:hidden">
-      <div class="ph">
-        <input class="proj-title-input" id="projTitle" placeholder="Project name" />
-        <button class="btn btn-sm" id="embedAllBtn">Embed All</button>
-        <button class="btn btn-sm btn-ghost" id="importBtn">Import</button>
-        <button class="btn btn-sm btn-ghost" id="addRowBtn">+ Add Row</button>
-        <button class="btn btn-sm btn-danger" id="delProjBtn">Delete</button>
+  <section id="projView" hidden>
+    <header class="ph">
+      <div class="ph-icon" id="projIcon"><span class="ms" aria-hidden="true">scatter_plot</span></div>
+      <div class="ph-text">
+        <input class="proj-title-input" id="projTitle" placeholder="Project name" aria-label="Project name" maxlength="120" autocomplete="off" spellcheck="false">
+        <div class="ph-meta" id="projMeta"></div>
       </div>
+      <button class="tb-btn primary" id="embedAllBtn" type="button"><span class="ms" aria-hidden="true">bolt</span><span class="lbl">Embed</span></button>
+      <button class="tb-btn" id="importBtn" type="button" title="Import rows (⌘I)"><span class="ms" aria-hidden="true">upload_file</span><span class="lbl-wide">Import</span></button>
+      <button class="tb-btn" id="addRowBtn" type="button" title="Add a row"><span class="ms" aria-hidden="true">add</span><span class="lbl-wide">Add Row</span></button>
+      <button class="tb-btn icon" id="exportBtn" type="button" title="Export as JSON" aria-label="Export as JSON"><span class="ms" aria-hidden="true">ios_share</span></button>
+      <button class="tb-btn icon danger" id="delProjBtn" type="button" title="Delete Project" aria-label="Delete Project"><span class="ms" aria-hidden="true">delete</span></button>
+    </header>
 
-      <div class="tabs">
-        <div class="tab active" data-tab="data">Data</div>
-        <div class="tab" data-tab="view3d">3D View</div>
-        <div class="tab" data-tab="query">Query</div>
+    <div class="tabbar">
+      <div class="seg tabs" role="tablist" aria-label="View">
+        <button class="tab active" type="button" role="tab" aria-selected="true" data-tab="data"><span class="ms" aria-hidden="true">table_rows</span>Data</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="view3d"><span class="ms" aria-hidden="true">view_in_ar</span>3D View</button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="query"><span class="ms" aria-hidden="true">travel_explore</span>Query</button>
       </div>
-
-      <!-- Data panel -->
-      <div class="panel active" id="panel-data">
-        <div class="data-bar">
-          <label>Model:</label>
-          <select class="model-sel" id="modelSel">
-            <option value="Xenova/all-MiniLM-L6-v2">all-MiniLM-L6-v2 (fast, 384d)</option>
-            <option value="Xenova/all-mpnet-base-v2">all-mpnet-base-v2 (accurate, 768d)</option>
-            <option value="Xenova/bge-small-en-v1.5">bge-small-en-v1.5 (small, 384d)</option>
-          </select>
-          <span id="rowCount" style="color:var(--mu);font-size:11px;margin-left:auto"></span>
-        </div>
-        <div class="data-table-wrap">
-          <table>
-            <thead><tr><th>#</th><th>Text</th><th>Vector</th><th></th></tr></thead>
-            <tbody id="rowsBody"></tbody>
-          </table>
-        </div>
-        <div class="add-row-form" id="addRowForm">
-          <textarea class="ar-ta" id="newRowText" placeholder="Enter text for this row…"></textarea>
-          <div class="ar-row">
-            <button class="btn btn-sm" id="saveRowBtn">Save Row</button>
-            <button class="btn btn-sm btn-ghost" id="cancelRowBtn">Cancel</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 3D View panel -->
-      <div class="panel" id="panel-view3d">
-        <div class="c3d-bar">
-          <button class="btn btn-sm" id="computePcaBtn">Compute 3D Layout (PCA)</button>
-          <span id="pcaStatus" style="color:var(--mu);font-size:11px"></span>
-        </div>
-        <div class="canvas-wrap">
-          <canvas id="c3d"></canvas>
-          <div class="c3d-info">Drag to rotate · Scroll to zoom</div>
-          <div class="c3d-tooltip" id="c3dTip"></div>
-        </div>
-      </div>
-
-      <!-- Query panel -->
-      <div class="panel" id="panel-query">
-        <div class="query-panel">
-          <div class="qrow">
-            <input class="q-input" id="qInput" placeholder="Enter search query…" />
-            <label>K:</label>
-            <input type="range" id="topK" min="1" max="20" value="5" style="width:80px">
-            <span id="kVal" style="font-size:11px;color:var(--mu);width:18px">5</span>
-            <button class="btn btn-sm" id="searchBtn">Search</button>
-          </div>
-          <div class="q-results" id="qResults"></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Import modal -->
-<div class="modal-bg" id="importModal">
-  <div class="modal">
-    <h3>Import Rows</h3>
-
-    <div class="import-tabs">
-      <div class="import-tab active" data-itab="paste">Paste</div>
-      <div class="import-tab" data-itab="vfs">VFS Files</div>
-      <div class="import-tab" data-itab="upload">Upload</div>
-    </div>
-
-    <!-- Paste tab (existing behavior) -->
-    <div class="import-panel active" id="ipanel-paste">
-      <p>One text per line — or JSON array of strings / objects with a "text" field.</p>
-      <textarea id="importTa" placeholder='One sentence per line&#10;— or JSON: ["row1","row2"]&#10;— or [{"text":"row1","label":"A"}]'></textarea>
-    </div>
-
-    <!-- VFS Files tab -->
-    <div class="import-panel" id="ipanel-vfs">
-      <p>Browse a VFS folder. Supported: .txt, .md, .csv, .json</p>
-      <div style="display:flex;gap:6px;align-items:center">
-        <input class="q-input" id="vfsPathInput" placeholder="/home/user1/documents" style="flex:1;font-size:12px" />
-        <button class="btn btn-sm btn-ghost" id="vfsBrowseBtn">Browse</button>
-      </div>
-      <div class="file-check-list" id="vfsFileList">
-        <div style="color:var(--mu);font-size:11px;padding:8px">Enter a VFS folder path and click Browse.</div>
-      </div>
-      <div style="font-size:10px;color:var(--mu)" id="vfsSel">0 files selected</div>
-    </div>
-
-    <!-- Upload tab -->
-    <div class="import-panel" id="ipanel-upload">
-      <p>Upload CSV, Markdown (.md), or plain text files from your computer.</p>
-      <label class="upload-area">
-        <input type="file" id="fileInput" multiple accept=".csv,.md,.txt,.json" style="display:none">
-        Click to select files &nbsp;·&nbsp; <small>.csv .md .txt .json</small>
+      <label class="model-pick" title="Embedding model for this project">
+        <span class="ms" aria-hidden="true">memory</span>
+        <select id="modelSel" aria-label="Embedding model"></select>
+        <span class="ms chev" aria-hidden="true">expand_more</span>
       </label>
-      <div style="display:flex;flex-direction:column;gap:4px" id="uploadFileList"></div>
     </div>
 
-    <div class="modal-foot">
-      <button class="btn btn-ghost btn-sm" id="importCancel">Cancel</button>
-      <button class="btn btn-sm" id="importConfirm">Import</button>
+    <!-- Data -->
+    <div class="panel active" id="panel-data" role="tabpanel">
+      <div class="data-bar">
+        <label class="search"><span class="ms" aria-hidden="true">filter_list</span><input id="rowFilter" type="search" placeholder="Filter rows" aria-label="Filter rows" autocomplete="off" spellcheck="false"></label>
+        <label class="cat-filter" hidden><span class="ms" aria-hidden="true">sell</span><select id="catFilter" aria-label="Show a category"></select><span class="ms chev" aria-hidden="true">expand_more</span></label>
+        <button class="chip" id="pendingFilter" type="button" aria-pressed="false" title="Show only rows without a vector"><span class="ms" aria-hidden="true">pending</span>Not Embedded</button>
+        <span id="rowCount"></span>
+      </div>
+      <div class="add-row-form" id="addRowForm">
+        <textarea class="ar-ta" id="newRowText" placeholder="Text for the new row…" aria-label="Text for the new row"></textarea>
+        <div class="ar-row">
+          <label class="cat-field"><span class="ms" aria-hidden="true">sell</span><input id="newRowCategory" list="catList" placeholder="Category (optional)" aria-label="Category for the new row" autocomplete="off" spellcheck="false"></label>
+          <span class="hint">⌘↩ adds the row and keeps this open for the next one</span>
+          <button class="btn sm" id="cancelRowBtn" type="button">Done</button>
+          <button class="btn sm primary" id="saveRowBtn" type="button">Add Row</button>
+        </div>
+      </div>
+      <div class="rows" id="rowsBody"></div>
+    </div>
+
+    <!-- 3D view -->
+    <div class="panel" id="panel-view3d" role="tabpanel">
+      <div class="c3d-bar">
+        <button class="tb-btn" id="computePcaBtn" type="button" title="Compute the 3D layout again"><span class="ms" aria-hidden="true">refresh</span>Recompute</button>
+        <button class="tb-btn" id="resetViewBtn" type="button" title="Reset rotation and zoom"><span class="ms" aria-hidden="true">center_focus_strong</span>Reset View</button>
+        <div class="seg color-by" id="colorBy" role="group" aria-label="Colour points by" hidden>
+          <button type="button" data-by="category" class="active"><span class="ms" aria-hidden="true">sell</span>Category</button>
+          <button type="button" data-by="source"><span class="ms" aria-hidden="true">description</span>Source</button>
+        </div>
+        <span id="pcaStatus"></span>
+      </div>
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="c3d" tabindex="0" aria-label="3D map of the embedded rows. Arrow keys rotate, plus and minus zoom."></canvas>
+        <div class="c3d-info" id="c3dInfo">Drag to rotate · Scroll to zoom · Click a point</div>
+        <div class="c3d-legend" id="c3dLegend"></div>
+        <div class="c3d-tooltip" id="c3dTip"></div>
+        <div class="c3d-card" id="c3dCard" hidden></div>
+        <div class="c3d-empty empty" id="c3dEmpty" hidden></div>
+      </div>
+    </div>
+
+    <!-- Query -->
+    <div class="panel" id="panel-query" role="tabpanel">
+      <div class="query-panel">
+        <div class="qrow">
+          <label class="search"><span class="ms" aria-hidden="true">search</span><input class="q-input" id="qInput" type="search" placeholder="Search by meaning, e.g. “how do I keep bread fresh?”" aria-label="Query" autocomplete="off"></label>
+          <label class="k" title="How many results">Top <input type="range" id="topK" min="1" max="20" value="5"><span id="kVal">5</span></label>
+          <button class="tb-btn primary" id="searchBtn" type="button"><span class="ms" aria-hidden="true">search</span>Search</button>
+        </div>
+        <div class="q-results" id="qResults"></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="sb">
+    <span class="dot" id="dot"></span>
+    <span id="stTxt">Ready</span>
+    <div class="pb" id="pb"><div class="pf" id="pf"></div></div>
+    <span class="sb-right" id="sbModel"></span>
+  </footer>
+</main>
+
+<!-- Import -->
+<div class="modal-bg" id="importModal">
+  <div class="dlg import" role="dialog" aria-modal="true" aria-labelledby="importTitle">
+    <div class="dlg-head">
+      <h3 id="importTitle">Import Rows</h3>
+      <div class="seg import-tabs" role="tablist">
+        <button class="import-tab active" type="button" role="tab" data-itab="paste"><span class="ms" aria-hidden="true">content_paste</span>Paste</button>
+        <button class="import-tab" type="button" role="tab" data-itab="vfs"><span class="ms" aria-hidden="true">folder_open</span>Files</button>
+        <button class="import-tab" type="button" role="tab" data-itab="upload"><span class="ms" aria-hidden="true">upload</span>Upload</button>
+      </div>
+    </div>
+
+    <div class="import-panel active" id="ipanel-paste">
+      <p>One row per line, JSON (an array, JSON Lines or a Vector Store export) or CSV / TSV with a header row. A record's <code>category</code>, <code>label</code>, <code>class</code> or <code>topic</code> becomes its category.</p>
+      <textarea id="importTa" spellcheck="false" placeholder='One sentence per line&#10;or JSON: [{"text": "The striker scored twice.", "category": "Sports"}, …]&#10;or JSON Lines: {"text": "…", "label": "Music"} on each line&#10;or CSV: text,category&#10;      "Bread keeps longer in the freezer.",Cooking'></textarea>
+    </div>
+
+    <div class="import-panel" id="ipanel-vfs">
+      <p>Pick .txt, .md, .csv, .tsv, .json or .jsonl files. Markdown is split at headings, text at blank lines, CSV by row. Categories come from each record (a <code>label</code> or <code>category</code> field or column).</p>
+      <div class="fd-bar">
+        <button class="icon-btn" id="vfsUpBtn" type="button" title="Enclosing folder" aria-label="Enclosing folder"><span class="ms" aria-hidden="true">arrow_upward</span></button>
+        <input class="path-input" id="vfsPathInput" placeholder="/home/user1" aria-label="Folder" autocomplete="off" spellcheck="false">
+        <button class="tb-btn" id="vfsBrowseBtn" type="button">Go</button>
+      </div>
+      <div class="file-check-list" id="vfsFileList"><div class="fl-note">Enter a folder and press Go.</div></div>
+      <div class="fd-foot">
+        <label class="check"><input type="checkbox" id="vfsAll"> Select all in this folder</label>
+        <span id="vfsSel">0 files selected</span>
+      </div>
+    </div>
+
+    <div class="import-panel" id="ipanel-upload">
+      <label class="upload-area" id="uploadArea">
+        <input type="file" id="fileInput" multiple accept=".csv,.tsv,.md,.markdown,.txt,.json,.jsonl,.ndjson" hidden>
+        <span class="ms" aria-hidden="true">upload_file</span>
+        <span><b>Choose files</b> or drop them here</span>
+        <small>.csv .tsv .md .txt .json .jsonl</small>
+      </label>
+      <div id="uploadFileList"></div>
+    </div>
+
+    <div class="import-opts">
+      <label class="cat-field"><span class="ms" aria-hidden="true">sell</span><input id="importCategory" list="catList" placeholder="Category for rows without one (optional)" aria-label="Category for rows that don't name one" autocomplete="off" spellcheck="false"></label>
+      <label class="check"><input type="checkbox" id="skipDupes" checked> Skip rows already in the project</label>
+    </div>
+    <datalist id="catList"></datalist>
+    <div class="dlg-error" id="importError" role="alert"></div>
+    <div class="dlg-actions">
+      <span class="count" id="importCount"></span>
+      <button class="btn" id="importCancel" type="button">Cancel</button>
+      <button class="btn primary" id="importConfirm" type="button">Import</button>
     </div>
   </div>
 </div>
+
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
+'use strict';
 // ── AppSDK bridge — always read at call-time so port-arrival race is avoided ──
 function getSDK(){ return window.AppSDK || {
   readText: () => Promise.reject(new Error('AppSDK not ready')),
   writeText: () => Promise.reject(new Error('AppSDK not ready')),
   mkdir: () => Promise.resolve(),
+  remove: () => Promise.reject(new Error('AppSDK not ready')),
   exists: () => Promise.resolve(false),
+  stat: () => Promise.reject(new Error('AppSDK not ready')),
   list: () => Promise.resolve([]),
 }; }
 
 // ── State ────────────────────────────────────────────────────────────────────
+// A project is one JSON file in STORE_DIR: { slug, name, model, rows: [{ id, text, vector, source, category? }],
+// created, updated }. AI DOM Lens reads these files too (read-only grant), so keep the shape.
+const HOME = '/home/user1';
 const STORE_DIR = '/home/user1/.local/share/ui.vector-store';
-let projects = [];     // { slug, name, model, rows:[{id,text,vector}], ... }
+// Embedding models with quantized ONNX weights that Transformers.js 2.17 runs (mb = download size).
+// A model's recipe is part of its vectors: `pooling` (how token vectors become one), and the
+// prefixes it was trained with, `doc` for rows and `query` for searches. Never change the recipe
+// of a listed model: stored vectors were made with it (bge-small keeps 'mean' for that reason).
+const SEARCH_PROMPT = 'Represent this sentence for searching relevant passages: ';
+const MODELS = [
+  { id: 'Xenova/all-MiniLM-L6-v2', name: 'all-MiniLM-L6-v2', note: 'fast', dims: 384, mb: 23, group: 'English',
+    desc: 'Small and quick. A good default for short texts.' },
+  { id: 'Xenova/multi-qa-MiniLM-L6-cos-v1', name: 'multi-qa-MiniLM-L6', note: 'questions', dims: 384, mb: 23, group: 'English',
+    desc: 'Trained on questions and their answers: good when you search by asking.' },
+  { id: 'Snowflake/snowflake-arctic-embed-xs', name: 'arctic-embed-xs', note: 'search', dims: 384, mb: 23, group: 'English', pooling: 'cls', query: SEARCH_PROMPT,
+    desc: 'Snowflake Arctic: tiny but strong at search.' },
+  { id: 'Xenova/all-MiniLM-L12-v2', name: 'all-MiniLM-L12-v2', note: 'balanced', dims: 384, mb: 34, group: 'English',
+    desc: 'A deeper MiniLM: a little slower, a little better.' },
+  { id: 'Xenova/bge-small-en-v1.5', name: 'bge-small-en-v1.5', note: 'small', dims: 384, mb: 34, group: 'English',
+    desc: 'BAAI General Embedding, small.' },
+  { id: 'Xenova/gte-small', name: 'gte-small', note: 'small', dims: 384, mb: 34, group: 'English',
+    desc: 'Alibaba General Text Embeddings, small.' },
+  { id: 'Xenova/e5-small-v2', name: 'e5-small-v2', note: 'search', dims: 384, mb: 34, group: 'English', query: 'query: ', doc: 'passage: ',
+    desc: 'Microsoft E5, small. Rows and searches get their own prefixes.' },
+  { id: 'Xenova/all-mpnet-base-v2', name: 'all-mpnet-base-v2', note: 'accurate', dims: 768, mb: 110, group: 'English',
+    desc: 'The most accurate of the classic sentence-transformers.' },
+  { id: 'Xenova/bge-base-en-v1.5', name: 'bge-base-en-v1.5', note: 'accurate', dims: 768, mb: 110, group: 'English', pooling: 'cls', query: SEARCH_PROMPT,
+    desc: 'BAAI General Embedding, base.' },
+  { id: 'Xenova/gte-base', name: 'gte-base', note: 'accurate', dims: 768, mb: 110, group: 'English',
+    desc: 'Alibaba General Text Embeddings, base.' },
+  { id: 'Snowflake/snowflake-arctic-embed-m', name: 'arctic-embed-m', note: 'search', dims: 768, mb: 110, group: 'English', pooling: 'cls', query: SEARCH_PROMPT,
+    desc: 'Snowflake Arctic, medium: strong at search.' },
+  { id: 'mixedbread-ai/mxbai-embed-large-v1', name: 'mxbai-embed-large-v1', note: 'best', dims: 1024, mb: 337, group: 'English', pooling: 'cls', query: SEARCH_PROMPT,
+    desc: 'mixedbread.ai, large: the best quality here, and the slowest.' },
+  { id: 'Xenova/jina-embeddings-v2-small-en', name: 'jina-embeddings-v2-small', note: '8k tokens', dims: 512, mb: 33, group: 'Long texts',
+    desc: 'Jina AI: reads up to 8,192 tokens per row (the others stop at 512).' },
+  { id: 'nomic-ai/nomic-embed-text-v1.5', name: 'nomic-embed-text-v1.5', note: '2k tokens', dims: 768, mb: 137, group: 'Long texts', query: 'search_query: ', doc: 'search_document: ',
+    desc: 'Nomic: reads up to 2,048 tokens per row. Rows and searches get their own prefixes.' },
+  { id: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2', name: 'paraphrase-multilingual-MiniLM', note: '50+ languages', dims: 384, mb: 118, group: 'Multilingual',
+    desc: 'Matches text across 50+ languages: a German search finds English rows.' },
+  { id: 'Xenova/multilingual-e5-small', name: 'multilingual-e5-small', note: '~100 languages', dims: 384, mb: 118, group: 'Multilingual', query: 'query: ', doc: 'passage: ',
+    desc: 'Microsoft E5 in about 100 languages. Rows and searches get their own prefixes.' },
+];
+const MODEL_GROUPS = ['English', 'Long texts', 'Multilingual'];
+const modelLabel = (m) => (m.dims ? `${m.name} · ${m.note} · ${m.dims}d · ${m.mb} MB` : `${m.name} · custom`);
+// The model picker's options, grouped; `extra` is a project's unlisted model, shown at the end.
+function modelOptions(extra) {
+  const groups = MODEL_GROUPS.map((g) => h('optgroup', { label: g }, MODELS.filter((m) => m.group === g).map((m) => h('option', { value: m.id, text: modelLabel(m), title: m.desc }))));
+  if (extra) groups.push(h('optgroup', { label: 'This project' }, h('option', { value: extra.id, text: modelLabel(extra) })));
+  return groups;
+}
+const modelHint = (m) => (m.dims ? `${m.desc} ${m.mb} MB, downloaded from Hugging Face the first time, then cached by the browser.` : 'A model that isn\'t in the list.');
+const DEFAULT_MODEL = MODELS[0].id;
+const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2';
+const BATCH = 8;
+const ROW_PAGE = 200;
+const VFS_EXTS = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'jsonl', 'ndjson'];
+
+let projects = [];     // loaded projects, sorted by name
 let curIdx = -1;       // index into projects[]
-let model = null;
+let model = null;      // the loaded feature-extraction pipeline
 let modelName = '';
+let modelLoad = null;  // { name, promise } while a model loads
+let embedJob = null;   // { project, stop } while rows are being embedded
+let activeTab = 'data';
+let rowLimit = ROW_PAGE;
+let editingId = null;
+let lastQuery = null;  // { vec, label, ids: Set, rowId }
 
 // ── Utility ──────────────────────────────────────────────────────────────────
-function slug(name) { return name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'project'; }
-function uid() { return Math.random().toString(36).slice(2,10); }
-function cosineSim(a,b){let d=0,na=0,nb=0;for(let i=0;i<a.length;i++){d+=a[i]*b[i];na+=a[i]*a[i];nb+=b[i]*b[i]}return d/(Math.sqrt(na)*Math.sqrt(nb)||1)}
-function setStatus(state, msg, pct=-1){
-  document.getElementById('dot').className='dot '+(state==='ok'?'ok':state==='busy'?'busy':state==='err'?'err':'');
-  document.getElementById('stTxt').textContent=msg;
-  const pb=document.getElementById('pb'), pf=document.getElementById('pf');
-  if(pct>=0){pb.style.display='';pf.style.width=pct+'%'}else{pb.style.display='none'}
+const $ = (id) => document.getElementById(id);
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+  return el;
+}
+const icon = (name, cls) => h('span', { class: 'ms' + (cls ? ' ' + cls : ''), 'aria-hidden': 'true', text: name });
+function button(label, iconName, onclick, cls = '') {
+  return h('button', { type: 'button', class: 'btn sm ' + cls, onclick }, iconName ? icon(iconName) : null, label);
+}
+function linkBtn(label, iconName, onclick) {
+  return h('button', { type: 'button', class: 'link-btn', onclick }, icon(iconName), label);
+}
+function slug(name) { return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'project'; }
+function uid() { return Math.random().toString(36).slice(2, 10); }
+function cosineSim(a, b) { let d = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return d / (Math.sqrt(na) * Math.sqrt(nb) || 1); }
+function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+const plural = (n, word, many = word + 's') => `${n} ${n === 1 ? word : many}`;
+const clip = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const errMsg = (e) => (e && e.message) || String(e);
+const nowIso = () => new Date().toISOString();
+function hueOf(s) { let x = 0; for (const c of String(s)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x % 360; }
+function relTime(iso) {
+  const t = Date.parse(iso);
+  if (!t) return '';
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: s > 300 * 86400 ? 'numeric' : undefined });
+}
+function fmtSize(n) { if (!(n >= 0)) return ''; if (n < 1024) return `${n} B`; if (n < 1048576) return `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`; return `${(n / 1048576).toFixed(1)} MB`; }
+function normPath(p) {
+  p = String(p || '').trim();
+  if (!p) return HOME;
+  if (p === '~' || p.startsWith('~/')) p = HOME + p.slice(1);
+  if (!p.startsWith('/')) p = HOME + '/' + p;
+  const out = [];
+  for (const seg of p.split('/')) { if (!seg || seg === '.') continue; if (seg === '..') out.pop(); else out.push(seg); }
+  return '/' + out.join('/');
+}
+const joinPath = (dir, name) => (dir === '/' ? '/' + name : dir + '/' + name);
+const parentOf = (p) => { const i = p.lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); };
+const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+const cur = () => projects[curIdx] || null;
+const touch = (p) => { p.updated = nowIso(); };
+
+function modelInfo(id) {
+  return MODELS.find((m) => m.id === id) || { id, name: String(id || 'model').split('/').pop(), note: 'custom', dims: 0 };
+}
+// The vector length rows of this project should have: the model's, or (an unknown model)
+// the most common length among the stored vectors.
+function expectedDims(p) {
+  const info = modelInfo(p.model || DEFAULT_MODEL);
+  if (info.dims) return info.dims;
+  const count = new Map(); let best = 0, dims = 0;
+  for (const r of p.rows || []) {
+    if (!Array.isArray(r.vector)) continue;
+    const c = (count.get(r.vector.length) || 0) + 1;
+    count.set(r.vector.length, c);
+    if (c > best) { best = c; dims = r.vector.length; }
+  }
+  return dims;
+}
+const isEmbedded = (r, dims) => Array.isArray(r.vector) && r.vector.length > 0 && r.vector.length === dims;
+function counts(p) {
+  const dims = expectedDims(p);
+  let embedded = 0;
+  for (const r of p.rows || []) if (isEmbedded(r, dims)) embedded++;
+  return { dims, total: (p.rows || []).length, embedded, pending: (p.rows || []).length - embedded };
+}
+
+function setStatus(state, msg, pct = -1) {
+  $('dot').className = 'dot ' + (state === 'ok' ? 'ok' : state === 'busy' ? 'busy' : state === 'err' ? 'err' : '');
+  $('stTxt').textContent = msg;
+  $('stTxt').title = msg;
+  const pb = $('pb'), pf = $('pf');
+  if (pct >= 0) { pb.style.display = 'block'; pf.style.width = Math.min(100, pct) + '%'; } else { pb.style.display = 'none'; }
+}
+function renderSbModel() {
+  const p = cur();
+  const el = $('sbModel');
+  if (!p) { el.replaceChildren(); return; }
+  const info = modelInfo(p.model);
+  const loaded = model && modelName === p.model;
+  el.replaceChildren(icon('memory'), h('span', { text: `${info.name} · ${loaded ? 'loaded' : modelLoad && modelLoad.name === p.model ? 'loading' : 'not loaded yet'}` }));
+}
+
+let toastTimer = 0;
+function toast(text, opts = {}) {
+  const el = $('toast');
+  el.replaceChildren(h('span', { text }));
+  if (opts.action) el.append(h('button', { type: 'button', text: opts.action.label, onclick: () => { hideToast(); opts.action.run(); } }));
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, opts.action ? 6500 : 3200);
+}
+function hideToast() { $('toast').classList.remove('show'); }
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast('Copied.'); return; } catch (_) {}
+  const ta = h('textarea', { style: 'position:fixed;opacity:0' });
+  ta.value = text; document.body.append(ta); ta.select();
+  try { document.execCommand('copy'); toast('Copied.'); } catch (_) { toast("Couldn't copy."); }
+  ta.remove();
+}
+
+// ── Dialogs ──────────────────────────────────────────────────────────────────
+function openModal(box, initialFocus) {
+  const prev = document.activeElement;
+  let resolve;
+  const done = new Promise((r) => { resolve = r; });
+  const overlay = h('div', { class: 'overlay' }, box);
+  const close = (value) => {
+    if (!overlay.isConnected) return;
+    overlay.remove();
+    if (prev && prev.focus) prev.focus({ preventScroll: true });
+    resolve(value);
+  };
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(null); });
+  overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); } });
+  document.body.append(overlay);
+  setTimeout(() => (initialFocus || box.querySelector('input, select, .btn.primary, .btn.danger, button')).focus(), 0);
+  return { close, done };
+}
+function confirmDialog({ title, body, ok = 'OK', danger = false }) {
+  const okBtn = h('button', { type: 'button', class: 'btn ' + (danger ? 'danger' : 'primary'), text: ok });
+  const cancel = h('button', { type: 'button', class: 'btn', text: 'Cancel' });
+  const box = h('div', { class: 'dlg', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
+    h('h3', { text: title }), body ? h('p', { text: body }) : null, h('div', { class: 'dlg-actions' }, cancel, okBtn));
+  const m = openModal(box, okBtn);
+  okBtn.addEventListener('click', () => m.close(true));
+  cancel.addEventListener('click', () => m.close(false));
+  return m.done.then(Boolean);
 }
 
 // ── VFS persistence ──────────────────────────────────────────────────────────
-async function loadProjects() {
-  try {
-    await getSDK().mkdir(STORE_DIR);
-    const files = await getSDK().list(STORE_DIR);
-    const jsonFiles = files.filter(f=>f.endsWith('.json'));
-    projects=[];
-    for(const f of jsonFiles){
-      try{
-        const raw=await getSDK().readText(STORE_DIR+'/'+f);
-        projects.push(JSON.parse(raw));
-      }catch(_){}
-    }
-    projects.sort((a,b)=>a.name.localeCompare(b.name));
-  } catch(e) {
-    projects=[];
+// Files come from the vfs, which other apps can write: check the shape and keep the file
+// name as the slug, so a save always goes back to the same file.
+function normalizeProject(p, file) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  p.rows = Array.isArray(p.rows) ? p.rows.filter((r) => r && typeof r === 'object') : [];
+  for (const r of p.rows) {
+    r.id = r.id != null ? String(r.id) : uid();
+    if (typeof r.text !== 'string') r.text = r.text == null ? '' : String(r.text);
+    if (!Array.isArray(r.vector)) r.vector = null;
+    if (r.category != null && typeof r.category !== 'string') r.category = String(r.category);
+    if (typeof r.category === 'string') { r.category = r.category.trim().slice(0, 80); if (!r.category) delete r.category; }
   }
+  const base = String(file || '').replace(/\.json$/, '');
+  p.slug = /^[\w.-]+$/.test(base) ? base : (/^[\w.-]+$/.test(String(p.slug)) ? String(p.slug) : slug(String(p.name || 'project')) + '-' + uid());
+  p.name = typeof p.name === 'string' && p.name.trim() ? p.name : p.slug;
+  if (typeof p.model !== 'string' || !p.model) p.model = DEFAULT_MODEL;
+  return p;
+}
+async function loadProjects() {
+  const loaded = [];
+  try {
+    await getSDK().mkdir(STORE_DIR).catch(() => {});
+    const files = (await getSDK().list(STORE_DIR)).filter((f) => f.endsWith('.json'));
+    for (const f of files) {
+      try {
+        const p = normalizeProject(JSON.parse(await getSDK().readText(STORE_DIR + '/' + f)), f);
+        if (p) loaded.push(p);
+      } catch (_) {}
+    }
+  } catch (e) {
+    setStatus('err', `Couldn't read your projects: ${errMsg(e)}`);
+  }
+  projects = loaded;
+  sortProjects();
   renderProjList();
 }
-
-async function saveProject(proj){
-  try{
-    await getSDK().mkdir(STORE_DIR);
-    await getSDK().writeText(STORE_DIR+'/'+proj.slug+'.json', JSON.stringify(proj,null,2));
-  }catch(e){ console.warn('save failed',e); }
+async function saveProject(p) {
+  try {
+    await getSDK().mkdir(STORE_DIR).catch(() => {});
+    await getSDK().writeText(`${STORE_DIR}/${p.slug}.json`, JSON.stringify(p));
+    return true;
+  } catch (e) {
+    setStatus('err', `Couldn't save “${p.name}”: ${errMsg(e)}`);
+    return false;
+  }
+}
+function sortProjects() {
+  const keep = cur();
+  projects.sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }));
+  curIdx = keep ? projects.indexOf(keep) : -1;
 }
 
 // ── Project list ─────────────────────────────────────────────────────────────
-function renderProjList(){
-  const list=document.getElementById('projList');
-  if(!projects.length){list.innerHTML='<div class="proj-empty">No projects yet.<br>Click + to create one.</div>';return}
-  list.innerHTML=projects.map((p,i)=>`
-    <div class="proj-item${i===curIdx?' active':''}" data-i="${i}">
-      <div class="proj-name">${escHtml(p.name)}</div>
-      <div class="proj-meta">${p.rows.length} rows · ${p.rows.filter(r=>r.vector).length} embedded</div>
-    </div>`).join('');
-  list.querySelectorAll('.proj-item').forEach(el=>el.addEventListener('click',()=>openProject(+el.dataset.i)));
+function renderProjList() {
+  const list = $('projList');
+  if (!projects.length) {
+    list.replaceChildren(h('div', { class: 'proj-empty' }, h('p', { text: 'No projects yet.' }), button('New Project', 'add', () => createProject())));
+    return;
+  }
+  const q = $('projSearch').value.trim().toLowerCase();
+  const items = [];
+  projects.forEach((p, i) => {
+    if (q && !String(p.name).toLowerCase().includes(q)) return;
+    const c = counts(p);
+    const tile = h('span', { class: 'proj-icon' }, icon('scatter_plot'));
+    tile.style.setProperty('--hue', hueOf(p.slug || p.name));
+    items.push(h('div', {
+      class: 'proj-item' + (i === curIdx ? ' active' : ''), 'data-i': i, role: 'button', tabindex: '0', title: p.name,
+      'aria-current': i === curIdx ? 'true' : null,
+      onclick: () => openProject(i),
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProject(i); } },
+    }, tile, h('div', { class: 'proj-text' },
+      h('div', { class: 'proj-name', text: p.name }),
+      h('div', { class: 'proj-meta', text: c.total ? `${plural(c.total, 'row')} · ${c.embedded} embedded` : 'Empty' }))));
+  });
+  if (!items.length) items.push(h('div', { class: 'proj-empty', text: 'No matching projects.' }));
+  list.replaceChildren(...items);
 }
 
-function openProject(i){
-  curIdx=i;
+function showNoProject() {
+  curIdx = -1;
+  $('projView').hidden = true;
+  $('noProj').hidden = false;
+  renderSbModel();
+}
+
+function openProject(i) {
+  const p = projects[i];
+  if (!p) return;
+  normalizeProject(p, (p.slug || 'project') + '.json');
+  if (cur() !== p) {
+    lastQuery = null; selectedId = null; hoverId = null; editingId = null; rowLimit = ROW_PAGE;
+    $('rowFilter').value = '';
+    $('catFilter').value = ALL_CATS;
+    $('pendingFilter').setAttribute('aria-pressed', 'false');
+    $('qResults').replaceChildren();
+    pca = null; pcaStale = true;
+    hideCard(); hideTip();
+  }
+  curIdx = i;
+  $('noProj').hidden = true;
+  $('projView').hidden = false;
+  $('projTitle').value = p.name;
+  $('projIcon').style.setProperty('--hue', hueOf(p.slug || p.name));
+  syncModelSel(p);
+  closeAddRow();
   renderProjList();
-  const p=projects[i];
-  document.getElementById('noProj').style.display='none';
-  const pv=document.getElementById('projView');
-  pv.style.display='flex';
-  pv.style.flexDirection='column';
-  pv.style.overflow='hidden';
-  pv.style.flex='1';
-  document.getElementById('projTitle').value=p.name;
-  document.getElementById('modelSel').value=p.model||'Xenova/all-MiniLM-L6-v2';
-  document.getElementById('exportBtn').style.display='';
   renderRows();
-  clearPca();
+  renderQueryEmpty();
+  renderSbModel();
+  if (activeTab === 'view3d') schedulePca(); else hideCard();
 }
 
-async function createProject(){
-  const name=prompt('Project name:','New Project');
-  if(!name) return;
-  const p={slug:slug(name)+'-'+uid(),name,model:'Xenova/all-MiniLM-L6-v2',rows:[],created:new Date().toISOString(),updated:new Date().toISOString()};
+function renderHeader() {
+  const p = cur();
+  if (!p) return;
+  const c = counts(p);
+  const parts = [modelInfo(p.model).name];
+  if (c.dims) parts.push(`${c.dims}d`);
+  parts.push(c.total ? `${plural(c.total, 'row')}, ${c.embedded} embedded` : 'no rows yet');
+  if (p.updated) parts.push(`updated ${relTime(p.updated)}`);
+  $('projMeta').textContent = parts.join(' · ');
+  updateEmbedBtn(c);
+}
+
+function updateEmbedBtn(c) {
+  const btn = $('embedAllBtn'), p = cur();
+  const lbl = btn.querySelector('.lbl'), ic = btn.querySelector('.ms');
+  if (embedJob) {
+    btn.classList.add('stop'); ic.textContent = 'stop'; lbl.textContent = 'Stop';
+    btn.disabled = false; btn.title = 'Stop embedding (rows done so far are kept)';
+    return;
+  }
+  btn.classList.remove('stop'); ic.textContent = 'bolt';
+  const pending = p ? (c || counts(p)).pending : 0;
+  lbl.textContent = pending ? `Embed ${pending}` : 'Embedded';
+  btn.disabled = !pending;
+  btn.title = pending ? `Make vectors for ${plural(pending, 'row')} with ${modelInfo(p.model).name}` : 'Every row has a vector';
+}
+
+async function addProject(name, modelId, rows) {
+  const t = nowIso();
+  const p = { slug: slug(name) + '-' + uid(), name, model: modelId || DEFAULT_MODEL, rows: rows || [], created: t, updated: t };
   projects.push(p);
+  sortProjects();
   await saveProject(p);
+  openProject(projects.indexOf(p));
+  return p;
+}
+function uniqueName(base) {
+  const taken = new Set(projects.map((p) => String(p.name).toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+}
+
+async function createProject() {
+  const name = h('input', { name: 'name', placeholder: 'My knowledge base', maxlength: '120', autocomplete: 'off', spellcheck: 'false' });
+  const sel = h('select', { name: 'model' }, modelOptions());
+  const hint = h('span', { class: 'field-hint', text: modelHint(MODELS[0]) });
+  sel.addEventListener('change', () => { hint.textContent = modelHint(modelInfo(sel.value)); });
+  const err = h('div', { class: 'dlg-error', role: 'alert' });
+  const cancel = h('button', { type: 'button', class: 'btn', text: 'Cancel' });
+  const form = h('form', { class: 'dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New Project', novalidate: true },
+    h('h3', { text: 'New Project' }),
+    h('p', { text: 'A project holds text rows and their embedding vectors. Everything stays in your VFS.' }),
+    h('label', { class: 'field' }, 'Name', name),
+    h('label', { class: 'field' }, 'Embedding model', sel, hint),
+    err,
+    h('div', { class: 'dlg-actions' }, cancel, h('button', { type: 'submit', class: 'btn primary', text: 'Create' })));
+  const m = openModal(form, name);
+  cancel.addEventListener('click', () => m.close(null));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = name.value.trim();
+    if (!v) { err.textContent = 'Give the project a name.'; name.focus(); return; }
+    if (projects.some((p) => String(p.name).toLowerCase() === v.toLowerCase())) { err.textContent = 'There is already a project with this name.'; name.select(); return; }
+    m.close({ name: v, model: sel.value });
+  });
+  const res = await m.done;
+  if (!res) return null;
+  const p = await addProject(res.name, res.model, []);
+  setStatus('ok', `Created “${p.name}”`);
+  return p;
+}
+
+const SAMPLE = {
+  Space: [
+    'The Moon orbits Earth about once every 27 days.',
+    'Jupiter is the largest planet in the solar system.',
+    'A light-year is the distance light travels in one year.',
+    'The James Webb telescope observes the universe in infrared light.',
+    'Mars has the tallest known volcano, Olympus Mons.',
+    'Nothing, not even light, escapes from inside a black hole.',
+  ],
+  Cooking: [
+    'Toast whole spices in a dry pan to bring out their aroma.',
+    'Let the bread dough rise until it has doubled in size.',
+    'A pinch of salt makes chocolate desserts taste richer.',
+    'Sear the steak on high heat, then let it rest before slicing.',
+    'Chop fresh basil just before serving so it stays green.',
+    'Simmer the tomato sauce slowly until it thickens.',
+  ],
+  Programming: [
+    'A hash map finds a value by its key in near constant time.',
+    'Write a failing test before you fix the bug.',
+    'Git branches let you build a feature without touching main.',
+    'An async function in JavaScript always returns a promise.',
+    'A recursive function needs a base case or it never stops.',
+    'Profile the program to see where it really spends its time.',
+  ],
+  Music: [
+    'A major chord is a root, a major third and a perfect fifth.',
+    'The metronome keeps the band at a steady tempo.',
+    'Jazz musicians often improvise over the chord changes.',
+    'A violin has four strings tuned in fifths.',
+    'Practise scales slowly before you play them fast.',
+    'The chorus is the part of a song everyone remembers.',
+  ],
+};
+async function createSample() {
+  const rows = [];
+  for (const [topic, lines] of Object.entries(SAMPLE)) for (const text of lines) rows.push({ id: uid(), text, vector: null, source: 'sample', category: topic });
+  const p = await addProject(uniqueName('Sample: Four Topics'), DEFAULT_MODEL, rows);
+  toast('Sample project created. Embed it to see the topics in 3D.', { action: { label: 'Embed', run: () => embedAll() } });
+  return p;
+}
+
+async function deleteProject() {
+  const p = cur();
+  if (!p) return;
+  const ok = await confirmDialog({
+    title: `Delete “${clip(p.name, 60)}”?`,
+    body: p.rows.length ? `Its ${plural(p.rows.length, 'row')} and their vectors are removed from the VFS.` : 'The project file is removed from the VFS.',
+    ok: 'Delete', danger: true,
+  });
+  if (!ok) return;
+  if (embedJob && embedJob.project === p) embedJob.stop = true;
+  try { await getSDK().remove(`${STORE_DIR}/${p.slug}.json`); }
+  catch (e) { setStatus('err', `Couldn't delete “${p.name}”: ${errMsg(e)}`); return; }
+  projects.splice(projects.indexOf(p), 1);
+  showNoProject();
   renderProjList();
-  openProject(projects.length-1);
+  setStatus('ok', `Deleted “${p.name}”`);
+  toast(`Deleted “${clip(p.name, 40)}”.`, { action: { label: 'Undo', run: async () => {
+    if (projects.includes(p)) return;
+    projects.push(p); sortProjects();
+    await saveProject(p);
+    openProject(projects.indexOf(p));
+    setStatus('ok', `Restored “${p.name}”`);
+  } } });
+}
+
+async function renameProject() {
+  const p = cur();
+  if (!p) return;
+  const v = $('projTitle').value.trim();
+  if (!v || v === p.name) { $('projTitle').value = p.name; return; }
+  p.name = v; touch(p);
+  sortProjects();
+  await saveProject(p);
+  renderProjList(); renderHeader();
+}
+
+function exportProject() {
+  const p = cur();
+  if (!p) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(p)], { type: 'application/json' }));
+  const a = h('a', { href: url, download: p.slug + '.json' });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  setStatus('ok', `Exported ${p.slug}.json`);
+}
+
+// ── Model ────────────────────────────────────────────────────────────────────
+function syncModelSel(p) {
+  const sel = $('modelSel');
+  sel.replaceChildren(...modelOptions(MODELS.some((m) => m.id === p.model) ? null : modelInfo(p.model)));
+  sel.value = p.model;
+  sel.closest('.model-pick').title = `Embedding model for this project. ${modelHint(modelInfo(p.model))}`;
+}
+
+// Vectors from different models can't be compared, so switching clears them (after asking).
+async function changeModel() {
+  const p = cur();
+  if (!p) return;
+  const sel = $('modelSel');
+  const next = sel.value;
+  if (next === p.model) return;
+  const withVectors = p.rows.filter((r) => Array.isArray(r.vector)).length;
+  if (embedJob && embedJob.project === p) { sel.value = p.model; toast('Stop embedding before you change the model.'); return; }
+  if (withVectors) {
+    const ok = await confirmDialog({
+      title: `Switch to ${modelInfo(next).name}?`,
+      body: `Vectors from different models can't be compared, so the ${plural(withVectors, 'vector')} made with ${modelInfo(p.model).name} will be cleared. Embed the rows again afterwards.`,
+      ok: 'Switch and Clear Vectors', danger: true,
+    });
+    if (!ok || cur() !== p) { sel.value = p.model; return; }
+    for (const r of p.rows) r.vector = null;
+  }
+  p.model = next; touch(p);
+  syncModelSel(p);
+  await saveProject(p);
+  lastQuery = null;
+  $('qResults').replaceChildren();
+  afterDataChange();
+  renderQueryEmpty();
+  renderSbModel();
+  setStatus('ok', `Model: ${modelInfo(next).name}`);
+}
+
+async function ensureModel(name) {
+  if (model && modelName === name) return model;
+  if (modelLoad && modelLoad.name === name) return modelLoad.promise;
+  const short = modelInfo(name).name;
+  const promise = (async () => {
+    setStatus('busy', 'Loading Transformers.js…', 0);
+    const { pipeline } = await import(TRANSFORMERS_URL);
+    setStatus('busy', `Downloading ${short}…`, 2);
+    const files = new Map();
+    const m = await pipeline('feature-extraction', name, {
+      progress_callback(e) {
+        if (e.status !== 'progress' || !e.file) return;
+        files.set(e.file, { loaded: e.loaded || 0, total: e.total || 0 });
+        let loaded = 0, total = 0;
+        for (const f of files.values()) { loaded += f.loaded; total += f.total; }
+        const pct = total ? (loaded / total) * 100 : 0;
+        setStatus('busy', `Downloading ${short}… ${Math.round(pct)}%`, 2 + pct * 0.96);
+      },
+    });
+    const old = model;
+    model = m; modelName = name;
+    if (old && old !== m) retireModel(old);
+    setStatus('ok', `${short} is ready`);
+    return m;
+  })();
+  modelLoad = { name, promise };
+  renderSbModel();
+  try { return await promise; }
+  finally { if (modelLoad && modelLoad.promise === promise) modelLoad = null; renderSbModel(); }
+}
+
+// A replaced model's ONNX session keeps its WebAssembly memory until disposed, and some models
+// take hundreds of MB: free it once no embedding is running (one may still be using it).
+let modelUses = 0;
+function retireModel(old) {
+  if (modelUses) { setTimeout(() => retireModel(old), 1000); return; }
+  Promise.resolve().then(() => old.dispose && old.dispose()).catch(() => {});
+}
+
+// Texts → vectors with the model's recipe: its pooling, and the prefix for rows ('doc') or searches ('query').
+async function embedTexts(name, texts, kind = 'doc') {
+  const m = await ensureModel(name);
+  const info = modelInfo(name);
+  const prefix = (kind === 'query' ? info.query : info.doc) || '';
+  modelUses++;
+  try {
+    const out = await m(prefix ? texts.map((t) => prefix + t) : texts, { pooling: info.pooling || 'mean', normalize: true });
+    return out.tolist();
+  } finally { modelUses--; }
+}
+
+async function embedAll() {
+  if (embedJob) { embedJob.stop = true; updateEmbedBtn(); return; }
+  const p = cur();
+  if (!p) return;
+  const dims = expectedDims(p);
+  const pending = p.rows.filter((r) => !isEmbedded(r, dims));
+  if (!pending.length) { toast('Every row already has a vector.'); return; }
+  const job = embedJob = { project: p, stop: false };
+  updateEmbedBtn();
+  let done = 0;
+  try {
+    await ensureModel(p.model);
+    for (let i = 0; i < pending.length && !job.stop; i += BATCH) {
+      const batch = pending.slice(i, i + BATCH);
+      setStatus('busy', `Embedding ${i + 1}–${i + batch.length} of ${pending.length}…`, (i / pending.length) * 100);
+      const vecs = await embedTexts(p.model, batch.map((r) => r.text));
+      // Rows of other lengths would never count as embedded: stop instead of storing them.
+      if (dims && vecs[0] && vecs[0].length !== dims) throw new Error(`the model returned ${vecs[0].length}d vectors, not the ${dims}d this project uses`);
+      batch.forEach((r, j) => { r.vector = Array.from(vecs[j], (x) => Math.round(x * 1e6) / 1e6); });
+      done += batch.length;
+      if (cur() === p) refreshBadges();
+      if (done % (BATCH * 8) === 0) await saveProject(p);
+    }
+    touch(p);
+    await saveProject(p);
+    setStatus('ok', job.stop ? `Stopped: ${done} of ${pending.length} rows embedded` : `Embedded ${plural(done, 'row')}`);
+  } catch (e) {
+    if (done) { touch(p); await saveProject(p); }
+    setStatus('err', `Embedding failed: ${errMsg(e)}`);
+    // The model comes from the internet the first time, so a failed import/fetch is the usual cause.
+    toast(/fetch|import|network|load/i.test(errMsg(e)) ? "Couldn't load the model. Check your connection: it's downloaded the first time." : `Couldn't embed: ${clip(errMsg(e), 90)}`);
+  } finally {
+    embedJob = null;
+    renderProjList();
+    if (cur() === p) { if (editingId) { refreshBadges(); renderHeader(); } else renderRows(); invalidatePca(); renderQueryEmpty(); }
+    else updateEmbedBtn();
+  }
 }
 
 // ── Rows ─────────────────────────────────────────────────────────────────────
-function renderRows(){
-  if(curIdx<0) return;
-  const p=projects[curIdx];
-  const tbody=document.getElementById('rowsBody');
-  document.getElementById('rowCount').textContent=`${p.rows.length} rows · ${p.rows.filter(r=>r.vector).length} embedded`;
-  tbody.innerHTML=p.rows.map((r,i)=>`
-    <tr data-rid="${escHtml(r.id)}">
-      <td style="color:var(--mu);width:30px;font-variant-numeric:tabular-nums">${i+1}</td>
-      <td class="txt-cell">${escHtml(r.text.length>200?r.text.slice(0,200)+'…':r.text)}${r.source&&r.source!=='paste'?`<div style="font-size:10px;color:var(--mu);margin-top:2px">${escHtml(r.source)}</div>`:''}</td>
-      <td><span class="vec-badge ${r.vector?'ok':'pending'}">${r.vector?r.vector.length+'d':'pending'}</span></td>
-      <td><button class="row-del" data-i="${i}" title="Delete row">×</button></td>
-    </tr>`).join('');
-  tbody.querySelectorAll('.row-del').forEach(b=>b.addEventListener('click',()=>deleteRow(+b.dataset.i)));
+function srcChip(source) {
+  return h('span', { class: 'src-chip', title: `Source: ${source}` }, icon('description'), h('span', { text: source }));
 }
-function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
-
-async function deleteRow(i){
-  if(!confirm('Delete this row?')) return;
-  projects[curIdx].rows.splice(i,1);
-  projects[curIdx].updated=new Date().toISOString();
-  await saveProject(projects[curIdx]);
-  renderProjList();
+// "paste" (typed or pasted) and "sample" are where a row came from, but not worth a chip.
+const showSource = (r) => !!r.source && r.source !== 'paste' && r.source !== 'sample';
+// Categories of a project, most rows first, with a colour index each (the 3D map uses the same).
+function categoryRank(p) {
+  const n = new Map();
+  for (const r of p.rows) if (r.category) n.set(r.category, (n.get(r.category) || 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+function catColorIdx(p, cat) {
+  const ranked = categoryRank(p);
+  const i = ranked.findIndex(([c]) => c === cat);
+  return i >= 0 && (ranked.length <= 10 || i < 9) ? i : -1;
+}
+function catChip(p, r) {
+  if (!r.category) return null;
+  const dot = h('span', { class: 'cat-dot' });
+  dot.style.background = colorOf(catColorIdx(p, r.category), theme || (theme = readTheme()));
+  return h('button', { type: 'button', class: 'cat-chip', title: `Category: ${r.category} (click to show only this category)`, onclick: (e) => { e.stopPropagation(); setCatFilter(r.category); } }, dot, h('span', { text: r.category }));
+}
+const metaChips = (p, r) => [catChip(p, r), showSource(r) ? srcChip(r.source) : null];
+function fillCatList() {
+  const p = cur();
+  $('catList').replaceChildren(...(p ? categoryRank(p) : []).map(([c]) => h('option', { value: c })));
+}
+const ALL_CATS = '\u0000all', NO_CAT = '\u0000none';
+function renderCatFilter(p) {
+  const sel = $('catFilter');
+  const ranked = categoryRank(p);
+  const wrap = sel.closest('.cat-filter');
+  wrap.hidden = !ranked.length;
+  const keep = sel.value;
+  const uncategorized = p.rows.filter((r) => !r.category).length;
+  sel.replaceChildren(h('option', { value: ALL_CATS, text: `All categories (${ranked.length})` }),
+    ...ranked.map(([c, n]) => h('option', { value: c, text: `${c} · ${n}` })),
+    uncategorized && ranked.length ? h('option', { value: NO_CAT, text: `No category · ${uncategorized}` }) : null);
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : ALL_CATS;
+  wrap.classList.toggle('on', sel.value !== ALL_CATS);
+}
+function setCatFilter(cat) {
+  setTab('data');
+  const sel = $('catFilter');
+  renderCatFilter(cur());
+  sel.value = [...sel.options].some((o) => o.value === cat) ? cat : ALL_CATS;
+  rowLimit = ROW_PAGE;
   renderRows();
-  clearPca();
+}
+function vecBadge(r, dims) {
+  const ok = isEmbedded(r, dims);
+  return h('span', { class: 'vec-badge ' + (ok ? 'ok' : 'pending'), text: ok ? `${r.vector.length}d` : 'Not embedded' });
+}
+function rowEl(r, i, dims) {
+  const el = h('div', { class: 'row', 'data-rid': r.id });
+  const text = h('div', { class: 'row-text', text: r.text, title: 'Click to expand or collapse' });
+  text.addEventListener('click', () => { if (!getSelection().toString()) el.classList.toggle('expanded'); });
+  const ok = isEmbedded(r, dims);
+  el.append(
+    h('span', { class: 'row-num', text: String(i + 1) }),
+    h('div', { class: 'row-body' }, text, h('div', { class: 'row-meta' }, vecBadge(r, dims), metaChips(cur(), r))),
+    h('div', { class: 'row-actions' },
+      ok ? h('button', { type: 'button', class: 'icon-btn', title: 'Find Similar Rows', 'aria-label': 'Find similar rows', onclick: () => findSimilar(r) }, icon('travel_explore')) : null,
+      h('button', { type: 'button', class: 'icon-btn', title: 'Edit', 'aria-label': 'Edit row', onclick: () => editRow(r) }, icon('edit')),
+      h('button', { type: 'button', class: 'icon-btn danger row-del', title: 'Delete Row', 'aria-label': 'Delete row', onclick: () => deleteRow(r) }, icon('delete'))));
+  return el;
+}
+function rowNode(id) {
+  for (const el of $('rowsBody').querySelectorAll('.row')) if (el.getAttribute('data-rid') === id) return el;
+  return null;
 }
 
-// ── Embedding ────────────────────────────────────────────────────────────────
-async function ensureModel(name){
-  if(model && modelName===name) return model;
-  setStatus('busy','Loading Transformers.js…',0);
-  const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
-  setStatus('busy',`Downloading ${name.split('/')[1]}…`,5);
-  model=await pipeline('feature-extraction',name,{
-    progress_callback(p){
-      if(p.status==='downloading'||p.status==='progress'){
-        const pct=p.progress||(p.total?Math.round(p.loaded/p.total*100):0);
-        setStatus('busy',`Downloading… ${Math.round(pct)}%`,5+pct*.9);
-      }
-    }
+function emptyState(iconName, title, text, actions) {
+  return h('div', { class: 'empty' }, h('div', { class: 'empty-icon' }, icon(iconName)), h('h2', { text: title }), h('p', { text }),
+    actions && actions.length ? h('div', { class: 'actions' }, actions) : null);
+}
+
+function renderRows() {
+  const p = cur();
+  if (!p) return;
+  const c = counts(p);
+  renderHeader();
+  $('rowCount').textContent = c.total ? `${plural(c.total, 'row')} · ${c.embedded} embedded` : '';
+  const body = $('rowsBody');
+  if (!c.total) {
+    body.replaceChildren(emptyState('notes', 'No rows yet', 'Add text a row at a time, or import files from the VFS or your computer.',
+      [button('Add Row', 'add', openAddRow, 'accent'), button('Import', 'upload_file', () => openImport())]));
+    return;
+  }
+  renderCatFilter(p);
+  const q = $('rowFilter').value.trim().toLowerCase();
+  const pendingOnly = $('pendingFilter').getAttribute('aria-pressed') === 'true';
+  const catSel = $('catFilter').value;
+  const matches = [];
+  p.rows.forEach((r, i) => {
+    if (pendingOnly && isEmbedded(r, c.dims)) return;
+    if (catSel === NO_CAT ? r.category : catSel !== ALL_CATS && r.category !== catSel) return;
+    if (q && !r.text.toLowerCase().includes(q) && !String(r.source || '').toLowerCase().includes(q) && !String(r.category || '').toLowerCase().includes(q)) return;
+    matches.push(i);
   });
-  modelName=name;
-  setStatus('ok',`Model ready: ${name.split('/')[1]}`,-1);
-  return model;
+  if (catSel !== ALL_CATS || q) $('rowCount').textContent = `${plural(matches.length, 'row')} of ${c.total} shown · ${c.embedded} embedded`;
+  if (!matches.length) {
+    body.replaceChildren(h('div', { class: 'rows-none', text: pendingOnly && !q && catSel === ALL_CATS ? 'Every row has a vector.' : 'No rows match the filter.' }));
+    return;
+  }
+  const nodes = matches.slice(0, rowLimit).map((i) => rowEl(p.rows[i], i, c.dims));
+  const rest = matches.length - rowLimit;
+  if (rest > 0) nodes.push(h('button', { type: 'button', class: 'btn sm more', onclick: () => { rowLimit += ROW_PAGE; renderRows(); } },
+    `Show ${Math.min(ROW_PAGE, rest)} more (${rest} not shown)`));
+  body.replaceChildren(...nodes);
+  editingId = null;
 }
 
-async function embedAll(){
-  if(curIdx<0) return;
-  const p=projects[curIdx];
-  const pending=p.rows.filter(r=>!r.vector);
-  if(!pending.length){setStatus('ok','All rows already embedded',-1);return}
-  const mname=document.getElementById('modelSel').value;
-  const m=await ensureModel(mname);
-  p.model=mname;
-  setStatus('busy',`Embedding ${pending.length} rows…`,0);
-  const BATCH=8;
-  for(let i=0;i<pending.length;i+=BATCH){
-    const batch=pending.slice(i,i+BATCH);
-    setStatus('busy',`Embedding ${i+1}–${Math.min(i+BATCH,pending.length)} / ${pending.length}`,Math.round(i/pending.length*95));
-    const out=await m(batch.map(r=>r.text),{pooling:'mean',normalize:true});
-    const vecs=out.tolist();
-    batch.forEach((r,j)=>r.vector=vecs[j]);
+// Cheap update while embedding: only the badges and the header change.
+function refreshBadges() {
+  const p = cur();
+  if (!p) return;
+  const c = counts(p);
+  const byId = new Map(p.rows.map((r) => [r.id, r]));
+  for (const el of $('rowsBody').querySelectorAll('.row')) {
+    const r = byId.get(el.getAttribute('data-rid'));
+    const old = el.querySelector('.vec-badge');
+    if (r && old) old.replaceWith(vecBadge(r, c.dims));
   }
-  p.updated=new Date().toISOString();
-  await saveProject(p);
+  if ($('catFilter').value === ALL_CATS && !$('rowFilter').value.trim()) $('rowCount').textContent = `${plural(c.total, 'row')} · ${c.embedded} embedded`;
+  renderHeader();
+}
+
+function afterDataChange() {
   renderRows();
   renderProjList();
-  setStatus('ok',`Embedded ${pending.length} rows`,-1);
-  clearPca();
+  invalidatePca();
 }
 
-// ── Import parsers ────────────────────────────────────────────────────────────
-function parseImport(raw, source='paste'){
-  raw=raw.trim();
-  if(raw.startsWith('[')){
-    const arr=JSON.parse(raw);
-    return arr.map(x=>typeof x==='string'?{id:uid(),text:x,vector:null,source}:{id:uid(),text:x.text||JSON.stringify(x),vector:null,source});
-  }
-  return raw.split('\n').map(l=>l.trim()).filter(l=>l).map(l=>({id:uid(),text:l,vector:null,source}));
+function openAddRow() {
+  if (!cur()) return;
+  setTab('data');
+  $('addRowForm').classList.add('open');
+  fillCatList();
+  $('newRowText').focus();
+}
+function closeAddRow() {
+  $('addRowForm').classList.remove('open');
+  $('newRowText').value = '';
+}
+async function saveNewRow() {
+  const p = cur();
+  if (!p) return;
+  const ta = $('newRowText');
+  const text = ta.value.trim();
+  if (!text) { ta.focus(); return; }
+  const row = mkRow(text, 'paste', catValue($('newRowCategory').value)); // the category stays for the next row
+  p.rows.push(row); touch(p);
+  ta.value = ''; ta.focus();
+  rowLimit = Math.max(rowLimit, p.rows.length);
+  await saveProject(p);
+  afterDataChange();
+  const el = rowNode(row.id);
+  if (el) { el.scrollIntoView({ block: 'nearest' }); el.classList.add('flash'); }
+  setStatus('ok', `Added row ${p.rows.length}`);
 }
 
-function parseCsv(text, source){
-  // Simple RFC4180 parser – each row becomes a joined cell string
-  const rows=[];
-  let cur='',inQ=false,cells=[],i=0;
-  const push=()=>{cells.push(cur);cur='';};
-  for(;i<text.length;i++){
-    const c=text[i];
-    if(inQ){
-      if(c==='"'&&text[i+1]==='"'){cur+='"';i++}
-      else if(c==='"'){inQ=false}
-      else cur+=c;
-    }else{
-      if(c==='"'){inQ=true}
-      else if(c===','){push()}
-      else if(c==='\r'||c==='\n'){
-        if(c==='\r'&&text[i+1]==='\n')i++;
-        push();
-        const joined=cells.join(' | ').trim();
-        if(joined) rows.push({id:uid(),text:joined,vector:null,source});
-        cells=[];
-      }else cur+=c;
+function editRow(r) {
+  const p = cur();
+  const el = rowNode(r.id);
+  if (!p || !el) return;
+  const body = el.querySelector('.row-body');
+  const ta = h('textarea', { class: 'row-edit', rows: '3', 'aria-label': 'Row text' });
+  ta.value = r.text;
+  fillCatList();
+  const catIn = h('input', { list: 'catList', placeholder: 'Category (optional)', 'aria-label': 'Category', autocomplete: 'off', spellcheck: 'false' });
+  catIn.value = r.category || '';
+  const finish = () => { editingId = null; renderRows(); };
+  const save = async () => {
+    const t = ta.value.trim();
+    if (!t) { ta.focus(); return; }
+    const cat = catValue(catIn.value);
+    if (t !== r.text || cat !== (r.category || '')) {
+      if (t !== r.text) { r.text = t; r.vector = null; }
+      if (cat) r.category = cat; else delete r.category;
+      touch(p);
+      await saveProject(p);
+      invalidatePca(); renderProjList();
     }
+    finish();
+  };
+  for (const el2 of [ta, catIn]) el2.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (el2 === catIn || e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(); }
+  });
+  body.replaceChildren(ta, h('div', { class: 'row-edit-bar' },
+    h('label', { class: 'cat-field' }, icon('sell'), catIn),
+    h('span', { class: 'hint', text: isEmbedded(r, expectedDims(p)) ? 'Changing the text clears its vector.' : '⌘↩ saves, Esc cancels' }),
+    button('Cancel', null, finish), button('Save', null, save, 'primary')));
+  editingId = r.id;
+  ta.style.height = Math.min(260, Math.max(80, ta.scrollHeight + 4)) + 'px';
+  ta.focus();
+}
+
+async function deleteRow(x) {
+  const p = cur();
+  if (!p) return;
+  const idx = typeof x === 'number' ? x : p.rows.indexOf(x);
+  if (idx < 0 || idx >= p.rows.length) return;
+  const [row] = p.rows.splice(idx, 1);
+  touch(p);
+  if (selectedId === row.id) { selectedId = null; hideCard(); }
+  await saveProject(p);
+  afterDataChange();
+  toast(`Deleted row ${idx + 1}.`, { action: { label: 'Undo', run: async () => {
+    if (!projects.includes(p)) return;
+    p.rows.splice(Math.min(idx, p.rows.length), 0, row); touch(p);
+    await saveProject(p);
+    if (cur() === p) afterDataChange(); else renderProjList();
+  } } });
+}
+
+function revealRow(r) {
+  const p = cur();
+  if (!p) return;
+  const i = p.rows.indexOf(r);
+  if (i < 0) return;
+  setTab('data');
+  $('rowFilter').value = '';
+  $('catFilter').value = ALL_CATS;
+  $('pendingFilter').setAttribute('aria-pressed', 'false');
+  rowLimit = Math.max(rowLimit, i + 1);
+  renderRows();
+  const el = rowNode(r.id);
+  if (el) { el.scrollIntoView({ block: 'center' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+}
+
+// ── Import parsers ───────────────────────────────────────────────────────────
+// Public datasets keep the class of each record next to its text: a "label", "category",
+// "topic"… field in JSON / JSON Lines, a column in CSV / TSV, "__label__x" in fastText files.
+// Every parser returns rows { id, text, vector, source, category? }.
+const TEXT_KEYS = ['text', 'content', 'body', 'sentence', 'document', 'passage', 'review', 'comment', 'message', 'utterance', 'question', 'abstract', 'description', 'summary', 'excerpt', 'snippet'];
+const TITLE_KEYS = ['title', 'headline', 'subject'];
+// Readable names first: Hugging Face sets often have a numeric "label" and a "label_text".
+const CATEGORY_KEYS = ['category', 'label_text', 'label_name', 'category_name', 'class_name', 'topic_name', 'label', 'class', 'topic', 'genre', 'intent', 'sentiment', 'emotion', 'tag', 'section', 'group', 'cluster', 'categories', 'labels', 'tags', 'class_index', 'label_id', 'type'];
+const RECORD_LIST_KEYS = ['rows', 'data', 'items', 'records', 'examples', 'documents', 'docs', 'entries', 'samples', 'train', 'test', 'validation'];
+const normKey = (k) => String(k).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+function keyIndex(obj) { const m = new Map(); for (const k of Object.keys(obj)) { const n = normKey(k); if (!m.has(n)) m.set(n, k); } return m; }
+function catValue(v) {
+  if (v == null || v === '') return '';
+  if (Array.isArray(v)) return v.map(catValue).filter(Boolean).join(', ');
+  if (typeof v === 'object') return catValue(v.name ?? v.label ?? v.title ?? '');
+  return String(v).trim().slice(0, 80);
+}
+const textValue = (v) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
+// Label names from a Hugging Face datasets-server response ({ features: [{ name, type: { _type: 'ClassLabel', names } }] })
+// or a top-level list such as { "label_names": [...] }: they turn label 2 into "Sports".
+function labelNames(top) {
+  const out = new Map();
+  if (!top || typeof top !== 'object' || Array.isArray(top)) return out;
+  if (Array.isArray(top.features)) for (const f of top.features) {
+    const names = f && f.type && (f.type.names || (f.type.feature && f.type.feature.names));
+    if (f && f.name && Array.isArray(names)) out.set(normKey(f.name), names.map(String));
   }
-  push();
-  const joined=cells.join(' | ').trim();
-  if(joined) rows.push({id:uid(),text:joined,vector:null,source});
-  // If first row looks like a header (all short, no numbers), skip it
-  // (heuristic: skip if all cells < 25 chars and no row > 1 cell differs)
+  for (const k of ['label_names', 'class_names', 'category_names', 'names']) {
+    const v = top[k];
+    if (Array.isArray(v) && v.length && v.every((x) => typeof x === 'string') && !out.has('*')) out.set('*', v);
+  }
+  return out;
+}
+// One record (an object) → a row, or null if it has no text.
+function recordToRow(x, ctx) {
+  if (typeof x === 'string' || typeof x === 'number') { const t = String(x).trim(); return t ? mkRow(t, ctx.source, ctx.category) : null; }
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  if (x.row && typeof x.row === 'object' && !Array.isArray(x.row)) x = x.row; // Hugging Face datasets-server rows
+  const idx = keyIndex(x);
+  const used = new Set();
+  const take = (keys) => { for (const k of keys) { const orig = idx.get(k); if (orig != null && x[orig] != null && x[orig] !== '') { used.add(orig); return [k, x[orig]]; } } return null; };
+  const cat = take(CATEGORY_KEYS);
+  let category = cat ? cat[1] : null;
+  if (cat && typeof category === 'number') { const names = ctx.labels.get(cat[0]) || ctx.labels.get('*'); if (names && names[category] != null) category = names[category]; }
+  category = catValue(category) || ctx.category;
+  const srcKey = idx.get('source');
+  const source = srcKey != null && typeof x[srcKey] === 'string' && x[srcKey].trim() ? (used.add(srcKey), x[srcKey].trim().slice(0, 120)) : ctx.source;
+  for (const k of ['id', 'idx', 'row_idx', 'vector', 'embedding']) if (idx.has(k)) used.add(idx.get(k));
+  let text = '';
+  const main = take(TEXT_KEYS);
+  const title = take(TITLE_KEYS);
+  if (main && textValue(main[1])) text = textValue(main[1]);
+  if (title && textValue(title[1]) && textValue(title[1]) !== text) text = text ? `${textValue(title[1])}\n${text}` : textValue(title[1]);
+  if (!text) text = Object.keys(x).filter((k) => !used.has(k)).map((k) => textValue(x[k])).filter(Boolean).join(' | ');
+  return text ? mkRow(text, source, category) : null;
+}
+function mkRow(text, source, category) {
+  const r = { id: uid(), text, vector: null, source };
+  if (category) r.category = category;
+  return r;
+}
+function recordsToRows(list, ctx) { return list.map((x) => recordToRow(x, ctx)).filter(Boolean); }
+// Any JSON value → rows: an array of strings or records, an object holding such an array
+// ("rows", "data"…, also this app's own export), a single record, or { "Sports": [...], "Music": [...] }.
+function jsonToRows(v, ctx) {
+  if (Array.isArray(v)) return recordsToRows(v, ctx);
+  if (!v || typeof v !== 'object') throw new Error('expected a JSON array or object');
+  const labels = labelNames(v);
+  const c = { ...ctx, labels: labels.size ? labels : ctx.labels };
+  const idx = keyIndex(v);
+  for (const k of RECORD_LIST_KEYS) { const orig = idx.get(k); if (orig != null && Array.isArray(v[orig])) return recordsToRows(v[orig], c); }
+  if (idx.has('text') || idx.has('content')) return recordsToRows([v], c);
+  const entries = Object.entries(v);
+  if (entries.length && entries.every(([, val]) => Array.isArray(val) || typeof val === 'string')) {
+    return entries.flatMap(([cat, val]) => recordsToRows(Array.isArray(val) ? val : [val], { ...c, category: catValue(cat) || c.category }));
+  }
+  throw new Error("couldn't find the rows in this JSON (expected an array, or an object with a \"rows\" or \"data\" array)");
+}
+function parseJsonLines(raw, ctx) {
+  const rows = [];
+  raw.split(/\r?\n/).forEach((l, i) => {
+    l = l.trim();
+    if (!l) return;
+    let v;
+    try { v = JSON.parse(l); } catch (e) { throw new Error(`line ${i + 1} isn't JSON (${errMsg(e)})`); }
+    rows.push(...(Array.isArray(v) ? recordsToRows(v, ctx) : recordsToRows([v], ctx)));
+  });
   return rows;
 }
+const looksLikeJsonLines = (raw) => { const ls = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean); return ls.length > 1 && ls.every((l) => /^[{["]/.test(l) && /[}\]"]$/.test(l)); };
+// fastText style: "__label__sports The match went to extra time."
+const FASTTEXT_RE = /^((?:__label__\S+\s+)+)(.*)$/;
+const isFastText = (lines) => lines.length > 0 && lines.every((l) => FASTTEXT_RE.test(l));
+function fastTextRows(lines, ctx) {
+  return lines.map((l) => { const m = FASTTEXT_RE.exec(l); const cats = m[1].trim().split(/\s+/).map((x) => x.slice(9)).join(', '); return m[2].trim() ? mkRow(m[2].trim(), ctx.source, cats || ctx.category) : null; }).filter(Boolean);
+}
 
-function parseMd(text, source){
+function parseCsvRecords(text, delim = ',') {
+  const records = [];
+  let cur = '', inQ = false, cells = [];
+  const endCell = () => { cells.push(cur); cur = ''; };
+  const endRow = () => { endCell(); records.push(cells); cells = []; };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; }
+      else if (c === '"') inQ = false;
+      else cur += c;
+    } else if (c === '"' && !cur) inQ = true;
+    else if (c === delim) endCell();
+    else if (c === '\r' || c === '\n') { if (c === '\r' && text[i + 1] === '\n') i++; endRow(); }
+    else cur += c;
+  }
+  if (cur || cells.length) endRow();
+  return records.filter((r) => r.some((x) => x.trim()));
+}
+const delimiterOf = (text) => { const first = text.split(/\r?\n/, 1)[0]; return (first.match(/\t/g) || []).length > (first.match(/,/g) || []).length ? '\t' : ','; };
+// A header row names the columns: a text column (text, content, review…), a category column
+// (label, category, class…), maybe "source". Returns null when the first row isn't such a header.
+function tableHeader(cells) {
+  const keys = cells.map(normKey);
+  const find = (list) => { for (const k of list) { const i = keys.indexOf(k); if (i >= 0) return i; } return -1; };
+  const h2 = { text: find(TEXT_KEYS), title: find(TITLE_KEYS), category: find(CATEGORY_KEYS), source: keys.indexOf('source'), keys };
+  return h2.text >= 0 || h2.title >= 0 || h2.category >= 0 ? h2 : null;
+}
+// CSV / TSV. With a header, every row becomes a record (so its category column is kept);
+// without one, a row's cells are joined with " | " (or null for pasted text: it's plain lines).
+function parseTable(text, ctx, { needHeader = false } = {}) {
+  const recs = parseCsvRecords(text, delimiterOf(text));
+  if (!recs.length) return [];
+  const head = tableHeader(recs[0]);
+  if (!head) {
+    if (needHeader) return null;
+    return recs.map((r) => r.map((x) => x.trim()).filter(Boolean).join(' | ')).filter(Boolean).map((t) => mkRow(t, ctx.source, ctx.category));
+  }
+  return recordsToRows(recs.slice(1).map((r) => Object.fromEntries(head.keys.map((k, i) => [k || `col${i + 1}`, (r[i] || '').trim()]))), ctx);
+}
+const ctxFor = (source, category) => ({ source, category: catValue(category), labels: new Map() });
+
+// Pasted text: JSON, JSON Lines, CSV / TSV with a header, fastText lines, or one row per line.
+function parseImport(raw, source = 'paste', category = '') {
+  raw = raw.trim();
+  const ctx = ctxFor(source, category);
+  if (!raw) return [];
+  if (/^[[{]/.test(raw)) {
+    let v, err = null;
+    try { v = JSON.parse(raw); } catch (e) { err = e; }
+    if (!err) return jsonToRows(v, ctx);
+    if (looksLikeJsonLines(raw)) return parseJsonLines(raw, ctx);
+    throw new Error(`that looks like JSON but doesn't parse (${errMsg(err)})`);
+  }
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (isFastText(lines)) return fastTextRows(lines, ctx);
+  if (lines.length > 1 && /[,\t]/.test(lines[0])) { const t = parseTable(raw, ctx, { needHeader: true }); if (t) return t; }
+  return lines.map((l) => mkRow(l, source, ctx.category));
+}
+
+function parseMd(text, ctx) {
   // Split by headings, each chunk = heading + content below it
-  const chunks=[];
-  const lines=text.split('\n');
-  let buf=[];
-  const flush=()=>{const t=buf.join('\n').trim();if(t)chunks.push({id:uid(),text:t,vector:null,source});buf=[];};
-  for(const l of lines){
-    if(/^#{1,4}\s/.test(l)){flush();buf.push(l)}
-    else buf.push(l);
+  const chunks = [];
+  let buf = [];
+  const flush = () => { const t = buf.join('\n').trim(); if (t) chunks.push(mkRow(t, ctx.source, ctx.category)); buf = []; };
+  for (const l of text.split('\n')) {
+    if (/^#{1,4}\s/.test(l)) flush();
+    buf.push(l);
   }
   flush();
   return chunks;
 }
 
-function parseTxt(text, source){
+function parseTxt(text, ctx) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (isFastText(lines)) return fastTextRows(lines, ctx);
   // Split by blank lines (paragraphs)
-  return text.split(/\n{2,}/)
-    .map(p=>p.trim()).filter(p=>p.length>10)
-    .map(p=>({id:uid(),text:p,vector:null,source}));
+  return text.split(/\r?\n\s*\r?\n/).map((p) => p.trim()).filter((p) => p.length > 1).map((p) => mkRow(p, ctx.source, ctx.category));
 }
 
-function parseFile(text, filename){
-  const ext=filename.split('.').pop().toLowerCase();
-  const src=filename;
-  if(ext==='csv') return parseCsv(text,src);
-  if(ext==='md'||ext==='markdown') return parseMd(text,src);
-  if(ext==='json') return parseImport(text,src);
-  return parseTxt(text,src); // .txt and fallback
+function parseFile(text, filename, category = '') {
+  const ext = filename.split('.').pop().toLowerCase();
+  const ctx = ctxFor(filename, category);
+  if (ext === 'csv' || ext === 'tsv') return parseTable(text, ctx);
+  if (ext === 'md' || ext === 'markdown') return parseMd(text, ctx);
+  if (ext === 'jsonl' || ext === 'ndjson') return parseJsonLines(text, ctx);
+  if (ext === 'json') { const t = text.trim(); try { return jsonToRows(JSON.parse(t), ctx); } catch (e) { if (looksLikeJsonLines(t)) return parseJsonLines(t, ctx); throw e; } }
+  return parseTxt(text, ctx); // .txt and fallback
+}
+const categoriesIn = (rows) => new Set(rows.map((r) => r.category).filter(Boolean));
+function rowsSummary(rows) { const n = categoriesIn(rows).size; return plural(rows.length, 'row') + (n ? ` · ${plural(n, 'category', 'categories')}` : ''); }
+
+function dedupe(p, rows) {
+  const seen = new Set(p.rows.map((r) => r.text.trim()));
+  return rows.filter((r) => { const k = r.text.trim(); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
-// ── VFS file browser ──────────────────────────────────────────────────────────
-let vfsSelectedFiles=[];
-const VFS_EXTS=['txt','md','csv','json'];
+// ── Import dialog ────────────────────────────────────────────────────────────
+let uploads = [];                 // [{ name, rows, error }]
+const vfsSelected = new Map();    // full path → file name
 
-async function browseVfs(){
-  const path=document.getElementById('vfsPathInput').value.trim().replace(/\/$/,'');
-  if(!path) return;
-  const list=document.getElementById('vfsFileList');
-  list.innerHTML='<div style="color:var(--mu);font-size:11px;padding:8px">Loading…</div>';
-  vfsSelectedFiles=[];
-  try{
-    // SDK.list returns string[] (names only)
-    const names=await getSDK().list(path);
-    const supported=[];
-    for(const name of names){
-      const ext=name.split('.').pop().toLowerCase();
-      if(VFS_EXTS.includes(ext)){
-        supported.push(name);
-      }else if(!name.includes('.')){
-        // might be a dir — try listing one level
-        try{
-          const sub=await getSDK().list(path+'/'+name);
-          for(const sname of sub){
-            const sext=sname.split('.').pop().toLowerCase();
-            if(VFS_EXTS.includes(sext)) supported.push(name+'/'+sname);
-          }
-        }catch(_){}
-      }
+function importTab() { return (document.querySelector('.import-tab.active') || {}).dataset?.itab || 'paste'; }
+function setImportTab(tab) {
+  document.querySelectorAll('.import-tab').forEach((t) => t.classList.toggle('active', t.dataset.itab === tab));
+  document.querySelectorAll('.import-panel').forEach((x) => x.classList.toggle('active', x.id === 'ipanel-' + tab));
+  $('importError').textContent = '';
+  if (tab === 'vfs' && !$('vfsFileList').dataset.dir) browseVfs($('vfsPathInput').value || HOME);
+  if (tab === 'paste') setTimeout(() => $('importTa').focus(), 0);
+  updateImportCount();
+}
+function openImport(tab = 'paste') {
+  if (!cur()) return;
+  uploads = []; vfsSelected.clear();
+  renderUploads();
+  for (const cb of $('vfsFileList').querySelectorAll('.vfs-cb')) { cb.checked = false; cb.closest('.vfs-file-item').classList.remove('on'); }
+  $('vfsFileList').dataset.dir = ''; // list the folder again when the Files tab shows: it may have changed
+  $('importCount').textContent = '';
+  $('importCategory').value = '';
+  fillCatList();
+  updateVfsSel();
+  $('importModal').classList.add('open');
+  setImportTab(tab);
+}
+function closeImport() { $('importModal').classList.remove('open'); }
+function importError(msg) { $('importError').textContent = msg; }
+
+let countTimer = 0;
+function updateImportCount() {
+  clearTimeout(countTimer);
+  countTimer = setTimeout(() => {
+    const tab = importTab();
+    let text = '';
+    if (tab === 'paste') {
+      const raw = $('importTa').value.trim();
+      if (raw) { try { text = rowsSummary(parseImport(raw)); } catch (_) { text = 'Not valid JSON yet'; } }
+    } else if (tab === 'vfs') text = vfsSelected.size ? plural(vfsSelected.size, 'file') : '';
+    else { const all = uploads.flatMap((u) => u.rows); text = uploads.length ? `${rowsSummary(all)} from ${plural(uploads.length, 'file')}` : ''; }
+    $('importCount').textContent = text;
+  }, 120);
+}
+
+function updateVfsSel() {
+  $('vfsSel').textContent = `${plural(vfsSelected.size, 'file')} selected`;
+  const boxes = [...$('vfsFileList').querySelectorAll('.vfs-cb')];
+  $('vfsAll').checked = boxes.length > 0 && boxes.every((b) => b.checked);
+  $('vfsAll').disabled = !boxes.length;
+  updateImportCount();
+}
+
+// Lists a folder through the AppSDK: folders first (click to open), then the files this
+// importer reads, as checkboxes. Names are data (audit APP-14): DOM nodes, never markup.
+async function browseVfs(dir) {
+  const path = normPath(typeof dir === 'string' ? dir : $('vfsPathInput').value);
+  const list = $('vfsFileList');
+  $('vfsPathInput').value = path;
+  list.dataset.dir = path;
+  list.replaceChildren(h('div', { class: 'fl-note', text: 'Loading…' }));
+  try {
+    const names = (await getSDK().list(path)).filter((n) => !n.startsWith('.'));
+    const entries = await Promise.all(names.map(async (name) => {
+      const full = joinPath(path, name);
+      let st = null;
+      try { st = await getSDK().stat(full); } catch (_) {}
+      return { name, full, isDir: !!(st && st.isDirectory), size: st ? st.size : -1 };
+    }));
+    if (list.dataset.dir !== path) return; // another folder was opened meanwhile
+    const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    const dirs = entries.filter((e) => e.isDir).sort(byName);
+    const files = entries.filter((e) => !e.isDir && VFS_EXTS.includes(e.name.split('.').pop().toLowerCase()) && e.name.includes('.')).sort(byName);
+    const other = entries.length - dirs.length - files.length;
+    const nodes = [];
+    for (const d of dirs) {
+      nodes.push(h('button', { type: 'button', class: 'vfs-dir-item', title: d.full, onclick: () => browseVfs(d.full) },
+        icon('folder', 'folder'), h('span', { class: 'fi-dir-name', text: d.name }), icon('chevron_right', 'chev')));
     }
-    if(!supported.length){list.innerHTML='<div style="color:var(--mu);font-size:11px;padding:8px">No supported files found (.txt, .md, .csv, .json).</div>';return}
-    // file names are data (audit APP-14): DOM nodes, not markup
-    list.textContent='';
-    supported.forEach(f=>{
-      const lab=document.createElement('label');lab.className='vfs-file-item';
-      const cb=document.createElement('input');cb.type='checkbox';cb.value=f;cb.className='vfs-cb';
-      const nm=document.createElement('span');nm.className='fi-name';nm.textContent=f;
-      const ty=document.createElement('span');ty.className='fi-type';ty.textContent=f.split('.').pop().toUpperCase();
-      lab.append(cb,nm,ty);list.appendChild(lab);
-    });
-    list.querySelectorAll('.vfs-cb').forEach(cb=>{
-      cb.addEventListener('change',()=>{
-        vfsSelectedFiles=[];
-        list.querySelectorAll('.vfs-cb:checked').forEach(c=>vfsSelectedFiles.push(c.value));
-        document.getElementById('vfsSel').textContent=`${vfsSelectedFiles.length} file${vfsSelectedFiles.length!==1?'s':''} selected`;
+    for (const f of files) {
+      const cb = h('input', { type: 'checkbox', class: 'vfs-cb', value: f.name, 'data-path': f.full });
+      cb.checked = vfsSelected.has(f.full);
+      const lab = h('label', { class: 'vfs-file-item' + (cb.checked ? ' on' : ''), title: f.full }, cb,
+        icon(/\.[ct]sv$/i.test(f.name) ? 'table' : /\.(json|jsonl|ndjson)$/i.test(f.name) ? 'data_object' : 'description'),
+        h('span', { class: 'fi-name', text: f.name }),
+        h('span', { class: 'fi-type', text: f.name.split('.').pop().toUpperCase() }),
+        h('span', { class: 'fi-size', text: fmtSize(f.size) }));
+      cb.addEventListener('change', () => {
+        if (cb.checked) vfsSelected.set(f.full, f.name); else vfsSelected.delete(f.full);
+        lab.classList.toggle('on', cb.checked);
+        updateVfsSel();
       });
-    });
-    document.getElementById('vfsSel').textContent='0 files selected';
-  }catch(e){
-    list.innerHTML=`<div style="color:var(--rd);font-size:11px;padding:8px">Error: ${escHtml(e.message)}</div>`;
+      nodes.push(lab);
+    }
+    if (!nodes.length) nodes.push(h('div', { class: 'fl-note', text: entries.length ? 'No .txt, .md, .csv or .json files here.' : 'This folder is empty.' }));
+    else if (other > 0) nodes.push(h('div', { class: 'fl-note', text: `${plural(other, 'other file')} can't be imported.` }));
+    list.replaceChildren(...nodes);
+  } catch (e) {
+    if (list.dataset.dir !== path) return;
+    list.replaceChildren(h('div', { class: 'fl-note err', text: `Can't open ${path}: ${errMsg(e)}` }));
   }
+  updateVfsSel();
 }
 
-async function importVfsFiles(){
-  const base=document.getElementById('vfsPathInput').value.trim().replace(/\/$/,'');
-  if(!vfsSelectedFiles.length){alert('Select at least one file.');return}
-  const rows=[];
-  for(const fname of vfsSelectedFiles){
-    try{
-      const text=await getSDK().readText(base+'/'+fname);
-      rows.push(...parseFile(text,fname));
-    }catch(e){console.warn('skip',fname,e)}
+async function importVfsFiles() {
+  const rows = [], failed = [];
+  for (const [full, name] of vfsSelected) {
+    try { rows.push(...parseFile(await getSDK().readText(full), name)); }
+    catch (e) { failed.push(`${name}: ${errMsg(e)}`); }
   }
+  if (failed.length && !rows.length) throw new Error(failed.join('; '));
+  if (failed.length) toast(`Skipped ${plural(failed.length, 'file')} that couldn't be read.`);
   return rows;
 }
 
-// ── Upload from computer ──────────────────────────────────────────────────────
-let uploadParsedRows=[];
+function readFileAsText(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = (e) => res(e.target.result); r.onerror = () => rej(r.error); r.readAsText(file); }); }
+async function addUploads(files) {
+  for (const file of files) {
+    if (uploads.some((u) => u.name === file.name)) continue;
+    try { uploads.push({ name: file.name, rows: parseFile(await readFileAsText(file), file.name) }); }
+    catch (e) { uploads.push({ name: file.name, rows: [], error: errMsg(e) }); }
+  }
+  renderUploads();
+}
+function renderUploads() {
+  $('uploadFileList').replaceChildren(...uploads.map((u, i) => h('div', { class: 'upload-file-item' },
+    h('span', { class: 'ufi-name', text: u.name, title: u.error || u.name }),
+    h('span', { class: 'ufi-rows' + (u.error ? ' err' : ''), text: u.error ? "Couldn't read it" : `+${rowsSummary(u.rows)}` }),
+    h('button', { type: 'button', class: 'icon-btn', title: 'Remove', 'aria-label': `Remove ${u.name}`, onclick: () => { uploads.splice(i, 1); renderUploads(); } }, icon('close')))));
+  updateImportCount();
+}
 
-function readFileAsText(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=e=>res(e.target.result);r.onerror=rej;r.readAsText(file)})}
-
-async function handleFileInput(files){
-  uploadParsedRows=[];
-  const listEl=document.getElementById('uploadFileList');
-  listEl.innerHTML='';
-  for(const file of files){
-    try{
-      const text=await readFileAsText(file);
-      const rows=parseFile(text,file.name);
-      uploadParsedRows.push(...rows);
-      const div=document.createElement('div');
-      div.className='upload-file-item';
-      div.innerHTML=`<span class="ufi-name">${escHtml(file.name)}</span><span class="ufi-rows">+${rows.length} rows</span>`;
-      listEl.appendChild(div);
-    }catch(e){
-      const div=document.createElement('div');
-      div.className='upload-file-item';
-      div.innerHTML=`<span class="ufi-name" style="color:var(--rd)">${escHtml(file.name)} — error</span>`;
-      listEl.appendChild(div);
+async function confirmImport() {
+  const p = cur();
+  if (!p) return;
+  importError('');
+  const tab = importTab();
+  let rows = [];
+  try {
+    if (tab === 'paste') {
+      const raw = $('importTa').value.trim();
+      if (!raw) return importError('Paste some text first.');
+      rows = parseImport(raw, 'paste');
+    } else if (tab === 'vfs') {
+      if (!vfsSelected.size) return importError('Select at least one file.');
+      rows = await importVfsFiles();
+    } else {
+      rows = uploads.flatMap((u) => u.rows);
+      if (!uploads.length) return importError('Choose files to upload first.');
     }
+  } catch (e) { return importError(`Couldn't import: ${errMsg(e)}`); }
+  const fallback = catValue($('importCategory').value);
+  if (fallback) for (const r of rows) if (!r.category) r.category = fallback;
+  const found = rows.length;
+  if ($('skipDupes').checked) rows = dedupe(p, rows);
+  if (!rows.length) return importError(found ? 'All of these rows are already in the project.' : 'No rows found.');
+  p.rows.push(...rows); touch(p);
+  await saveProject(p);
+  $('importTa').value = '';
+  closeImport();
+  afterDataChange();
+  const skipped = found - rows.length;
+  const nCats = categoriesIn(rows).size;
+  setStatus('ok', `Imported ${plural(rows.length, 'row')}`);
+  toast(`Added ${plural(rows.length, 'row')}${nCats ? ` in ${plural(nCats, 'category', 'categories')}` : ''}${skipped ? `, skipped ${skipped} already there` : ''}.`, { action: { label: 'Embed', run: () => embedAll() } });
+}
+
+// ── 3D view (PCA) ────────────────────────────────────────────────────────────
+let pca = null;          // { pts: [{ x, y, z, row }], project(vec), explained, groups }
+let pcaStale = true;
+let pcaTimer = 0;
+let selectedId = null, hoverId = null;
+let rotX = 0.45, rotY = 0.65, zoomF = 1;
+let screenPts = [];
+let drag = null;
+let theme = null;
+const PALETTE = {
+  dark: ['#0a84ff', '#30d158', '#ff9f0a', '#ff453a', '#bf5af2', '#64d2ff', '#ffd60a', '#ff375f', '#5e5ce6', '#66d4cf'],
+  light: ['#007aff', '#248a3d', '#c93400', '#d70015', '#8944ab', '#0071a4', '#a05a00', '#d30f45', '#3634a3', '#0c817b'],
+};
+let colorBy = 'auto'; // 'auto' (category when the rows have one), 'category' or 'source'
+
+function invalidatePca() {
+  pca = null; pcaStale = true;
+  if (activeTab === 'view3d') schedulePca(); else hideCard();
+}
+function schedulePca() { clearTimeout(pcaTimer); pcaTimer = setTimeout(ensurePca, 40); }
+function ensurePca() { if (pcaStale) computePca(); else { render3dEmpty(); renderCanvas(); } }
+function clearPca() { invalidatePca(); }
+
+function groupBy(p) { return colorBy === 'source' || !p.rows.some((r) => r.category) ? 'source' : 'category'; }
+function groupName(r, by = groupBy(cur())) {
+  if (by === 'category') return r.category || 'No category';
+  return r.source === 'sample' ? 'Sample' : r.source && r.source !== 'paste' ? String(r.source) : 'Typed or pasted';
+}
+
+function computePca() {
+  const p = cur();
+  if (!p) return;
+  const dims = expectedDims(p);
+  const rows = p.rows.filter((r) => isEmbedded(r, dims));
+  pcaStale = false;
+  renderColorBy(p);
+  if (rows.length < 3) { pca = null; $('pcaStatus').textContent = ''; render3dEmpty(); renderLegend(); renderCanvas(); return; }
+  setStatus('busy', 'Computing the 3D layout…');
+  const t0 = performance.now();
+  const fit = pcaFit(rows.map((r) => r.vector));
+  // Colour by category (or by source when no row has one): the largest groups get their own
+  // colour, the rest share one. Categories are ranked over all rows, as the chips in Data are.
+  const by = groupBy(p);
+  const sizes = new Map();
+  for (const r of rows) sizes.set(groupName(r, by), (sizes.get(groupName(r, by)) || 0) + 1);
+  const colorIdx = new Map();
+  if (by === 'category') for (const [c] of categoryRank(p)) { const i = catColorIdx(p, c); if (i >= 0) colorIdx.set(c, i); }
+  else { const ranked = [...sizes.entries()].sort((a, b) => b[1] - a[1]); (ranked.length > 10 ? ranked.slice(0, 9) : ranked).forEach(([g], i) => colorIdx.set(g, i)); }
+  const named = [...sizes.entries()].filter(([g]) => colorIdx.has(g)).sort((a, b) => colorIdx.get(a[0]) - colorIdx.get(b[0]));
+  const groups = named.map(([name, count]) => ({ name, count, idx: colorIdx.get(name) }));
+  const rest = [...sizes.entries()].filter(([g]) => !colorIdx.has(g));
+  if (rest.length) groups.push({ name: rest.length === 1 ? rest[0][0] : by === 'category' ? 'Other categories' : 'Other sources', count: rest.reduce((n, [, k]) => n + k, 0), idx: -1 });
+  pca = {
+    by,
+    pts: fit.coords.map((c, i) => ({ x: c[0], y: c[1], z: c[2], row: rows[i], color: colorIdx.has(groupName(rows[i], by)) ? colorIdx.get(groupName(rows[i], by)) : -1 })),
+    project: fit.project, explained: fit.explained, groups,
+  };
+  const ex = fit.explained.map((e) => Math.round(e * 100));
+  $('pcaStatus').textContent = `${plural(rows.length, 'point')} · ${dims}d → 3d · the axes explain ${ex[0]}%, ${ex[1]}% and ${ex[2]}% of the variance`;
+  setStatus('ok', `3D layout ready (${Math.max(1, Math.round(performance.now() - t0))} ms)`);
+  render3dEmpty(); renderLegend(); renderCanvas();
+  if (selectedId) showCard(pca.pts.find((pt) => pt.row.id === selectedId)?.row);
+}
+
+function mulberry32(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function unit(u) { let s = 0; for (let j = 0; j < u.length; j++) s += u[j] * u[j]; s = Math.sqrt(s); if (!s) return false; for (let j = 0; j < u.length; j++) u[j] /= s; return true; }
+
+// The top three principal components by power iteration with deflation (seeded, so the
+// same data always gives the same picture). Each axis is scaled to [-1, 1]; project()
+// places a new vector (a query) in the same space.
+function pcaFit(vecs) {
+  const n = vecs.length, d = vecs[0].length;
+  const mean = new Float64Array(d);
+  for (const v of vecs) for (let j = 0; j < d; j++) mean[j] += v[j];
+  for (let j = 0; j < d; j++) mean[j] /= n;
+  const X = vecs.map((v) => { const r = new Float64Array(d); for (let j = 0; j < d; j++) r[j] = v[j] - mean[j]; return r; });
+  let total = 0;
+  for (const r of X) for (let j = 0; j < d; j++) total += r[j] * r[j];
+  const B = X.map((r) => r.slice());
+  const rand = mulberry32(1234567);
+  const comps = [], explained = [];
+  const Xu = new Float64Array(n);
+  for (let k = 0; k < 3; k++) {
+    let u = new Float64Array(d);
+    for (let j = 0; j < d; j++) u[j] = rand() - 0.5;
+    unit(u);
+    for (let it = 0; it < 60; it++) {
+      for (let i = 0; i < n; i++) { const r = B[i]; let s = 0; for (let j = 0; j < d; j++) s += r[j] * u[j]; Xu[i] = s; }
+      const next = new Float64Array(d);
+      for (let i = 0; i < n; i++) { const r = B[i], c = Xu[i]; if (c) for (let j = 0; j < d; j++) next[j] += r[j] * c; }
+      if (!unit(next)) break;
+      let delta = 0;
+      for (let j = 0; j < d; j++) delta += Math.abs(next[j] - u[j]);
+      u = next;
+      if (delta < 1e-7) break;
+    }
+    let ev = 0;
+    for (let i = 0; i < n; i++) {
+      const r = B[i]; let s = 0;
+      for (let j = 0; j < d; j++) s += r[j] * u[j];
+      ev += s * s;
+      for (let j = 0; j < d; j++) r[j] -= s * u[j];
+    }
+    comps.push(u); explained.push(total ? ev / total : 0);
+  }
+  const proj = (r) => comps.map((c) => { let s = 0; for (let j = 0; j < d; j++) s += c[j] * r[j]; return s; });
+  const raw = X.map(proj);
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const c of raw) for (let k = 0; k < 3; k++) { if (c[k] < lo[k]) lo[k] = c[k]; if (c[k] > hi[k]) hi[k] = c[k]; }
+  const mid = lo.map((l, k) => (l + hi[k]) / 2);
+  const half = lo.map((l, k) => (hi[k] - l) / 2 || 1);
+  const toUnit = (c) => c.map((x, k) => (x - mid[k]) / half[k]);
+  return {
+    coords: raw.map(toUnit), explained,
+    project(v) {
+      if (!v || v.length !== d) return null;
+      const r = new Float64Array(d);
+      for (let j = 0; j < d; j++) r[j] = v[j] - mean[j];
+      return toUnit(proj(r)).map((x) => Math.max(-1.6, Math.min(1.6, x)));
+    },
+  };
+}
+
+function project3d(x, y, z) {
+  const cx = Math.cos(rotX), sx = Math.sin(rotX);
+  const cy = Math.cos(rotY), sy = Math.sin(rotY);
+  const [x1, y1, z1] = [x, y * cx - z * sx, y * sx + z * cx];
+  const [x2, y2, z2] = [x1 * cy + z1 * sy, y1, -x1 * sy + z1 * cy];
+  const fov = 4, sc = fov / (fov + z2 + 0.01);
+  return { sx: x2 * sc, sy: -y2 * sc, depth: z2, sc };
+}
+
+function readTheme() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (n) => cs.getPropertyValue(n).trim();
+  return { light: document.documentElement.getAttribute('data-appearance') === 'light', text: v('--vs-text'), text3: v('--vs-text-3'), sep: v('--vs-stroke'), accent: v('--accent'), font: v('--vs-font') };
+}
+function colorOf(idx, th) { const pal = th.light ? PALETTE.light : PALETTE.dark; return idx >= 0 ? pal[idx % pal.length] : (th.light ? '#8e8e93' : '#98989d'); }
+
+let renderQueued = false;
+function requestRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; renderCanvas(); }); }
+
+function renderCanvas() {
+  const c = $('c3d');
+  const w = c.clientWidth, hgt = c.clientHeight;
+  if (!w || !hgt) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(hgt * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(hgt * dpr); }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, hgt);
+  screenPts = [];
+  if (!pca) return;
+  const th = theme || (theme = readTheme());
+  const cx = w / 2, cy = hgt / 2 + 10, scale = Math.min(w, hgt) * 0.34 * zoomF;
+  const at = (x, y, z) => { const pr = project3d(x, y, z); return { x: cx + pr.sx * scale, y: cy + pr.sy * scale, depth: pr.depth, sc: pr.sc }; };
+
+  // Axes through the centre, labelled with the component they show.
+  ctx.lineWidth = 1;
+  ctx.font = `600 10px ${th.font || 'sans-serif'}`;
+  for (const [x, y, z, label] of [[1, 0, 0, 'PC1'], [0, 1, 0, 'PC2'], [0, 0, 1, 'PC3']]) {
+    const a = at(-x, -y, -z), b = at(x, y, z);
+    ctx.strokeStyle = th.sep; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    ctx.fillStyle = th.text3; ctx.fillText(label, b.x + 4, b.y - 4);
+  }
+
+  const q = lastQuery && pca.project(lastQuery.vec);
+  const hits = lastQuery && lastQuery.ids && lastQuery.ids.size ? lastQuery.ids : null;
+  const pts = pca.pts.map((pt) => ({ pt, ...at(pt.x, pt.y, pt.z) }));
+  pts.sort((a, b) => b.depth - a.depth);
+  let qs = null;
+  if (q) {
+    qs = at(q[0], q[1], q[2]);
+    ctx.save();
+    ctx.strokeStyle = th.accent; ctx.globalAlpha = 0.45; ctx.setLineDash([3, 4]);
+    for (const s of pts) if (hits && hits.has(s.pt.row.id)) { ctx.beginPath(); ctx.moveTo(qs.x, qs.y); ctx.lineTo(s.x, s.y); ctx.stroke(); }
+    ctx.restore();
+  }
+  for (const s of pts) {
+    const id = s.pt.row.id;
+    const isHit = !!(hits && hits.has(id)), isSel = id === selectedId, isHover = id === hoverId;
+    const col = colorOf(s.pt.color, th);
+    const r = (isHit ? 5.5 : 4.5) * s.sc * (isHover || isSel ? 1.4 : 1);
+    const fog = Math.max(0, Math.min(1, (1.8 - s.depth) / 3.6));
+    ctx.globalAlpha = hits && !isHit && !isSel ? 0.16 : 0.5 + 0.5 * fog;
+    ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+    if (isSel || isHit || isHover) {
+      ctx.globalAlpha = 1; ctx.lineWidth = isSel ? 2 : 1.25; ctx.strokeStyle = isSel ? th.text : col;
+      ctx.beginPath(); ctx.arc(s.x, s.y, r + 3, 0, Math.PI * 2); ctx.stroke();
+    }
+    screenPts.push({ x: s.x, y: s.y, r, row: s.pt.row });
+  }
+  ctx.globalAlpha = 1;
+  if (qs) {
+    const size = 7;
+    ctx.beginPath();
+    ctx.moveTo(qs.x, qs.y - size); ctx.lineTo(qs.x + size, qs.y); ctx.lineTo(qs.x, qs.y + size); ctx.lineTo(qs.x - size, qs.y); ctx.closePath();
+    ctx.fillStyle = th.accent; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = th.text; ctx.stroke();
   }
 }
 
-// ── PCA 3D ───────────────────────────────────────────────────────────────────
-let pca3dPts=null;
-
-function clearPca(){pca3dPts=null;document.getElementById('pcaStatus').textContent='';renderCanvas()}
-
-function computePca(){
-  if(curIdx<0) return;
-  const p=projects[curIdx];
-  const embedded=p.rows.filter(r=>r.vector);
-  if(embedded.length<3){alert('Need at least 3 embedded rows for 3D view.');return}
-  setStatus('busy','Computing PCA…',-1);
-  const vectors=embedded.map(r=>r.vector);
-  pca3dPts=simplePca3(vectors).map((pt,i)=>({...pt,label:embedded[i].text.slice(0,60),idx:i,text:embedded[i].text,source:embedded[i].source||'paste',dims:embedded[i].vector.length,rowNum:i+1}));
-  setStatus('ok','PCA computed',-1);
-  document.getElementById('pcaStatus').textContent=`${embedded.length} points`;
-  renderCanvas();
-}
-
-function simplePca3(vecs){
-  const n=vecs.length,d=vecs[0].length;
-  const mean=new Array(d).fill(0);
-  vecs.forEach(v=>v.forEach((x,i)=>mean[i]+=x/n));
-  const X=vecs.map(v=>v.map((x,i)=>x-mean[i]));
-  const comps=[];
-  let B=X.map(r=>[...r]);
-  for(let k=0;k<3;k++){
-    let u=new Array(d).fill(0).map(()=>Math.random()-.5);
-    let norm=Math.sqrt(u.reduce((s,x)=>s+x*x,0));u=u.map(x=>x/norm);
-    for(let it=0;it<40;it++){
-      const Xu=B.map(r=>r.reduce((s,x,j)=>s+x*u[j],0));
-      const XtXu=new Array(d).fill(0).map((_,j)=>B.reduce((s,r,i)=>s+r[j]*Xu[i],0));
-      norm=Math.sqrt(XtXu.reduce((s,x)=>s+x*x,0));
-      u=XtXu.map(x=>x/(norm||1));
-    }
-    comps.push(u);
-    const Bu=B.map(r=>r.reduce((s,x,j)=>s+x*u[j],0));
-    B=B.map((r,i)=>r.map((x,j)=>x-Bu[i]*u[j]));
+function renderLegend() {
+  const el = $('c3dLegend');
+  if (!pca) { el.replaceChildren(); return; }
+  const th = theme || (theme = readTheme());
+  // One source needs no legend; the query marker gets an entry whenever there is a query.
+  const items = pca.groups.length < 2 ? [] : [h('div', { class: 'lg-title', text: pca.by === 'category' ? 'Category' : 'Source' }), ...pca.groups.map((g) => {
+    const dot = h('span', { class: 'lg-dot' });
+    dot.style.background = colorOf(g.idx, th);
+    return h('div', { class: 'lg-item', title: g.name }, dot, h('span', { class: 'lg-name', text: g.name }), h('span', { class: 'lg-count', text: String(g.count) }));
+  })];
+  if (lastQuery) {
+    const dot = h('span', { class: 'lg-dot query' });
+    dot.style.background = th.accent;
+    items.push(h('div', { class: 'lg-item', title: lastQuery.label }, dot, h('span', { class: 'lg-name', text: lastQuery.rowId ? 'Query row' : 'Query' })));
   }
-  const raw=X.map(row=>comps.map(c=>c.reduce((s,x,j)=>s+x*row[j],0)));
-  const mins=raw[0].map((_,k)=>Math.min(...raw.map(r=>r[k])));
-  const maxs=raw[0].map((_,k)=>Math.max(...raw.map(r=>r[k])));
-  return raw.map(r=>({x:(r[0]-mins[0])/(maxs[0]-mins[0]||1)*2-1,y:(r[1]-mins[1])/(maxs[1]-mins[1]||1)*2-1,z:(r[2]-mins[2])/(maxs[2]-mins[2]||1)*2-1}));
+  el.replaceChildren(...items);
 }
 
-// ── Canvas 3D renderer ────────────────────────────────────────────────────────
-const COLORS=['#6366f1','#22c55e','#eab308','#ef4444','#a78bfa','#38bdf8','#fb923c','#f472b6','#34d399','#fbbf24'];
-let rotX=0.4,rotY=0.6,zoom=220,drag=null;
-
-function project3d(x,y,z){
-  const cx=Math.cos(rotX),sx=Math.sin(rotX);
-  const cy=Math.cos(rotY),sy=Math.sin(rotY);
-  let[x1,y1,z1]=[x,y*cx-z*sx,y*sx+z*cx];
-  let[x2,y2,z2]=[x1*cy+z1*sy,y1,-x1*sy+z1*cy];
-  const fov=4,sc=fov/(fov+z2+0.01);
-  return{sx:x2*sc*zoom,sy:-y2*sc*zoom,depth:z2};
+function renderColorBy(p) {
+  const el = $('colorBy');
+  el.hidden = !p || !p.rows.some((r) => r.category);
+  const by = p ? groupBy(p) : 'source';
+  el.querySelectorAll('button').forEach((b) => { const on = b.dataset.by === by; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); });
+}
+function render3dEmpty() {
+  const p = cur();
+  const el = $('c3dEmpty');
+  const c = p ? counts(p) : { embedded: 0, pending: 0 };
+  const show = !!p && c.embedded < 3;
+  el.hidden = !show;
+  $('c3dInfo').hidden = show;
+  $('computePcaBtn').disabled = show; $('resetViewBtn').disabled = show;
+  if (!show) return;
+  const need = 3 - c.embedded;
+  el.replaceChildren(h('div', { class: 'empty-icon' }, icon('view_in_ar')), h('h2', { text: 'Nothing to show yet' }),
+    h('p', { text: `The 3D view needs at least 3 embedded rows${c.embedded ? `, and this project has ${c.embedded}` : ''}.` + (c.pending >= need ? ` Embed the rows to see them here.` : ` Add ${plural(need - Math.min(need, c.pending), 'more row')}, then embed them.`) }),
+    h('div', { class: 'actions' }, c.pending ? button(`Embed ${c.pending}`, 'bolt', () => embedAll(), 'accent') : null,
+      c.pending < need ? button('Add Rows', 'add', openAddRow) : null));
 }
 
-function renderCanvas(){
-  const canvas=document.getElementById('c3d');
-  const ctx=canvas.getContext('2d');
-  const w=canvas.width,h=canvas.height;
-  ctx.clearRect(0,0,w,h);
-  if(!pca3dPts||!pca3dPts.length){
-    ctx.fillStyle='#3d4468';ctx.font='12px -apple-system,sans-serif';
-    ctx.textAlign='center';ctx.fillText('Click "Compute 3D Layout" to visualize embeddings',w/2,h/2);
+function hitTest(e) {
+  const rect = $('c3d').getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  let best = null, bestD = Infinity;
+  for (const s of screenPts) {
+    const d = Math.hypot(s.x - mx, s.y - my);
+    if (d <= s.r + 6 && d <= bestD) { best = s; bestD = d; }
+  }
+  return { hit: best, mx, my };
+}
+function hideTip() { $('c3dTip').style.display = 'none'; }
+function showTip(s, mx, my) {
+  const p = cur();
+  const tip = $('c3dTip');
+  const n = p ? p.rows.indexOf(s.row) + 1 : 0;
+  tip.replaceChildren(h('div', { class: 'tip-head', text: `Row ${n} · ${groupName(s.row)}` }), h('div', { text: clip(s.row.text, 220) }));
+  tip.style.display = 'block';
+  const wrap = $('canvasWrap');
+  const tw = tip.offsetWidth, tht = tip.offsetHeight;
+  tip.style.left = (mx + 16 + tw > wrap.clientWidth ? Math.max(4, mx - tw - 10) : mx + 16) + 'px';
+  tip.style.top = (my + 8 + tht > wrap.clientHeight ? Math.max(4, my - tht - 8) : my + 8) + 'px';
+}
+function hideCard() { $('c3dCard').hidden = true; }
+function showCard(r) {
+  const p = cur();
+  if (!r || !p) { selectedId = null; hideCard(); return; }
+  selectedId = r.id;
+  hideTip();
+  const n = p.rows.indexOf(r) + 1;
+  $('c3dCard').replaceChildren(
+    h('div', { class: 'card-head' }, h('span', { text: `Row ${n}` }), metaChips(p, r),
+      h('button', { type: 'button', class: 'icon-btn', title: 'Close', 'aria-label': 'Close', onclick: () => { selectedId = null; hideCard(); renderCanvas(); } }, icon('close'))),
+    h('div', { class: 'card-text', text: r.text }),
+    h('div', { class: 'card-actions' }, linkBtn('Find Similar', 'travel_explore', () => findSimilar(r)), linkBtn('Show in Data', 'table_rows', () => revealRow(r)), linkBtn('Copy', 'content_copy', () => copyText(r.text))));
+  $('c3dCard').hidden = false;
+}
+function resetView() { rotX = 0.45; rotY = 0.65; zoomF = 1; renderCanvas(); }
+
+const c3d = $('c3d');
+c3d.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !pca) return;
+  drag = { x: e.clientX, y: e.clientY, moved: 0 };
+  try { c3d.setPointerCapture(e.pointerId); } catch (_) {}
+  c3d.classList.add('dragging');
+});
+c3d.addEventListener('pointermove', (e) => {
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.moved += Math.abs(dx) + Math.abs(dy);
+    drag.x = e.clientX; drag.y = e.clientY;
+    rotY += dx * 0.008; rotX += dy * 0.008;
+    hideTip(); requestRender();
     return;
   }
-  const cx=w/2,cy=h/2;
-  const pts=pca3dPts.map(p=>{const pr=project3d(p.x,p.y,p.z);return{...p,...pr}});
-  pts.sort((a,b)=>b.depth-a.depth);
-  for(const p of pts){
-    const sc=Math.max(0.5,Math.min(1,(p.depth+2)/4));
-    ctx.beginPath();
-    ctx.arc(cx+p.sx,cy+p.sy,5*sc,0,Math.PI*2);
-    ctx.fillStyle=COLORS[p.idx%COLORS.length];
-    ctx.globalAlpha=0.7+sc*0.3;
-    ctx.fill();
-    ctx.globalAlpha=1;
-  }
-}
-
-function resizeCanvas(){
-  const c=document.getElementById('c3d');
-  const wrap=c.parentElement;
-  c.width=wrap.clientWidth;c.height=wrap.clientHeight;
-  renderCanvas();
-}
-
-// Canvas mouse
-const c3d=document.getElementById('c3d');
-c3d.addEventListener('mousedown',e=>{drag={lx:e.clientX,ly:e.clientY}});
-c3d.addEventListener('mousemove',e=>{
-  if(drag){const dx=e.clientX-drag.lx,dy=e.clientY-drag.ly;rotY+=dx*.005;rotX+=dy*.005;drag={lx:e.clientX,ly:e.clientY};renderCanvas()}
-  // Tooltip
-  if(!pca3dPts) return;
-  const rect=c3d.getBoundingClientRect();
-  const mx=e.clientX-rect.left,my=e.clientY-rect.top;
-  const cx=c3d.width/2,cy=c3d.height/2;
-  const tip=document.getElementById('c3dTip');
-  let nearest=null,minD=900;
-  for(const p of pca3dPts){
-    const pr=project3d(p.x,p.y,p.z);
-    const dx=cx+pr.sx-mx,dy=cy+pr.sy-my;
-    const d=Math.sqrt(dx*dx+dy*dy);
-    if(d<minD){minD=d;nearest=p}
-  }
-  if(nearest&&minD<14){
-    const srcHtml=nearest.source&&nearest.source!=='paste'?`<div style="font-size:10px;color:var(--mu);margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(nearest.source)}">📁 ${escHtml(nearest.source)}</div>`:'';
-    const snippet=nearest.text.length>200?nearest.text.slice(0,200)+'…':nearest.text;
-    tip.innerHTML=`<div style="font-weight:700;color:var(--ac);font-size:10px;margin-bottom:5px">#${nearest.rowNum} &nbsp;·&nbsp; ${nearest.dims}d</div>${srcHtml}<div style="color:var(--tx)">${escHtml(snippet)}</div>`;
-    // position: flip left/up if near edges
-    tip.style.display='';
-    const tw=tip.offsetWidth||260,th=tip.offsetHeight||100;
-    const left=mx+16+tw>c3d.width?mx-tw-6:mx+16;
-    const top=my+4+th>c3d.height?my-th-4:my+4;
-    tip.style.left=left+'px';tip.style.top=top+'px';
-  }else{tip.style.display='none'}
+  if (!pca) return;
+  const { hit, mx, my } = hitTest(e);
+  const id = hit ? hit.row.id : null;
+  if (id !== hoverId) { hoverId = id; requestRender(); }
+  if (hit && hit.row.id !== selectedId) showTip(hit, mx, my); else hideTip();
+  c3d.style.cursor = hit ? 'pointer' : '';
 });
-c3d.addEventListener('mouseup',()=>drag=null);
-c3d.addEventListener('mouseleave',()=>{drag=null;document.getElementById('c3dTip').style.display='none'});
-c3d.addEventListener('wheel',e=>{zoom=Math.max(80,Math.min(500,zoom-e.deltaY*.3));renderCanvas();e.preventDefault()},{passive:false});
-window.addEventListener('resize',resizeCanvas);
+c3d.addEventListener('pointerup', (e) => {
+  const d = drag;
+  drag = null;
+  c3d.classList.remove('dragging');
+  if (!d || d.moved > 4) return;
+  const { hit } = hitTest(e);
+  if (hit && hit.row.id !== selectedId) showCard(hit.row);
+  else { selectedId = null; hideCard(); }
+  renderCanvas();
+});
+c3d.addEventListener('pointerleave', () => { if (!drag) { hoverId = null; hideTip(); requestRender(); } });
+c3d.addEventListener('wheel', (e) => { e.preventDefault(); zoomF = Math.max(0.35, Math.min(5, zoomF * Math.exp(-e.deltaY * 0.0015))); requestRender(); }, { passive: false });
+c3d.addEventListener('dblclick', resetView);
+c3d.addEventListener('keydown', (e) => {
+  const k = e.key;
+  if (k === 'ArrowLeft') rotY -= 0.1; else if (k === 'ArrowRight') rotY += 0.1;
+  else if (k === 'ArrowUp') rotX -= 0.1; else if (k === 'ArrowDown') rotX += 0.1;
+  else if (k === '+' || k === '=') zoomF = Math.min(5, zoomF * 1.15); else if (k === '-') zoomF = Math.max(0.35, zoomF / 1.15);
+  else if (k === '0') { rotX = 0.45; rotY = 0.65; zoomF = 1; }
+  else return;
+  e.preventDefault(); requestRender();
+});
+new ResizeObserver(() => { if (activeTab === 'view3d') requestRender(); }).observe($('canvasWrap'));
+function resizeCanvas() { renderCanvas(); }
 
-// ── KNN Query ────────────────────────────────────────────────────────────────
-async function runQuery(){
-  if(curIdx<0) return;
-  const p=projects[curIdx];
-  const embedded=p.rows.filter(r=>r.vector);
-  if(!embedded.length){setStatus('err','No embedded rows in this project',-1);return}
-  const q=document.getElementById('qInput').value.trim();
-  if(!q) return;
-  const k=+document.getElementById('topK').value;
-  const mname=p.model||'Xenova/all-MiniLM-L6-v2';
-  const m=await ensureModel(mname);
-  setStatus('busy','Embedding query…',-1);
-  const out=await m([q],{pooling:'mean',normalize:true});
-  const qvec=out.tolist()[0];
-  const scored=embedded.map(r=>({...r,score:cosineSim(qvec,r.vector)})).sort((a,b)=>b.score-a.score).slice(0,k);
-  setStatus('ok',`Top ${scored.length} results`,-1);
-  const div=document.getElementById('qResults');
-  div.innerHTML=scored.map((r,i)=>`
-    <div class="q-result">
-      <div class="q-result-top">
-        <span class="q-result-rank">#${i+1}</span>
-        <span style="font-size:10px;color:var(--mu)">${r.vector.length}d</span>
-        <span class="q-result-score">${(r.score*100).toFixed(1)}%</span>
-      </div>
-      <div class="score-bar"><div class="score-fill" style="width:${Math.round(r.score*100)}%"></div></div>
-      <div class="q-result-text">${escHtml(r.text.slice(0,300))}${r.text.length>300?'…':''}</div>
-    </div>`).join('');
+// ── Query (k nearest neighbours by cosine similarity) ────────────────────────
+function renderQueryEmpty() {
+  const p = cur();
+  if (!p || lastQuery) return;
+  const c = counts(p);
+  $('qResults').replaceChildren(c.embedded
+    ? emptyState('travel_explore', 'Search by meaning', `Type a question or a phrase. Results are the ${plural(c.embedded, 'embedded row')} closest to it, ranked by cosine similarity.`)
+    : emptyState('bolt', 'Embed the rows first', 'Search compares vectors, and no row in this project has one yet.',
+      c.pending ? [button(`Embed ${c.pending}`, 'bolt', () => embedAll(), 'accent')] : [button('Add Row', 'add', openAddRow, 'accent'), button('Import', 'upload_file', () => openImport())]));
 }
+
+function findSimilar(r) {
+  setTab('query');
+  runQuery(r);
+}
+
+async function runQuery(fromRow) {
+  const p = cur();
+  if (!p) return;
+  const dims = expectedDims(p);
+  const usable = p.rows.filter((r) => isEmbedded(r, dims));
+  if (!usable.length) { lastQuery = null; renderQueryEmpty(); setStatus('err', 'No row in this project has a vector yet.'); return; }
+  const k = +$('topK').value;
+  let qvec, label;
+  const byRow = fromRow && fromRow.id && isEmbedded(fromRow, dims);
+  if (byRow) {
+    qvec = fromRow.vector;
+    label = `Closest to row ${p.rows.indexOf(fromRow) + 1}: “${clip(fromRow.text, 70)}”`;
+  } else {
+    const q = $('qInput').value.trim();
+    if (!q) { $('qInput').focus(); return; }
+    $('searchBtn').disabled = true;
+    try {
+      await ensureModel(p.model);
+      setStatus('busy', 'Embedding the query…');
+      qvec = Array.from((await embedTexts(p.model, [q], 'query'))[0]);
+    } catch (e) {
+      setStatus('err', `Search failed: ${errMsg(e)}`);
+      return;
+    } finally { $('searchBtn').disabled = false; }
+    if (qvec.length !== dims) { setStatus('err', `The model returned ${qvec.length}d vectors, but this project's rows have ${dims}d.`); return; }
+    label = `Closest to “${clip(q, 80)}”`;
+  }
+  if (cur() !== p) return;
+  const scored = usable.filter((r) => r !== fromRow).map((r) => ({ r, score: cosineSim(qvec, r.vector) }))
+    .sort((a, b) => b.score - a.score).slice(0, k);
+  lastQuery = { vec: qvec, label, ids: new Set(scored.map((s) => s.r.id)), rowId: byRow ? fromRow.id : null };
+  renderResults(p, scored, label);
+  setStatus('ok', `${plural(scored.length, 'result')} from ${plural(usable.length, 'row')}`);
+  renderLegend();
+  if (activeTab === 'view3d') renderCanvas();
+}
+
+function renderResults(p, scored, label) {
+  const box = $('qResults');
+  const head = h('div', { class: 'q-head' }, h('span', { text: label, title: label }),
+    linkBtn('Show in 3D', 'view_in_ar', () => setTab('view3d')),
+    linkBtn('Clear', 'close', () => { lastQuery = null; renderLegend(); renderQueryEmpty(); }));
+  if (!scored.length) { box.replaceChildren(head, h('div', { class: 'rows-none', text: 'No other embedded rows to compare with.' })); return; }
+  // With categories, the results also vote: the nearest rows' categories, most common first.
+  const votes = new Map();
+  for (const { r } of scored) if (r.category) votes.set(r.category, (votes.get(r.category) || 0) + 1);
+  const vote = votes.size ? h('div', { class: 'q-vote' }, h('span', { class: 'q-vote-label', text: 'Categories of these results' }),
+    ...[...votes.entries()].sort((a, b) => b[1] - a[1]).map(([c, n]) => { const chip = catChip(p, { category: c }); chip.append(h('b', { text: String(n) })); return chip; })) : null;
+  box.replaceChildren(head, vote || '', ...scored.map(({ r, score }, i) => {
+    const fill = h('div', { class: 'score-fill' });
+    fill.style.width = (Math.max(0, Math.min(1, score)) * 100).toFixed(1) + '%';
+    const el = h('div', { class: 'q-result' });
+    const text = h('div', { class: 'q-result-text', text: r.text });
+    text.addEventListener('click', () => { if (!getSelection().toString()) el.classList.toggle('expanded'); });
+    el.append(
+      h('div', { class: 'q-result-top' }, h('span', { class: 'q-result-rank', text: String(i + 1) }), h('span', { class: 'q-row', text: `Row ${p.rows.indexOf(r) + 1}` }),
+        metaChips(p, r),
+        h('span', { class: 'q-result-score', title: 'Cosine similarity (1 = same direction)', text: score.toFixed(3) })),
+      h('div', { class: 'score-bar' }, fill), text,
+      h('div', { class: 'q-actions' }, linkBtn('Find Similar', 'travel_explore', () => findSimilar(r)),
+        linkBtn('Show in Data', 'table_rows', () => revealRow(r)),
+        linkBtn('Show in 3D', 'view_in_ar', () => { setTab('view3d'); setTimeout(() => showCard(r), 80); }),
+        linkBtn('Copy', 'content_copy', () => copyText(r.text))));
+    return el;
+  }));
+}
+
+// ── Tabs ─────────────────────────────────────────────────────────────────────
+function setTab(name) {
+  activeTab = name;
+  document.querySelectorAll('.tab').forEach((t) => { const on = t.dataset.tab === name; t.classList.toggle('active', on); t.setAttribute('aria-selected', String(on)); });
+  document.querySelectorAll('.panel').forEach((x) => x.classList.toggle('active', x.id === 'panel-' + name));
+  if (name === 'view3d') requestAnimationFrame(() => ensurePca());
+  else { hideTip(); }
+  if (name === 'query' && !lastQuery) renderQueryEmpty();
+}
+
+// ── Appearance ───────────────────────────────────────────────────────────────
+// Only an ancestor frame of this page (the OS) may change the mode.
+function fromAncestor(ev) {
+  if (ev.origin !== location.origin || !ev.source) return false;
+  try {
+    for (let w = window.parent, n = 0; n < 64 && w && w !== window; n++) {
+      if (w === ev.source) return true;
+      if (w === w.parent) break;
+      w = w.parent;
+    }
+  } catch (_) {}
+  return false;
+}
+window.addEventListener('message', (ev) => {
+  const d = ev.data;
+  if (!d || d.type !== 'wos:appearance' || (d.mode !== 'light' && d.mode !== 'dark') || !fromAncestor(ev)) return;
+  document.documentElement.setAttribute('data-appearance', d.mode);
+});
+new MutationObserver(() => { theme = null; renderLegend(); renderCanvas(); })
+  .observe(document.documentElement, { attributes: true, attributeFilter: ['data-appearance'] });
 
 // ── Event wiring ─────────────────────────────────────────────────────────────
-document.getElementById('newProjBtn').addEventListener('click',createProject);
-document.getElementById('projTitle').addEventListener('change',async function(){
-  if(curIdx<0) return;
-  projects[curIdx].name=this.value;
-  projects[curIdx].updated=new Date().toISOString();
-  await saveProject(projects[curIdx]);
-  renderProjList();
+$('newProjBtn').addEventListener('click', () => createProject());
+$('heroNewBtn').addEventListener('click', () => createProject());
+$('sampleBtn').addEventListener('click', () => createSample());
+$('projSearch').addEventListener('input', renderProjList);
+$('projTitle').addEventListener('change', renameProject);
+$('projTitle').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.target.value = cur() ? cur().name : ''; e.target.blur(); }
 });
-document.getElementById('modelSel').addEventListener('change',async function(){
-  if(curIdx<0) return;
-  projects[curIdx].model=this.value;
-  await saveProject(projects[curIdx]);
+$('modelSel').addEventListener('change', changeModel);
+$('embedAllBtn').addEventListener('click', () => embedAll());
+$('addRowBtn').addEventListener('click', () => { if ($('addRowForm').classList.contains('open') && activeTab === 'data') closeAddRow(); else openAddRow(); });
+$('saveRowBtn').addEventListener('click', saveNewRow);
+$('cancelRowBtn').addEventListener('click', closeAddRow);
+$('newRowText').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveNewRow(); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeAddRow(); }
 });
-document.getElementById('embedAllBtn').addEventListener('click',embedAll);
-document.getElementById('addRowBtn').addEventListener('click',()=>{
-  const f=document.getElementById('addRowForm');
-  f.classList.toggle('open');
-  if(f.classList.contains('open')) document.getElementById('newRowText').focus();
+$('delProjBtn').addEventListener('click', deleteProject);
+$('exportBtn').addEventListener('click', exportProject);
+$('rowFilter').addEventListener('input', () => { rowLimit = ROW_PAGE; renderRows(); });
+$('catFilter').addEventListener('change', () => { rowLimit = ROW_PAGE; renderRows(); });
+$('colorBy').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-by]');
+  if (!b) return;
+  colorBy = b.dataset.by;
+  invalidatePca();
 });
-document.getElementById('saveRowBtn').addEventListener('click',async()=>{
-  if(curIdx<0) return;
-  const text=document.getElementById('newRowText').value.trim();
-  if(!text) return;
-  projects[curIdx].rows.push({id:uid(),text,vector:null});
-  projects[curIdx].updated=new Date().toISOString();
-  document.getElementById('newRowText').value='';
-  document.getElementById('addRowForm').classList.remove('open');
-  await saveProject(projects[curIdx]);
-  renderRows();renderProjList();clearPca();
-});
-document.getElementById('cancelRowBtn').addEventListener('click',()=>{
-  document.getElementById('addRowForm').classList.remove('open');
-  document.getElementById('newRowText').value='';
-});
-document.getElementById('delProjBtn').addEventListener('click',async()=>{
-  if(curIdx<0) return;
-  const p=projects[curIdx];
-  if(!confirm(`Delete project "${p.name}"?`)) return;
-  try{ await getSDK().readText(STORE_DIR+'/'+p.slug+'.json'); }catch(_){}
-  // Overwrite with tombstone is simplest; we can't delete via current AppSDK
-  // Use a remove call if available
-  try{ const sdk=getSDK(); if(sdk.remove) await sdk.remove(STORE_DIR+'/'+p.slug+'.json'); }catch(_){}
-  projects.splice(curIdx,1);
-  curIdx=-1;
-  document.getElementById('noProj').style.display='';
-  document.getElementById('projView').style.display='none';
-  document.getElementById('exportBtn').style.display='none';
-  renderProjList();
-});
-// Import modal open/close
-document.getElementById('importBtn').addEventListener('click',()=>{
-  uploadParsedRows=[];vfsSelectedFiles=[];
-  document.getElementById('uploadFileList').innerHTML='';
-  document.getElementById('vfsFileList').innerHTML='<div style="color:var(--mu);font-size:11px;padding:8px">Enter a VFS folder path and click Browse.</div>';
-  document.getElementById('vfsSel').textContent='0 files selected';
-  // activate Paste tab
-  document.querySelectorAll('.import-tab').forEach(t=>t.classList.toggle('active',t.dataset.itab==='paste'));
-  document.querySelectorAll('.import-panel').forEach(p=>p.classList.toggle('active',p.id==='ipanel-paste'));
-  document.getElementById('importModal').classList.add('open');
-});
-document.getElementById('importCancel').addEventListener('click',()=>document.getElementById('importModal').classList.remove('open'));
-
-// Import modal tabs
-document.querySelectorAll('.import-tab').forEach(t=>t.addEventListener('click',()=>{
-  document.querySelectorAll('.import-tab').forEach(x=>x.classList.remove('active'));
-  document.querySelectorAll('.import-panel').forEach(x=>x.classList.remove('active'));
-  t.classList.add('active');
-  const p=document.getElementById('ipanel-'+t.dataset.itab);
-  if(p) p.classList.add('active');
-}));
-
-// VFS browse
-document.getElementById('vfsBrowseBtn').addEventListener('click',browseVfs);
-document.getElementById('vfsPathInput').addEventListener('keydown',e=>{if(e.key==='Enter')browseVfs()});
-
-// File input (upload tab)
-document.getElementById('fileInput').addEventListener('change',async function(){
-  if(this.files.length) await handleFileInput(this.files);
+$('pendingFilter').addEventListener('click', (e) => {
+  const b = e.currentTarget;
+  b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+  rowLimit = ROW_PAGE; renderRows();
 });
 
-// Import confirm — dispatches to active tab
-document.getElementById('importConfirm').addEventListener('click',async()=>{
-  if(curIdx<0) return;
-  const activeTab=document.querySelector('.import-tab.active')?.dataset.itab||'paste';
-  let rows=[];
-  try{
-    if(activeTab==='paste'){
-      const raw=document.getElementById('importTa').value.trim();
-      if(!raw){alert('Nothing to import.');return}
-      rows=parseImport(raw,'paste');
-    }else if(activeTab==='vfs'){
-      rows=await importVfsFiles();
-      if(!rows){return}
-    }else if(activeTab==='upload'){
-      rows=[...uploadParsedRows];
-      if(!rows.length){alert('No parsed rows. Select files first.');return}
-    }
-    if(!rows.length){alert('No rows found.');return}
-    projects[curIdx].rows.push(...rows);
-    projects[curIdx].updated=new Date().toISOString();
-    await saveProject(projects[curIdx]);
-    renderRows();renderProjList();clearPca();
-    document.getElementById('importTa').value='';
-    document.getElementById('importModal').classList.remove('open');
-    setStatus('ok',`Imported ${rows.length} rows`,-1);
-  }catch(e){alert('Import error: '+e.message)}
+$('importBtn').addEventListener('click', () => openImport());
+$('importCancel').addEventListener('click', closeImport);
+$('importConfirm').addEventListener('click', confirmImport);
+$('importModal').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) closeImport(); });
+document.querySelectorAll('.import-tab').forEach((t) => t.addEventListener('click', () => setImportTab(t.dataset.itab)));
+$('importTa').addEventListener('input', updateImportCount);
+$('importTa').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); confirmImport(); } });
+$('vfsBrowseBtn').addEventListener('click', () => browseVfs());
+$('vfsPathInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); browseVfs(); } });
+$('vfsUpBtn').addEventListener('click', () => browseVfs(parentOf(normPath($('vfsPathInput').value))));
+$('vfsAll').addEventListener('change', (e) => {
+  for (const cb of $('vfsFileList').querySelectorAll('.vfs-cb')) {
+    if (cb.checked !== e.target.checked) { cb.checked = e.target.checked; cb.dispatchEvent(new Event('change')); }
+  }
 });
-document.getElementById('computePcaBtn').addEventListener('click',computePca);
-document.getElementById('searchBtn').addEventListener('click',runQuery);
-document.getElementById('qInput').addEventListener('keydown',e=>{if(e.key==='Enter')runQuery()});
-document.getElementById('topK').addEventListener('input',function(){document.getElementById('kVal').textContent=this.value});
-document.getElementById('exportBtn').addEventListener('click',()=>{
-  if(curIdx<0) return;
-  const data=JSON.stringify(projects[curIdx],null,2);
-  const a=document.createElement('a');
-  a.download=projects[curIdx].slug+'.json';
-  a.href='data:application/json,'+encodeURIComponent(data);
-  a.click();
+$('fileInput').addEventListener('change', async function () { if (this.files.length) await addUploads([...this.files]); this.value = ''; });
+const uploadArea = $('uploadArea');
+uploadArea.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.stopPropagation(); uploadArea.classList.add('over'); } });
+uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('over'));
+uploadArea.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); uploadArea.classList.remove('over'); if (e.dataTransfer.files.length) addUploads([...e.dataTransfer.files]); });
+
+$('computePcaBtn').addEventListener('click', () => { pcaStale = true; computePca(); });
+$('resetViewBtn').addEventListener('click', resetView);
+$('searchBtn').addEventListener('click', () => runQuery());
+$('qInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runQuery(); } });
+$('topK').addEventListener('input', function () { $('kVal').textContent = this.value; });
+$('topK').addEventListener('change', () => { if (lastQuery && !lastQuery.rowId && $('qInput').value.trim()) runQuery(); });
+document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => setTab(t.dataset.tab)));
+
+// Files dropped on the window: from the computer (Upload) or from Files (application/x-vfs-path).
+// File drags are always taken here, so a drop never navigates this frame to the file.
+const hasFiles = (e) => !!e.dataTransfer && (e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes('application/x-vfs-path'));
+const canDrop = () => !!cur() && !document.querySelector('.overlay');
+document.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = canDrop() ? 'copy' : 'none';
+  document.body.classList.toggle('drop-on', canDrop() && !$('importModal').classList.contains('open'));
+});
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop-on'); });
+document.addEventListener('drop', async (e) => {
+  document.body.classList.remove('drop-on');
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  if (!canDrop()) return;
+  const modalOpen = $('importModal').classList.contains('open');
+  const vfsPath = e.dataTransfer.getData('application/x-vfs-path');
+  if (vfsPath) {
+    const path = normPath(vfsPath);
+    let isDir = false;
+    try { isDir = !!(await getSDK().stat(path)).isDirectory; } catch (_) {}
+    if (!modalOpen) openImport('paste');
+    if (!isDir) vfsSelected.set(path, baseName(path));
+    $('vfsFileList').dataset.dir = '';
+    $('vfsPathInput').value = isDir ? path : parentOf(path);
+    setImportTab('vfs');
+    return;
+  }
+  const files = [...e.dataTransfer.files];
+  if (!files.length) return;
+  if (modalOpen) setImportTab('upload'); else openImport('upload');
+  await addUploads(files);
 });
 
-// Tabs
-document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
-  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
-  document.querySelectorAll('.panel').forEach(x=>x.classList.remove('active'));
-  t.classList.add('active');
-  const p=document.getElementById('panel-'+t.dataset.tab);
-  if(p) p.classList.add('active');
-  if(t.dataset.tab==='view3d'){setTimeout(()=>{resizeCanvas();renderCanvas()},50)}
-}));
+document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented) return;
+  if ($('importModal').classList.contains('open')) {
+    if (e.key === 'Escape') { e.preventDefault(); closeImport(); }
+    return;
+  }
+  if (document.querySelector('.overlay') || !cur()) return;
+  const mod = e.metaKey || e.ctrlKey;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+  const key = e.key.toLowerCase();
+  if ((mod && key === 'f') || (!typing && !mod && key === '/')) {
+    e.preventDefault();
+    if (activeTab === 'query') $('qInput').focus(); else { setTab('data'); $('rowFilter').focus(); }
+  } else if (mod && key === 'i') { e.preventDefault(); openImport(); }
+  else if (!typing && !mod && !e.altKey && ['1', '2', '3'].includes(e.key)) setTab(['data', 'view3d', 'query'][+e.key - 1]);
+});
 
-// ── Boot ──────────────────────────────────────────────────────────────────────
-(async()=>{
+// ── Boot ─────────────────────────────────────────────────────────────────────
+(async () => {
+  setStatus('busy', 'Loading projects…');
   await loadProjects();
-  resizeCanvas();
-  setStatus('ok','Ready',-1);
+  if (projects.length) {
+    // Reopen the project changed most recently.
+    let best = 0;
+    projects.forEach((p, i) => { if (String(p.updated || '') > String(projects[best].updated || '')) best = i; });
+    if (curIdx < 0) openProject(best);
+  }
+  setStatus('ok', projects.length ? plural(projects.length, 'project') : 'Ready');
 })();
 </script>
 </body>

@@ -242,16 +242,37 @@ setTimeout(wireKeybindings, 3000);
 // Query-param app launcher — opens apps on page load via URL params.
 // Single app:   ?app=<commandName>[&args=<base64(JSON.stringify([...strings]))>]
 // Multiple apps: ?apps=<base64(JSON.stringify([{app, args?}]))>
+// Other params (e.g. `redirect_from=linkedin.com`) are ignored.
 //
 // SECURITY (audit KRN-2/BOOT-1, decisions.md D9): the URL is untrusted input.
 // The name is validated, only launchable apps open (title + icon, the app
 // drawer's rule), everything travels as values through host.openWindow —
-// never as DSL source — and args are accepted only by commands that opt in
-// with `deepLink: true` in their registerCommand meta (like `#open=` links).
+// never as DSL source — and args reach an app only if it opts in with
+// `deepLink: true` in its registerCommand meta (like `#open=` links). Without
+// the opt-in a link can still:
+//   - name one file for the Browser (`ui.iframe`) or for the app that views it:
+//     it opens the way a double-click opens it (the open policy, D10: shown by
+//     its viewer, never run), and nothing else reaches the app;
+//   - ask for the window to be maximized with `maximize=true` (window manager,
+//     not the app).
 const QUERY_APP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const QUERY_MAX_APPS = 8
 const QUERY_MAX_ARGS = 8
 const QUERY_MAX_ARG_LENGTH = 20000
+const QUERY_MAXIMIZE = 'maximize=true'
+
+// The file a link asks `app` to open, if the open policy would show it with `app`.
+const linkedFile = (app: string, args: string[]): { viewer: string; path: string } | null => {
+  if (args.length !== 1 || !args[0].startsWith('/') || args[0].startsWith('//')) return null
+  let path: string
+  try { path = platform.host.pathPolicy.normalizePath(args[0]) } catch (_) { return null }
+  if (!platform.host.getFS().existsSync(path)) {
+    console.warn(`[query-launch] the link's file does not exist: ${path}`)
+    return null
+  }
+  const viewer = platform.host.getViewerCommand(path)
+  return app === 'ui.iframe' || app === viewer ? { viewer, path } : null
+}
 
 const launchFromQuery = (app: unknown, args: unknown) => {
   if (typeof app !== 'string' || !QUERY_APP_NAME_RE.test(app) || app.includes('..')) {
@@ -264,18 +285,30 @@ const launchFromQuery = (app: unknown, args: unknown) => {
     console.warn(`[query-launch] "${app}" is not an app that can be opened from a link`)
     return
   }
+  const list: unknown[] = Array.isArray(args) ? args : []
+  if (list.length > QUERY_MAX_ARGS || !list.every(a => typeof a === 'string' && a.length <= QUERY_MAX_ARG_LENGTH)) {
+    console.warn(`[query-launch] "${app}": link arguments must be at most ${QUERY_MAX_ARGS} strings`)
+    return
+  }
+  const maximize = list.includes(QUERY_MAXIMIZE)
+  const appArgs = (list as string[]).filter(a => a !== QUERY_MAXIMIZE)
+
+  let command = app
   let values: string[] = []
-  if (Array.isArray(args) && args.length) {
-    if (meta.deepLink !== true) {
-      console.warn(`[query-launch] "${app}" does not accept arguments from links (no deepLink opt-in); opening it without them`)
-    } else if (args.length <= QUERY_MAX_ARGS && args.every(a => typeof a === 'string' && a.length <= QUERY_MAX_ARG_LENGTH)) {
-      values = args as string[]
+  if (appArgs.length && meta.deepLink === true) {
+    values = appArgs
+  } else if (appArgs.length) {
+    const file = linkedFile(app, appArgs)
+    if (file) {
+      command = file.viewer
+      values = [file.path]
     } else {
-      console.warn(`[query-launch] "${app}": link arguments must be at most ${QUERY_MAX_ARGS} strings`)
-      return
+      console.warn(`[query-launch] "${app}" does not accept arguments from links (no deepLink opt-in); opening it without them`)
     }
   }
-  platform.host.openWindow(app, ...values)
+  new Promise(resolve => resolve(platform.host.openWindow(command, ...values)))
+    .then(win => { if (maximize) (win as { maximize?: () => void } | undefined)?.maximize?.() })
+    .catch(err => console.error('[query-launch]', err))
 }
 
 const launchFromQueryParams = () => {
@@ -351,16 +384,17 @@ const ensureToastContainer = () => {
 platform.host.registerCommand('notify', ({ title = '', body = '', duration = 4000 }: { title?: string; body?: string; duration?: number }) => {
   const container = ensureToastContainer();
   const toast = window.document.createElement('div');
+  // Spatial glass toast (--vs-* tokens from src/shared/glass.ts, light or dark).
   Object.assign(toast.style, {
-    background: 'rgba(30,30,30,0.92)', color: '#fff',
-    borderRadius: '12px', padding: '0.7rem 1rem',
-    boxShadow: '0 4px 24px rgba(0,0,0,0.35)',
+    background: 'var(--vs-menu-bg, rgba(30,30,30,0.92))', color: 'var(--vs-text, #fff)',
+    borderRadius: '18px', padding: '0.75rem 1.05rem',
+    boxShadow: 'var(--vs-surface-shadow, 0 4px 24px rgba(0,0,0,0.35)), inset 0 0 0 1px var(--vs-stroke, rgba(255,255,255,0.13))',
     minWidth: '220px', maxWidth: '320px',
-    backdropFilter: 'blur(12px)',
+    backdropFilter: 'blur(30px) saturate(170%)',
     pointerEvents: 'auto', cursor: 'pointer',
     transition: 'opacity 0.3s, transform 0.3s',
     opacity: '0', transform: 'translateY(8px)',
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    fontFamily: 'var(--vs-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif)',
     fontSize: '13px',
   });
   if (title) {
@@ -372,7 +406,7 @@ platform.host.registerCommand('notify', ({ title = '', body = '', duration = 400
   if (body) {
     const p = window.document.createElement('div');
     p.textContent = body;
-    Object.assign(p.style, { opacity: '0.8', lineHeight: '1.4' });
+    Object.assign(p.style, { color: 'var(--vs-text-2, rgba(255,255,255,0.8))', lineHeight: '1.4' });
     toast.appendChild(p);
   }
   container.appendChild(toast);

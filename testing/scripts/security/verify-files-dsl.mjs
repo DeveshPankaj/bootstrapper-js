@@ -99,7 +99,7 @@ try {
   r = await menuAction('explorer', H2, 'Compare with…');
   check('explorer Compare with…: openWindow(ui.diff, path, "")', same(r.open, ['ui.diff', `${DIR}/${H2}`, '']), JSON.stringify(r.open));
   r = await menuAction('explorer', H2, 'Browser');
-  check('explorer Open with › Browser (group child): openWindow(ui.iframe, path)', same(r.open, ['ui.iframe', `${DIR}/${H2}`]), JSON.stringify(r.open));
+  check('explorer Open with › Browser (group child): openWindow(ui.iframe, path)', same(r.open, ['ui.iframe', `${DIR}/${H2}`]), JSON.stringify(r));
   r = await menuAction('explorer', H2, 'Open');
   check('explorer Open: openWindow(ui.iframe, path)', same(r.open, ['ui.iframe', `${DIR}/${H2}`]), JSON.stringify(r.open));
   check('explorer Edit/Compare/Open with/Open: no code ran', (await pwned()) === undefined);

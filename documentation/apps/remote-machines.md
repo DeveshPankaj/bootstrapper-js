@@ -3,8 +3,27 @@
 Machines reached over SSH, through a small bridge on your computer: saved connections, terminals on
 the machine or inside its LXD / Incus containers, and a file browser that copies to and from the VFS.
 Files: `docs/public/mount/opt/apps/remote-machines/{main.js,main.html}`, command `ui.remote-machines`
-(a core app, loaded by `pkg-manager/loader.js`). Ported from ts-playground's Containers page, Terminal
+(a registry app: App Manager installs it). Ported from ts-playground's Containers page, Terminal
 and Explorer (SSH part).
+
+## Look (2.0.0)
+
+- **Window.** A glass window (`main.js` calls `props.setWindowMaterial('glass')`) with a transparent
+  page and the same `--vs-*` tokens as Settings and Files.
+- **Light and dark.** The page follows the OS appearance (`platform.host.appearance$` sets
+  `data-appearance` on `<html>`, falling back to `prefers-color-scheme` outside the OS). Terminals
+  switch palette with it.
+- **Sidebar.** The bridge status, then one row per machine with a coloured initial and a status dot.
+  A search appears past six machines. In a window narrower than 640 px the list becomes a drawer
+  behind a button.
+- **Header.** The machine's address, OS and folder, plus *Open in Files*, a status pill, Connect /
+  Disconnect and a ⋯ menu. Below it, segmented tabs; Terminal shows how many shells are open.
+- **Welcome.** With nothing selected, two steps: start the bridge (with the download box when it
+  isn't running) and add a machine. Each step shows a tick once done.
+- **Dialogs and menus.** Confirmations, names and pickers are in-app dialogs. Escape or Cancel closes
+  them, Tab stays inside, and focus returns to where it was. The one native `confirm()` left is the
+  NET-7 bridge approval (below). Right-click menus and ⋯ menus work with the keyboard: arrows, Escape.
+  Toasts can carry an action (*Show* after a copy to Files).
 
 ## The bridge
 
@@ -43,7 +62,13 @@ the bridge answers `ready` (machine info), `prompt` (keyboard-interactive questi
 
 **+** next to *Machines* adds one: `user@host`, port, sign-in (password, private key + passphrase, or
 the SSH agent of the bridge's computer), and the folder the file browser shows (`/` for the whole
-disk; paths outside it are refused by the bridge). The pencil edits it, the bin removes it.
+disk; paths outside it are refused by the bridge). Right-click a machine (or use ⋯ in its header) for
+*Connect* / *Disconnect*, *Edit…*, *Duplicate…* (a copy with the same sign-in, e.g. for another
+folder), *Copy SSH Command* and *Remove…* (asks first).
+
+The pane says what's going on while a machine isn't connected: connecting, a sign-in card after a
+wrong or missing password (it keeps what you typed across redraws), the changed-host-key warning, or
+the connection error with *Try Again*, *Edit Machine…* and *Bridge Settings…*.
 
 - **Host keys** are confirmed on first contact (fingerprint shown) and kept per `host:port` in
   `~/.local/share/remote-machines/known_hosts.json`. A changed key is refused, with a warning and
@@ -96,9 +121,30 @@ missing folder (the explorer reads it before anything could create it); clicking
 
 ## Files
 
-Breadcrumbs, up, refresh, dotfiles toggle, new folder. Per item: open (text files up to 4 MB, in an
-editor; Ctrl/⌘+S saves back), **Save to Files** (copies into the VFS, folders with everything in them),
-download to this computer, rename, delete. Ctrl/⌘+click selects several (Save to Files / Delete).
+Breadcrumbs, up, a filter for the folder, refresh, dotfiles toggle, new folder. Columns sort by name,
+size or date (folders stay first). The header sits above the scrolling rows rather than over them: a
+backdrop blur doesn't reach the glass behind this transparent page, so a sticky header would need an
+opaque band.
+
+- **Per item:** hover buttons (Save to Files, Download, ⋯) and a right-click menu: open (text files up
+  to 4 MB, in an editor), **Save to Files** (copies into the VFS, folders with everything in them),
+  download to this computer, *Copy Path*, rename, delete. *Show in Files* opens the mounted copy.
+- **Selection:** click, Shift-click for a range, Ctrl/⌘-click to add one. With several selected, the
+  status bar offers Save to Files and Delete.
+- **Keyboard (on the list):**
+  - arrows, with Shift to extend; Home / End;
+  - Enter or ⌘↓ opens; ⌫ or ⌘↑ goes up and selects the folder you came from;
+  - Delete or ⌘⌫ deletes; F2 renames; ⌘A selects all; ⌘F filters; Escape clears the selection;
+  - typing jumps to a name.
+- **Dialogs:**
+  - New Folder and Rename check the name (no `/`, not taken); Rename preselects the name without its
+    extension.
+  - Delete says what goes, and folders go with their contents.
+  - Copies that would overwrite ask to *Replace*.
+- **Editor:** Save is enabled once edited, and Ctrl/⌘+S saves. Closing with unsaved changes asks
+  before discarding.
+- **Status bar:** counts (shown / matching, hidden, selected with their size), or a progress bar while
+  copying or deleting.
 
 Uploads: *Upload* (from this computer), *From Files* (pick VFS files and folders), or drop onto the list
 — files from your computer, or items dragged from the OS's file explorer (`application/x-vfs-path`).
@@ -113,11 +159,20 @@ a remote machine's whole tree can't be cloned into memory the way the WebRTC app
 fit addon 0.8.0 from unpkg, pinned). Several tabs per machine; they keep running while you switch tabs
 or machines in the app. `term.open` always runs before any resize (see the CLAUDE.md terminal note).
 
+- **Palettes:** the background is transparent (the glass shows through), with a light and a dark ANSI
+  palette like the Terminal app's (`XTERM_THEMES`).
+- **Tabs:** a second shell on a machine is named "web (2)". A new shell gets the keyboard.
+- **Closing a tab:** the terminal is disposed a moment after it's removed. xterm 5.3 refreshes its
+  viewport on animation frames that `dispose()` doesn't cancel, and those then throw "reading
+  'dimensions'".
+
 ## Containers
 
 Lists the LXD or Incus instances on the machine (`lxc list --format json --all-projects`, also on cluster
 members: a *Member* column), with state and IPv4. **Terminal** opens a shell inside a running one
 (`lxc exec <name> [--project p] -- sh -c 'exec bash -l || sh -l'`); start, stop and restart are there too.
+Stop asks first, a row shows *Starting… / Stopping… / Restarting…* while the command runs, and a toast
+reports the result. Past three instances a filter appears.
 When the SSH user can't use the LXD socket, commands run with `sudo` (`sudo -n`, then asking for the
 password once — kept only in memory); container terminals prefix `sudo`, which asks in the terminal.
 
@@ -131,8 +186,12 @@ every interface but `lo`, load, each core) and keeps the last hour (`metrics.his
 - tiles for CPU, memory, swap, load (also per core), disk and network, with meters (amber from 75 %,
   red from 90 %);
 - CPU, memory and network charts over 5 min, 15 min or 1 hour, with a crosshair and one tooltip for
-  every series; network shows received and sent in two colours (the chart kit's validated categorical
-  steps) with a legend, the single-series charts need none;
+  every series.
+  - Network shows received and sent in two colours, with a legend that also prints both current values.
+  - The single-series charts need no legend.
+  - The colours are CSS variables (`--series-1/2`), one validated pair per appearance against the glass
+    surface. In light mode the orange is under 3:1, hence the printed values.
+  - A light / dark switch repaints without a redraw.
 - each core's use now, and the 15 busiest processes (`metrics.top`), each with *Stop* — SIGTERM through
   `proc.kill`, after a confirmation.
 
@@ -156,5 +215,17 @@ History starts when the session does (the bridge keeps it per connection), so a 
 
 ## Testing
 
-`testing/scripts/remote-machines-e2e.mjs` (needs a bridge and a reachable SSH machine; see its header).
-`window.__remoteMachines` exposes the app state for tests.
+- **`testing/scripts/test-remote-machines.mjs`** (in `run-regressions.mjs`) runs the whole UI against
+  `testing/scripts/lib/fake-ssh-bridge.mjs`, a fake bridge with machines held in memory, so no real
+  machine is touched:
+  - `web.test`: Linux, with files, LXD instances, processes and metrics;
+  - `mac.test`: macOS, so no monitor and no LXD;
+  - `down.test`: refuses the connection.
+
+  The password is `secret`, and every host asks about its key the first time. Run the fake bridge on its
+  own with `node testing/scripts/lib/fake-ssh-bridge.mjs 7199`.
+- **`testing/scripts/remote-machines-e2e.mjs`** needs a real bridge and a reachable SSH machine (see
+  its header). It writes and deletes files in that machine's `/tmp`.
+- **Debug scripts:** `debug-remote-machines-baseline.mjs` (screenshots) and
+  `debug-remote-machines-focus.mjs` (menu and dialog focus, and opening and closing shells quickly).
+- `window.__remoteMachines` exposes the app state for tests.

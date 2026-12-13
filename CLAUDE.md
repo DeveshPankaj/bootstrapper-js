@@ -85,7 +85,7 @@ The landing page (desktop) comes first, and everything else loads in the backgro
 ## Security model (read before touching the kernel, app hosting or file opening)
 
 Docs: `documentation/security/` — README (trust levels, invariants I1–I8), `audit.md`
-(finding IDs such as KRN-1 / NET-1 used in code comments), `decisions.md` (D1–D16) and
+(finding IDs such as KRN-1 / NET-1 used in code comments), `decisions.md` (D1–D18) and
 `runtime-spec.md` (the phase-2 sandbox runtime). Plan and progress live in the root
 `TODO.md`.
 
@@ -110,6 +110,23 @@ Docs: `documentation/security/` — README (trust levels, invariants I1–I8), `
   override. The server `meta.json` decides what is reloaded, and only same-origin
   `/public/mount/` sources are accepted. Its `sha256`s are recorded in kernel closure
   (`src/kernel/meta-hashes.ts`) and are never readable as vfs state apps could rewrite.
+- **Sandboxed pages** (`ui.sandboxed-app`, any `.html` outside `/opt/apps`, `src/core/iframe/index.tsx`).
+  - The frame is `sandbox="allow-scripts allow-forms allow-modals"`: no popups (D3).
+  - The srcdoc gets the IPC SDK plus a page helper:
+    - `data-appearance` on `<html>`: the mode at load, then each `ui.appearance` event.
+    - `#id` links scroll the page. A srcdoc's base URL is the OS page, so they'd otherwise load the OS
+      into the frame.
+    - http(s)/mailto: clicks go to the kernel's `link.open` (`src/kernel/ipc-bus.ts`).
+  - `link.open` opens only:
+    - other-origin http(s), in a new tab with `noopener,noreferrer`, or `mailto:`;
+    - right after a click: user activation *and* the focus chain must end at that frame;
+    - at most once a second.
+  - A page may ask for the glass window with `<meta name="wos-window-material" content="glass">`; its
+    `<title>` becomes the window title.
+  - Tests: `security/verify-host-link-open.mjs`, `test-portfolio.mjs` (the portfolio page
+    `/home/user1/index.html` uses all of this).
+  - The portfolio's nav toggle sets its own `data-theme` and leaves `data-appearance` (the OS mode)
+    alone, so the helper and the toggle never fight. The choice isn't saved: the page has no storage.
 - **Peers / network.** Distributed Compute runs other peers' tasks only for groups the
   user opted into ("Run tasks for others"), inside a no-network, no-storage sandbox.
   WebRTC group invites need acceptance, and `autoMesh` defaults to off.
@@ -131,6 +148,9 @@ Docs: `documentation/security/` — README (trust levels, invariants I1–I8), `
     user-customized).
   - `force_reload: false` / absent → only written if the path doesn't already exist in
     the virtual fs (safe for user-editable config/content).
+    To retire something such a file used to ship, remove the exact old value from existing
+    copies in code (e.g. `RETIRED_CONTEXT_MENU_ENTRIES` for `/etc/contextmenu.json` in
+    `src/core/layout/index.tsx`), never the user's own edits.
   - `app: "<id>"` → a preinstalled app's file: written once, never overwritten by boot.
   - Parent directories are created with `mkdirSync(..., { recursive: true })`
     automatically, so a dir doesn't need to be in `defaultDirs` for a meta.json file to
@@ -252,6 +272,11 @@ direct user editing (`force_reload: true`); files under `/home/user1` and `/etc/
     gives every `execString` script and first-party page its own). A different owner
     can't replace an existing name unless the active registration has
     `meta.fallback: true` (audit KRN-10).
+  - `getLinkHandlers(url)` — apps whose `meta.urlPatterns` match a web link
+    (`src/kernel/link-patterns.ts`, decisions.md D18). It's only for offering
+    "Open in <app>": nothing opens a link in an app without the user picking it.
+    Catch-all patterns (`*`, `*.com`, other schemes) are ignored.
+    `getCommandsForExtension(ext)` is the same for file types (`meta.fileExtensions`).
   - `pathPolicy` — `normalizePath`, `isInside`, `isValidName`, `safeJoin`,
     `isKernelOwned`, `isValidAppId` (`src/kernel/path-policy.ts`, unit-tested). Use these
     for every path built from untrusted input: archive entries, peer listings, package
@@ -339,7 +364,8 @@ Split into two halves on purpose:
    - `DEFAULT_SETTINGS`, `readSettings()` (reads `/etc/wm/current.json`).
    - `setupWindow({ container, head, iframe, command, settings, toggleFullScreen,
      moveOnTop })` — called once per new window; currently wires up
-     `behavior.dblClickHeaderFullscreen` (double-click header toggles fullscreen) and
+     `behavior.dblClickHeaderFullscreen` (double-click header toggles fullscreen: the whole visible desktop
+     area, the same rect as snapping to the top; `test-window-maximize.mjs`) and
      `behavior.bringToFrontOnClick` (mousedown anywhere in window brings it to front).
    - If the file is missing or throws, `window-manager.ts` falls back to a small inline
      `FALLBACK_WM_SETTINGS` default and skips `setupWindow`.
@@ -365,11 +391,32 @@ override `--glass-window-bg`, `--glass-blur`, `--glass-shadow` and `--glass-radi
   `set-appearance-mode(mode)` (unknown modes are refused).
 - The value lives at module level in `src/shared/index.ts`, not on a Host instance: every module
   window has its own Host (all built in `remote.ts`), and an instance field wouldn't be shared.
-- A glass app subscribes to `appearance$` and sets `data-appearance` on its own document. Its
-  `--vs-*` tokens have a `:root[data-appearance="light"]` set (Settings `main.html`, both
-  explorer copies, App Manager `pkg-manager/main.js`, Terminal `terminal/main.html`). Terminal
-  also swaps xterm's theme (`XTERM_THEMES`: transparent background, a light and a dark ANSI
-  palette) on every change. `testing/scripts/test-appearance.mjs` covers all of this.
+- **Glass tokens.** Compiled code imports `GLASS_TOKENS_CSS`, `GLASS_SCROLLBAR_CSS` and
+  `followAppearance(platform, doc)` from `src/shared/glass.ts`. The layout puts the tokens on the
+  desktop document, so its context menus, toasts and widget cards use them, as do overlays drawn
+  there: App Drawer, Spotlight and the notifications panel. vfs apps embed the same `--vs-*`
+  block, light set included; keep them in step.
+- **Glass apps.** Each sets `data-appearance` on its own document from `appearance$`:
+  - Settings (`main.html`) and both explorer copies.
+  - App Manager (`pkg-manager/main.js`) and Terminal (`terminal/main.html`).
+  - Notepad and Markdown (compiled).
+  - Image Viewer and Audio Player. Audio Player's launcher sets it on the nested `player.html`.
+  - Sandboxed `.html` pages get it from `ui.sandboxed-app` (see "Sandboxed pages" above).
+- **Terminal** also swaps xterm's theme (`XTERM_THEMES`: transparent background, a light and a
+  dark ANSI palette). **Notepad** uses a CodeMirror theme plus a `HighlightStyle` whose colours
+  are `--hl-*` CSS variables (Xcode-like palettes), so it switches without a rebuild; it needs the
+  direct deps `@codemirror/language` and `@lezer/highlight`, pinned to the versions `codemirror`
+  uses so there's one copy.
+- **Context menu placement** (`showContextMenuHandler`, `src/core/layout/index.tsx`): the menu is
+  re-placed whenever its size changes, via a `ResizeObserver`. Item styles can land after the
+  first measurement, which used to leave long menus partly off screen. It flips left of the
+  pointer or shifts up to stay 8px inside the window, and scrolls past `max-height`. Its z-index
+  (9500) sits above windows and the dock (9000), so a dock that peeks after a window opens
+  can't cover its last items.
+- **Default dock** (`opt/apps/dock/default.html`, sandboxed, IPC-only): the layout posts
+  `ui.appearance` ('light' or 'dark' only) on change and on the dock's first load. Other dock
+  variants keep their own looks.
+- **Tests:** `testing/scripts/test-appearance.mjs` and `test-glass-rollout.mjs`.
 
 Settings → "Window Manager" page (`/etc/settings/06-window-manager.js`) is the one place for
 window looks. It shows clickable theme cards (swatch preview from each theme's
@@ -500,6 +547,15 @@ WebRTC invite/answer links). Two halves:
   Names are regex-validated, `arg` is capped, and passed only as `$args` (never interpolated).
 - `ui.iframe` only treats `/`-prefixed strings as vfs paths, so apps needing `?query` params pass an absolute
   `origin/(sw)/...?x=y` URL (the SW ignores the search part).
+- **Query links** (`?app=<cmd>&args=<base64 JSON [strings]>`, `?apps=`; `launchFromQuery` in `src/remote.ts`,
+  ~4 s after boot). The rules:
+  - Args reach the app only with `deepLink: true`.
+  - Without the opt-in, a single vfs path for `ui.iframe` (or for the file's own viewer) opens the file like
+    a double-click: viewer from `getViewerCommand`, never run.
+  - `maximize=true` maximizes the window through the handle `host.openWindow` returns (`{ pid, maximize }`,
+    from `createWindow`).
+  - Other params (`redirect_from=…`) are ignored.
+  - Test: `testing/scripts/test-query-launch.mjs`.
 
 ## Runtime vfs mounts (`FS.mount`/`FS.umount`/`FS.createBackend`, added in `src/kernel/vfs.ts`)
 
@@ -531,6 +587,136 @@ Since a lazy backend can't block, it announces finished listings/downloads with
 (`opt/apps/file-explorer/main.js` and `src/apps/file-explorer/index.tsx`) re-read the folder they show
 when the change is in it, is it, or is its parent. Any future async-backed mount can use the same event.
 Details: `documentation/apps/remote-machines.md`.
+
+## Bookmarks, YouTube Player, Notebook, Vector Store, Dev Utils, Task Manager, Spreadsheet and Remote Machines (registry apps)
+
+- **Bookmarks** (`opt/apps/bookmarks/main.js`). The store is `/home/user1/bookmarks.json`
+  (version 2: `groups` plus `bookmarks`); the old bare array still loads. A bookmark has a web `url`
+  or a vfs `path`.
+  - Links open in a Browser window (`ui.iframe`), a new tab (`noopener,noreferrer`, APP-9) or an
+    app from `getLinkHandlers`.
+  - Files open with `getViewerCommand` or an app that declared the extension, and are never run
+    (D10). Folders open in Files.
+  - Other apps can write the store, so everything is re-checked on read: only http(s) links open,
+    paths are normalized, and a stored app is used only while it still handles the link or file.
+  - A dragged file bookmark carries only `text/plain`. An `application/x-vfs-path` drop onto Files
+    would move the file itself.
+  - Test: `testing/scripts/test-bookmarks.mjs`.
+- **YouTube Player** (`opt/apps/youtube-player/main.html`). It keeps playlists and the recently played
+  list in `/home/user1/.local/share/youtube-player/`, and drives the youtube-nocookie embed over its
+  postMessage API (`enablejsapi`). `ui.youtube-player` takes a link as its argument (`$args[0]` in the
+  page) and plays it. It declares `urlPatterns` for YouTube links. Test: `test-youtube-player.mjs`.
+- **Notebook** (`opt/apps/notebook/notebook.html`, Pyodide). `main.js` hands the page a vfs bridge
+  (`window.__nbBridge`, also reachable from Python) through `__nbInit`.
+  - Cells run one at a time on a queue. Output streams while a cell runs, and the last
+    expression's value shows as `Out[n]`.
+  - `_repr_html_` results go through DOMPurify without `<style>`. `<nb-html>` output runs in an opaque
+    `sandbox="allow-scripts"` frame.
+  - **Gotcha:** CodeMirror 5 is created before its cell is in the page, so call `cm.refresh()` once
+    the cell is inserted (`placed()`), or the editor shows empty.
+  - Tests: `test-notebook-ui.mjs`, `security/verify-viewers-notebook.mjs`.
+- **Vector Store** (`opt/apps/vector-store/main.html`). It's a sandboxed page that reaches the vfs
+  only through the AppSDK (`props.sandboxAppIframe`). Projects are compact JSON files in
+  `/home/user1/.local/share/ui.vector-store/`, and the file name is the project id.
+  - The launcher (`main.js`) passes the appearance as the URL hash (`#light`/`#dark`) and then posts
+    `{type: 'wos:appearance', mode}`. The page accepts that only from a same-origin ancestor frame.
+  - Embeddings come from Transformers.js through `window.ensureModel(name)`. Tests replace it with a
+    stub that returns fixed vectors of the model's size, so no model is downloaded. A project
+    refuses vectors of another length.
+  - A row is `{id, text, vector, source, category?}`. Importers take the category from each
+    record (`CATEGORY_KEYS`: `category`, `label_text`, `label`, `topic`, …; a CSV/TSV header
+    column; HF `ClassLabel` names; fastText `__label__`), never from one dialog-wide key. The
+    dialog's category field only fills rows without one. `parseImport` (paste) tries JSON, JSON
+    Lines, fastText, a CSV/TSV with a recognised header, then plain lines; `parseFile` goes by
+    extension. Both are page globals, so tests call them directly.
+  - `MODELS` entries carry a recipe: `pooling` ('mean' default, 'cls'), and `doc` / `query` prefixes.
+    All embedding goes through `embedTexts(model, texts, 'doc'|'query')`. Stored vectors were made
+    with that recipe, so never change a listed model's recipe (bge-small stays 'mean'); add a new
+    entry instead. Only models with `onnx/model_quantized.onnx` on Hugging Face load in
+    Transformers.js 2.17.
+  - Tests: `test-vector-store.mjs` (stubbed model) and `check-vector-store-models.mjs`, which
+    downloads and runs every listed model (run it after changing `MODELS`).
+- **Dev Utils** (`opt/apps/dev-utils/main.js`, React through `execString`). Tools stay mounted
+  (hidden) after you switch away, so they keep their input. Tests must scope selectors to
+  `.du-body:not([hidden])`.
+  - CodeMirror 5.65.16 (SRI-pinned, `CM_FILES`) is loaded into the **window's own document**
+    (`loadCodeMirror(doc)`), not the desktop's. jsPDF and pdf-lib still load into the top document
+    (`loadScript`). If CodeMirror can't load, the editors fall back to textareas.
+  - **Gotchas:** a CM5 overlay may not have `startState` (`addOverlay` throws "Overlays may not be
+    stateful"), so the JWT overlay counts dots instead. Some V8 `JSON.parse` messages carry no
+    position, so `findJsonError` locates the error itself.
+  - Tests: `test-dev-utils.mjs` (also with the CDN blocked), `security/verify-viewers-cdn.mjs`
+    (SRI, Image → PDF, Join PDFs).
+- **Task Manager** (`opt/apps/task-manager/main.js`, React through `execString`). It reads
+  `systemd.self`, `process.list` and `systemd.list` every second and acts through `process.focus`,
+  `process.kill`, `process.sigkill` and `systemd.*`.
+  - `process.focus(pid)` (restore and raise, `src/core/window-manager.ts`) exists for its "Show".
+  - Performance samples the desktop window (`platform.window`): `performance.memory`, timer
+    delay, `longtask` entries and rAF frames. Every window shares that main thread and heap, so
+    there are no per-app memory or CPU figures.
+  - Its own row is found through `frameElement.closest('.window')`'s `data-pid`.
+  - Actions refresh the rows at once: a controlled switch would otherwise snap back until the
+    next refresh.
+  - **Gotcha (any `execString` window):** the window document is `about:blank` in quirks mode,
+    where tables don't inherit `font-size`. Set it on the `<table>`.
+  - Test: `test-task-manager.mjs`. The older 8080 scripts (`test-systemd-pid1.mjs`,
+    `test-process-mgmt.mjs`) rely on the same class names and column order (name, type, PID).
+- **Spreadsheet** (`opt/apps/csv-viewer/main.js`, command `ui.csv-viewer`, React through
+  `execString`). CSV / TSV with formulas on its own parser (never `eval`).
+  - Sort is a data edit (undoable). Filters and search only change the view rows (`viewRows`,
+    header first), and **Save always writes `book.data`, every row**: the old app saved the
+    filtered view and lost rows.
+  - Windows close without asking, so unsaved edits go to a draft in
+    `~/.local/share/spreadsheet/recovery` (debounced, and on `onDestroy`), offered back when the
+    file opens. Recent files, with their header-row choice and column widths, are in `files.json`
+    next to it.
+  - Selections are in view rows; `rowAt(vr)` maps one to a data row. Status-bar stats skip the
+    header row.
+  - Test: `test-spreadsheet.mjs`. It edits through the grid (`.ss-cell[data-r][data-c]`, view rows)
+    and fires `ClipboardEvent`s on `.ss-scroll` for copy and paste.
+- **Remote Machines** (`opt/apps/remote-machines/main.html`, a same-origin `ui.iframe` page; details in
+  `documentation/apps/remote-machines.md`). It uses in-app dialogs (`confirmDialog`, `promptDialog`,
+  `showMenu`). Keep the one native `window.confirm`, the NET-7 bridge approval, because
+  `verify-net-bridge.mjs` relies on it.
+  - **Fake bridge:** `testing/scripts/lib/fake-ssh-bridge.mjs` speaks the workspace-ssh protocol over
+    machines held in memory, so tests never touch a real one. Use it in tests with
+    `startFakeBridge({ port })`, or run it alone: `node testing/scripts/lib/fake-ssh-bridge.mjs 7199`.
+    The password is `secret`. Test: `test-remote-machines.mjs`.
+  - **Gotcha (xterm 5.3):** `term.dispose()` doesn't cancel the viewport's queued animation frames,
+    which then throw "reading 'dimensions'". Remove the element first, then dispose a few frames
+    later (`closeTerminal`).
+  - **Gotcha (any transparent glass page):** `backdrop-filter` inside the page doesn't blur what
+    scrolls beneath it, so a translucent sticky header shows rows through it. Put headers above the
+    scroller instead (`.grid-head`).
+  - **Gotcha (any glass page):** dialogs and menus fade in. Wait about 300 ms before screenshotting one.
+
+## Desktop context menu (`/etc/contextmenu.json`, Settings › Context Menu)
+
+Details: `documentation/features/context-menu.md`.
+- **The file:** an array of items read on every right-click (`loadContextMenuItems`/`toEntry` in
+  `src/core/layout/index.tsx`).
+  - Item kinds:
+    - `{command, window: true, args?}` opens an app;
+    - `{open: "/path"}` opens a file like a double-click;
+    - `{cmd, args?}` is DSL (values only as `$args`);
+    - `{type: "submenu", children}` is a flyout, at most `MAX_SUBMENU_DEPTH` (4) levels deep;
+    - `{type: "group", children}` shows inline;
+    - `{type: "divider"}`.
+  - Optional `icon`: a Material Symbols name.
+- **Rendering** (`src/core/layout/contextmenu.tsx`):
+  - `.contextmenu` is only the positioned shell. The glass is on `.ctx-panel`, and on each open submenu's
+    `.ctx-panel.ctx-flyout`. Flyouts are siblings of the menu panel, so its scrolling doesn't clip them.
+  - Icons come from `data-icon` via CSS `::before`, so a button's `textContent` is still its title. Tests
+    match on that.
+  - The compiled fallback styles apply only until `/usr/lib/ui/menuItem.js` loads; after that, only its
+    `getStyles` applies.
+- **Editor:** `docs/public/mount/etc/settings/12-context-menu.js` builds the file (tree, inline editor,
+  live preview, undo, JSON view). Keep its `MAX_SUBMENU_DEPTH` and kind rules in step with the layout.
+  It writes one line per item.
+  - **Gotcha (tests):** Playwright's `dragTo` starts no HTML5 drag inside the Settings frame. Fire
+    `DragEvent`s with a shared `DataTransfer` (`dragRow` in `test-context-menu-editor.mjs`).
+  - **Gotcha (React drag and drop):** `drop` can fire before React re-renders after the last `dragover`,
+    so keep the drop target in a ref, not only in state.
 
 ## Modal width vs. a CSS Grid overlay (webrtc app, `openModal`)
 

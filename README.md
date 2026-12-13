@@ -27,8 +27,9 @@ isolated iframes/windows.
   folder from your computer.
 - **Terminal** – tabbed xterm.js terminal with a small shell (history navigation,
   async commands like `sleep`, `ls`, `echo`, etc.).
-- **Task manager** – lists running app processes (PID, title, uptime, services) with
-  the ability to end tasks.
+- **Task manager** – the open windows and the systemd services, with a details pane
+  (show, end or force quit a window; start, stop or restart a service and read its log)
+  and a live Performance view.
 - **Settings app** – About, Projects, Contact, Wallpaper, Layout, Window Manager and
   Storage pages.
 - **Desktop widgets** – a widgets panel (clock, public IP, etc.) defined in
@@ -94,8 +95,11 @@ radius, blur and shadow — changes apply live to existing and new windows.
 
 ## Task manager
 
-The Task Manager app lists every running window/process with its PID, title, uptime
-and registered services, and lets you end tasks.
+The Task Manager app lists systemd (PID 1), every open window and the systemd services,
+sortable, searchable, flat or as a tree. Select a row for its details: show, end or force
+quit a window; start, stop or restart a service, choose whether it starts at boot, and
+read its log. The Performance tab charts memory, responsiveness and frame rate over the
+last minute and shows storage use.
 
 ![Task manager](testing/screenshots/task-manager-current.png)
 

@@ -148,7 +148,8 @@ try {
     const w = [...document.querySelectorAll('.window')].find((x) => x.dataset.name === 'ui.remote-machines');
     return w ? { width: w.style.width, height: w.style.height } : null;
   });
-  check('remote-machines window geometry still applies', !!rmGeo && rmGeo.width === '980px' && rmGeo.height === '640px', JSON.stringify(rmGeo));
+  // remote-machines/main.js sizes its window to 1040×680 (2.0.0; was 980×640) and asks for glass.
+  check('remote-machines window geometry still applies', !!rmGeo && rmGeo.width === '1040px' && rmGeo.height === '680px', JSON.stringify(rmGeo));
   await page.evaluate(() => window.platform.host.callCommand('process.list').forEach((p) => window.platform.host.callCommand('process.kill', p.pid)));
   await page.waitForTimeout(300);
 

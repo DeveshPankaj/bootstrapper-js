@@ -34,12 +34,12 @@ platform.host.registerWidget('notifications', (container, api) => {
         justify-content: center;
         width: 2.2rem;
         height: 2.2rem;
-        border-radius: var(--wm-radius, 8px);
+        border-radius: 50%;
         cursor: pointer;
     }
 
     .widget-notifications-bell:hover {
-        background: rgba(127, 127, 127, 0.2);
+        background: var(--vs-fill-2, rgba(127, 127, 127, 0.2));
     }
 
     .widget-notifications-badge {
@@ -71,11 +71,13 @@ platform.host.registerWidget('notifications', (container, api) => {
         max-height: 340px;
         display: flex;
         flex-direction: column;
-        background: var(--wm-window-bg, rgba(30, 30, 30, 0.92));
-        backdrop-filter: blur(var(--wm-blur, 12px));
-        border-radius: var(--wm-radius, 8px);
-        box-shadow: var(--wm-shadow, 0 8px 32px rgba(0, 0, 0, 0.45));
-        color: var(--wm-header-color, #1d1d1f);
+        /* Spatial glass panel (--vs-* tokens from the desktop document). */
+        background: var(--vs-menu-bg, rgba(30, 30, 30, 0.92));
+        backdrop-filter: blur(30px) saturate(170%);
+        -webkit-backdrop-filter: blur(30px) saturate(170%);
+        border-radius: 20px;
+        box-shadow: var(--vs-surface-shadow, 0 8px 32px rgba(0, 0, 0, 0.45)), inset 0 0 0 1px var(--vs-stroke, rgba(255, 255, 255, 0.13));
+        color: var(--vs-text, #fff);
         cursor: default;
         z-index: 20;
         overflow: hidden;
@@ -92,13 +94,13 @@ platform.host.registerWidget('notifications', (container, api) => {
         padding: 0.6rem 0.75rem;
         font-size: 0.8rem;
         font-weight: 600;
-        border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+        border-bottom: 1px solid var(--vs-separator, rgba(127, 127, 127, 0.25));
     }
 
     .widget-notifications-clear {
         background: none;
         border: none;
-        color: var(--wm-accent, #0a84ff);
+        color: var(--vs-link, #0a84ff);
         font-size: 0.75rem;
         cursor: pointer;
         padding: 0;
@@ -122,7 +124,7 @@ platform.host.registerWidget('notifications', (container, api) => {
 
     .widget-notifications-item {
         padding: 0.5rem 0.75rem;
-        border-bottom: 1px solid rgba(127, 127, 127, 0.15);
+        border-bottom: 1px solid var(--vs-separator, rgba(127, 127, 127, 0.15));
     }
 
     .widget-notifications-item:last-child {

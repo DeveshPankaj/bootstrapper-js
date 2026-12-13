@@ -5,6 +5,7 @@ import { CommandRegistry } from '../platform/command-registry'
 import { ProcessManager } from '../platform/process-manager'
 import { ProxyFS } from '../platform/proxy-fs'
 import { pathPolicy, type PathPolicy } from '../kernel/path-policy'
+import { linkMatches, parseLinkPatterns, type LinkPattern } from '../kernel/link-patterns'
 import type { IpcFramePolicy } from '../kernel/ipc-bus'
 // Babel standalone (~5 MB) lives only in the remote bundle (src/remote.ts calls
 // provideBabel). Every Host and Platform instance is created there, so only that
@@ -158,6 +159,9 @@ const SYSTEM_FILE_HANDLERS: Readonly<Record<string, string>> = Object.freeze({
   db: 'ui.sqlite', sqlite: 'ui.sqlite', sqlite3: 'ui.sqlite',
   mmd: 'ui.mermaid', mermaid: 'ui.mermaid',
 });
+
+// Parsed `meta.urlPatterns` per registration (registrations are frozen, so this never goes stale).
+const linkPatternCache = new WeakMap<object, LinkPattern[]>();
 
 /** Lower-case extension of a path's last segment, without the dot ('' for none or a dotfile). */
 const fileExtOf = (path: string): string => {
@@ -486,6 +490,26 @@ export class Host {
     }
     results.sort((a, b) => (a.wildcard === b.wildcard ? a.title.localeCompare(b.title) : a.wildcard ? 1 : -1));
     return results;
+  }
+
+  // Apps that can open this web link: the active registrations whose
+  // `meta.urlPatterns` match it (decisions.md D18, src/kernel/link-patterns.ts).
+  // Only ever offered to the user ("Open in <app>"); the kernel opens nothing here.
+  public getLinkHandlers(url: unknown): Array<{ name: string; title: string; icon: string }> {
+    const seen = new Set<string>();
+    const results: Array<{ name: string; title: string; icon: string }> = [];
+    for (const cmd of this.commands.getValue()) {
+      if (seen.has(cmd.name)) continue;
+      seen.add(cmd.name); // only the active registration of a name counts
+      let patterns = linkPatternCache.get(cmd);
+      if (!patterns) linkPatternCache.set(cmd, patterns = parseLinkPatterns((cmd.meta as any)?.urlPatterns));
+      if (!linkMatches(patterns, url)) continue;
+      const meta = cmd.meta as any;
+      const title = typeof meta?.title === 'string' && meta.title.trim() ? meta.title.trim().slice(0, 60) : cmd.name;
+      const icon = typeof meta?.icon === 'string' && /^[a-z0-9_]{1,40}$/.test(meta.icon) ? meta.icon : 'apps';
+      results.push({ name: cmd.name, title, icon });
+    }
+    return results.sort((a, b) => a.title.localeCompare(b.title));
   }
 
   public callCommand(command_name: string, ...args: any) {
