@@ -1240,6 +1240,8 @@ const App = (props) => {
       }
     } else {
       actions.push({ id: 'open_file', title: 'Open in explorer', run: openIn('explorer', path) });
+      // Notepad opens a folder as its workspace (Explorer tree, Go to File, Find in Files).
+      actions.push({ id: 'open_folder_notepad', title: 'Open in Notepad', run: openIn('ui.notepad', path) });
       actions.push({ id: 'delete_file', title: 'Delete', run: fsService('rmdir', path) });
       actions.push({ id: 'rename_dir', title: 'Rename', run: call('rename', path) });
       actions.push({ id: 'zip_compress_dir', title: 'Compress to ZIP', run: call('zip-compress', path) });
@@ -1267,6 +1269,8 @@ const App = (props) => {
     }
     actions.push({ id: 'mk_folder', title: 'New Folder', run: call('make-dir', dir) });
     actions.push({ id: 'mk_file_bg', title: 'New File', run: call('make-file', dir) });
+    actions.push({ id: 'div_notepad_bg', divider: true });
+    actions.push({ id: 'open_dir_notepad', title: 'Open Folder in Notepad', run: () => platform.host.openWindow('ui.notepad', dir) });
     openContextMenu(event.clientX + rect.x, event.clientY + rect.y, toContextMenuItems(actions));
   };
 

@@ -451,9 +451,8 @@ override `--glass-window-bg`, `--glass-blur`, `--glass-shadow` and `--glass-radi
   - Sandboxed `.html` pages get it from `ui.sandboxed-app` (see "Sandboxed pages" above).
 - **Terminal** also swaps xterm's theme (`XTERM_THEMES`: transparent background, a light and a
   dark ANSI palette). **Notepad** uses a CodeMirror theme plus a `HighlightStyle` whose colours
-  are `--hl-*` CSS variables (Xcode-like palettes), so it switches without a rebuild; it needs the
-  direct deps `@codemirror/language` and `@lezer/highlight`, pinned to the versions `codemirror`
-  uses so there's one copy.
+  are `--hl-*` CSS variables (Xcode-like palettes), so it switches without a rebuild (see "Notepad"
+  below for its deps).
 - **Context menu placement** (`showContextMenuHandler`, `src/core/layout/index.tsx`): the menu is
   re-placed whenever its size changes, via a `ResizeObserver`. Item styles can land after the
   first measurement, which used to leave long menus partly off screen. It flips left of the
@@ -589,6 +588,60 @@ When changing one explorer file's structure/behavior, mirror the change in the o
 - **Known remaining cosmetic bug**: after an async command (e.g. `sleep 1`) causes the
   terminal to scroll, one row can briefly show leftover/overlapping text from a row
   that scrolled past. Left unfixed per explicit instruction — revisit only if asked.
+
+## Notepad (`src/apps/notepad/`, command `ui.notepad`)
+
+A VS Code–style editor, compiled (webpack entry `notepad`, loaded after landing).
+- **Modules:**
+  - `index.tsx` registers the command and mounts `app.tsx`, the workbench (tabs, one editor,
+    status bar, saving, session, menus, shortcuts).
+  - `explorer.tsx`, `search.tsx` and `palette.tsx` are the side bar views and Quick Open.
+  - `ui.tsx` holds icons and dialogs, `editor-setup.ts` the shared `makeState` and compartments,
+    `languages.ts` a CodeMirror language per `LanguageId`, and `styles.ts` the page CSS.
+  - `model.ts` holds the pure helpers (paths, file-type icons, languages, EOL and indent detection,
+    fuzzy match, search), unit-tested in `model.test.ts`.
+- **React:** the platform's copy, set per window with `setReact` (`react.ts`). Every module imports
+  `React` from `./react` (a live binding), since `"jsx": "react"` compiles JSX to
+  `React.createElement`. Importing React from `'react'` there would bundle a second copy.
+- **Deps:** `@codemirror/{commands,search,language,lang-*,legacy-modes}` and `@lezer/highlight` are
+  direct deps, pinned to the versions `codemirror` uses so there's one copy of each.
+- **Arguments** `(body, props, target?)`. Each `openWindow` still makes a new window.
+  - A folder opens as the workspace and restores its editors.
+  - A file opens alone. The workspace is the deepest recent folder that contains it, else none.
+  - A missing path opens an empty editor that Save creates.
+  - Nothing restores the last workspace.
+- **Tabs:** one `EditorView`; each tab keeps its `EditorState`, swapped in with `view.setState`.
+  - A single click opens a preview tab (italic), which the next single click replaces. A double click
+    or an edit keeps it.
+  - Dirty means the doc differs from the saved `Text`, or the line ending changed.
+  - Save writes `doc.sliceString(0, len, eol)`, so CRLF files stay CRLF. It asks before overwriting a
+    file that changed on disk.
+- **Hot exit:** windows close without asking.
+  - Dirty buffers are backed up to `~/.local/share/notepad/backups/<hashKey(id)>.json` (debounced, and
+    on `onDestroy`). They come back when the file opens again, unless another Notepad window has it
+    open (`liveWindows`).
+  - `state.json` beside it holds recent folders, the last workspace, each workspace's tabs and
+    expanded folders, and UI prefs. A window opened on a single file doesn't write its workspace's
+    session.
+- **Polling** every 2 s: clean tabs reload when the file changed on disk, deleted files strike
+  through, and the visible tree folders re-list. `vfs:changed` refreshes the tree at once, and
+  Notepad's own writes announce it.
+- **Open With and Run:**
+  - Open With lists the viewer (`getViewerCommand`, marked "(default)"), apps from
+    `getCommandsForExtension` (minus Notepad), and Browser for html/svg/images.
+  - Run (`title="Run"`) runs the buffer after `confirmRun` (D10).
+  - Menus are the desktop's (`show-context-menu`), placed with `frameElement.getBoundingClientRect()`.
+- **Shortcuts** (a capture listener on the window document): ⌘S, ⇧⌘S, ⌥⌘S, ⌘P, ⇧⌘P/F1, ⌃G, ⌘B,
+  ⇧⌘E, ⇧⌘F, ⌥Z, ⌥W, ⌥N, ⌥1–9, ⌘= / ⌘- / ⌘0. Chrome keeps ⌘W, ⌘T, ⌘N and ⌃Tab, hence the ⌥ ones.
+- **Performance:** the caret position lives in a small store that only the status bar's Ln/Col item
+  subscribes to, so typing doesn't re-render the workbench. Keep per-keystroke state out of `App`.
+- **Files** has "Open in Notepad" on folders and "Open Folder in Notepad" on the background (both copies).
+- **Tests:** `testing/scripts/test-notepad.mjs`.
+  - `window.__notepad` in the window's frame has `view()`, `snapshot()` and `flush()`.
+  - Title-bar buttons carry `data-action` (`save`, `run`, `open-in-browser`, `open-preview`), and
+    status bar items `data-status`.
+  - **Gotcha:** a click on `.cm-content` puts the caret after the last line. Set the selection through
+    `__notepad.view()` before typing.
 
 ## Deep links (`src/kernel/deeplink.ts`, `/usr/bin/deeplink.js`)
 

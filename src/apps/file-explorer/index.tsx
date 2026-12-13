@@ -1074,6 +1074,8 @@ const App = (props: UICallbackProps & { file: FileType }) => {
 
         else {
             actions.push({ id: 'open_file', title: 'Open in explorer', run: () => platform.host.openWindow('ui.file-explorer', path) })
+            // Notepad opens a folder as its workspace — mirrors opt/apps/file-explorer/main.js.
+            actions.push({ id: 'open_folder_notepad', title: 'Open in Notepad', run: () => platform.host.openWindow('ui.notepad', path) })
             actions.push({ id: 'delete_file', title: 'Delete', run: fsService('rmdir', path) })
             actions.push({ id: 'rename_dir', title: 'Rename', run: call('rename', path) })
             actions.push({ id: 'copy_dir', title: 'Copy', run: call('copy-file', path) })
@@ -1227,6 +1229,8 @@ const App = (props: UICallbackProps & { file: FileType }) => {
             { id: 'paste',    title: 'Paste',      run: () => platform.host.callCommand(`${k}.paste-files`) },
             { id: 'new_dir',  title: 'New Folder', run: () => platform.host.callCommand(`${k}.make-dir`) },
             { id: 'new_file', title: 'New File',   run: () => platform.host.callCommand(`${k}.make-file`) },
+            { id: 'div_notepad_bg', divider: true },
+            { id: 'open_dir_notepad', title: 'Open Folder in Notepad', run: () => platform.host.openWindow('ui.notepad', dirRef.current) },
         ]
         openContextMenu(event.clientX + rect.x, event.clientY + rect.y, toContextMenuItems(actions))
     }

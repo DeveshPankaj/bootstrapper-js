@@ -951,7 +951,7 @@
     "path": "/opt/apps/file-explorer/main.js",
     "file": "/opt/apps/file-explorer/main.js",
     "force_reload": true,
-    "sha256": "4480a1f59de1ba863fb06c008143b3482c0c05f2754a35e04583729f7acb283a",
+    "sha256": "165d45080003fdc5bf667e31b1a651c7cffa98585a0b2f807e7334735ec85981",
     "when": "boot"
   },
   {

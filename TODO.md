@@ -400,6 +400,20 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
   - **Layout fix:** `add-persistent-widget` gave two widgets added in the same millisecond one id.
   - **Tests:** `test-sqlite-charts.mjs` (new, 61 checks); `test-sqlite-charts-widget.mjs` rewritten for 2.0. Both are
     in `run-regressions.mjs`.
+- **2026-12-13** — Notepad as a VS Code–style editor (`src/apps/notepad/`, `ui.notepad`). No security model
+  change: Run still asks through `confirmRun` (D10), and file names reach the page only as text.
+  - **Workspace:** a folder opens as the workspace, with an Explorer tree (file-type icons, New File / New
+    Folder / Rename / Delete / drag to move) and OPEN EDITORS. Recent folders, and each workspace's tabs, come back.
+  - **Tabs:** preview tabs, dirty dots, drag to reorder, a tab menu (Close Others / to the Right / Saved…).
+  - **Editor:** languages for about 30 file types, CRLF kept, indentation detected, word wrap and font size.
+    Images show as images; binary and large files ask first.
+  - **Go to:** Quick Open (⌘P), a command palette (⇧⌘P), Go to Line (⌃G), Find in Files (⇧⌘F).
+  - **Open With:** in the file, tab and title-bar menus. Files gained "Open in Notepad" for folders.
+  - **Hot exit:** unsaved edits are backed up when the window closes and restored with the file.
+  - **Tests:** `test-notepad.mjs` (new, 66 checks, in `run-regressions.mjs`). `test-glass-rollout`,
+    `verify-host-dsl` and `test-webrtc-mount` point at the new controls.
+  - **Found, not fixed:** `verify-files-dsl` fails at its App Manager step on the previous commit too.
+    `test-webrtc-mount` can't run since the default-apps change, because it never installs WebRTC Chat.
 
 ---
 

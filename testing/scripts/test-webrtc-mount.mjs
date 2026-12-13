@@ -100,7 +100,7 @@ if (fNote) {
   await box.click({ force: true });
   await box.press('Control+a');
   await box.pressSequentially('edited by bob via notepad');
-  const saveBtn = fNote.locator('[aria-label="save"], [title="save"]').first();
+  const saveBtn = fNote.locator('[data-action="save"]').first();
   if (await saveBtn.count()) await saveBtn.click({ force: true });
   await pB.waitForTimeout(500);
 }

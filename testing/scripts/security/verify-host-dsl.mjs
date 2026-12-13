@@ -106,17 +106,17 @@ try {
   check('Markdown "Edit in Notepad" opens Notepad, payload inert', clicked && !!mdNotepad && (await pwned(page)).length === 0, `clicked=${clicked} ${JSON.stringify(await pwned(page))}`);
   await closeAll(page);
 
-  // Notepad "open in iframe" button on an .html file
+  // Notepad "Open in Browser" button on an .html file
   await page.evaluate(({ DIR, n }) => platform.host.openWindow('ui.notepad', `${DIR}/${n}`), { DIR, n: `${evil('html')}.html` });
   await pollFor(page, () => document.querySelector('.window[data-name="ui.notepad"]'));
   await page.waitForTimeout(800);
   const npClicked = await page.evaluate(() => {
     const iframe = document.querySelector('.window[data-name="ui.notepad"] iframe');
-    const btn = iframe?.contentDocument?.querySelector('[title="open in iframe"]');
+    const btn = iframe?.contentDocument?.querySelector('[data-action="open-in-browser"]');
     if (!btn) return false; btn.click(); return true;
   });
   const browserWin = await pollFor(page, () => document.querySelectorAll('.window[data-name="ui.iframe"]').length > 0);
-  check('Notepad "open in iframe" opens the Browser, payload inert', npClicked && !!browserWin && (await pwned(page)).length === 0, `clicked=${npClicked} ${JSON.stringify(await pwned(page))}`);
+  check('Notepad "Open in Browser" opens the Browser, payload inert', npClicked && !!browserWin && (await pwned(page)).length === 0, `clicked=${npClicked} ${JSON.stringify(await pwned(page))}`);
   await closeAll(page);
 
   // Compiled explorer (ui.file-explorer): double-click an audio file + context-menu actions

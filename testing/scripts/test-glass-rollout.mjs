@@ -67,14 +67,14 @@ try {
         const lightText = lum(await f.evaluate((s) => getComputedStyle(document.querySelector(s)).color, app.text));
         check(`${app.name}: glass window that follows the mode`, glass && attr === 'light' && darkText > 0.6 && lightText < 0.35, JSON.stringify({ glass, attr, darkText: +darkText.toFixed(2), lightText: +lightText.toFixed(2) }));
         if (app.name === 'Notepad') {
-            // The rail icons sit in the middle of their round buttons: the icon-font rule
+            // The activity bar icons sit in the middle of their buttons: the icon-font rule
             // (display: inline-block) must not override the button's flex centring.
-            const btns = await f.evaluate(() => [...document.querySelectorAll('.np-rail .np-btn')].map(b => {
+            const btns = await f.evaluate(() => [...document.querySelectorAll('.np-activity .np-act')].map(b => {
                 const s = getComputedStyle(b);
                 return { icon: b.textContent, display: s.display, justify: s.justifyContent, align: s.alignItems };
             }));
             const ok = btns.length >= 2 && btns.every(b => b.display.endsWith('flex') && b.justify === 'center' && b.align === 'center');
-            check('Notepad: rail icons are centred in their buttons', ok, JSON.stringify(btns));
+            check('Notepad: activity bar icons are centred in their buttons', ok, JSON.stringify(btns));
         }
     }
     await closeAll();
