@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
-  await page.goto('http://localhost:8080');
+  await page.goto(process.env.BASE_URL || 'http://localhost:8080');
   await page.reload({ waitUntil: 'networkidle' });
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(3000);

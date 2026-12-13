@@ -3,669 +3,1292 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WASM VM</title>
+<title>Alpine WASM</title>
+<script>
+// The launcher (main.js) passes the light/dark mode in the hash so the first paint matches.
+if (/^#(light|dark)$/.test(location.hash)) document.documentElement.setAttribute('data-appearance', location.hash.slice(1));
+</script>
+<link rel="preload" as="font" type="font/woff2" crossorigin href="https://fonts.gstatic.com/s/materialsymbolsoutlined/v138/kJEhBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oFsLjBuVY.woff2">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" integrity="sha384-LJcOxlx9IMbNXDqJ2axpfEQKkAYbFjJfhXexLfiRJhjDU81mzgkiQq8rkV0j6dVh" crossorigin="anonymous">
 <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js" integrity="sha384-/nfmYPUzWMS6v2atn8hbljz7NE0EI1iGx34lJaNzyVjWGDzMv+ciUZUeJpKA3Glc" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js" integrity="sha384-AQLWHRKAgdTxkolJcLOELg4E9rE89CPE2xMy3tIRFn08NcGKPTsELdvKomqji+DL" crossorigin="anonymous"></script>
-<!-- Use copy.sh's v86 build (proven to work with KolibriOS), served locally to avoid CORS -->
-<!-- Absolute path so this works both when served directly and via service worker (/(sw)/...) -->
+<script>
+// v86_all.js is copy.sh's whole site build. Besides the emulator it carries the copy.sh demo
+// page, which starts on window 'load' and throws here (it looks for that site's buttons).
+// Stopping 'load' before it runs leaves only the emulator; nothing on this page uses 'load'.
+window.addEventListener('load', (e) => e.stopImmediatePropagation(), true);
+</script>
+<!-- copy.sh's v86 build, served with the app (same origin). Absolute path: the page also works when opened directly. -->
 <script src="/public/mount/opt/apps/alpine-wasm/images/v86_all.js"></script>
 <style>
-*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-:root{
-  --bg:#0d1117;--bg2:#161b22;--bg3:#21262d;
-  --tx:#e6edf3;--mu:#8b949e;--ac:#58a6ff;
-  --gr:#3fb950;--rd:#f85149;--yn:#d29922;
-  --bd:#30363d;--hd:#1f6feb;--fd:monospace;
+/* Spatial glass look (the same --vs-* tokens as Settings, Files and Vector Store). The window
+   paints the frosted material (props.setWindowMaterial('glass')); this page is transparent.
+   data-appearance (light / dark) comes from main.js: the hash, then 'wos:appearance' messages.
+   Don't set color-scheme here: a scheme different from the desktop's paints the frame opaque. */
+:root {
+  --vs-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+  --vs-text: rgba(255, 255, 255, 0.96);
+  --vs-text-2: rgba(255, 255, 255, 0.66);
+  --vs-text-3: rgba(255, 255, 255, 0.44);
+  --vs-fill: rgba(255, 255, 255, 0.075);
+  --vs-fill-2: rgba(255, 255, 255, 0.13);
+  --vs-fill-3: rgba(255, 255, 255, 0.21);
+  --vs-recessed: rgba(0, 0, 0, 0.20);
+  --vs-stroke: rgba(255, 255, 255, 0.13);
+  --vs-separator: rgba(255, 255, 255, 0.09);
+  --vs-sidebar: rgba(255, 255, 255, 0.045);
+  --vs-selected-rim: rgba(255, 255, 255, 0.6);
+  --vs-strong: rgba(255, 255, 255, 0.94);
+  --vs-on-strong: #1c1c1e;
+  --vs-scroll: rgba(255, 255, 255, 0.22);
+  --vs-menu-bg: rgba(58, 58, 64, 0.82);
+  --vs-dialog-bg: rgba(54, 54, 60, 0.88);
+  --vs-danger: #ff7a70;
+  --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.22);
+  --green: #30d158;
+  --amber: #ffd60a;
+  --red: #ff6961;
+  --seg-active: rgba(255, 255, 255, 0.21);
+  --screen-bg: #000;
 }
-html,body{height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif;overflow:hidden}
-#app{display:flex;flex-direction:column;height:100%;overflow:hidden}
+:root[data-appearance="light"] {
+  --vs-text: rgba(0, 0, 0, 0.86);
+  --vs-text-2: rgba(0, 0, 0, 0.56);
+  --vs-text-3: rgba(0, 0, 0, 0.38);
+  --vs-fill: rgba(255, 255, 255, 0.50);
+  --vs-fill-2: rgba(0, 0, 0, 0.06);
+  --vs-fill-3: rgba(255, 255, 255, 0.88);
+  --vs-recessed: rgba(0, 0, 0, 0.055);
+  --vs-stroke: rgba(0, 0, 0, 0.07);
+  --vs-separator: rgba(0, 0, 0, 0.08);
+  --vs-sidebar: rgba(255, 255, 255, 0.28);
+  --vs-selected-rim: rgba(0, 0, 0, 0.22);
+  --vs-strong: #1c1c1e;
+  --vs-on-strong: #ffffff;
+  --vs-scroll: rgba(0, 0, 0, 0.22);
+  --vs-menu-bg: rgba(250, 250, 252, 0.88);
+  --vs-dialog-bg: rgba(246, 246, 249, 0.92);
+  --vs-danger: #d70015;
+  --accent: #007aff;
+  --accent-soft: rgba(0, 122, 255, 0.15);
+  --green: #248a3d;
+  --amber: #b25000;
+  --red: #d70015;
+  --seg-active: #ffffff;
+}
+[hidden] { display: none !important; }
+*, *::before, *::after { box-sizing: border-box; }
+* { scrollbar-width: thin; scrollbar-color: var(--vs-scroll) transparent; }
+html, body { margin: 0; height: 100%; background: transparent; }
+body {
+  overflow: hidden;
+  font-family: var(--vs-font); font-size: 13px; color: var(--vs-text);
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font-family: inherit; font-size: 13px; color: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code, kbd { font-family: var(--mono); font-size: 11.5px; padding: 1px 6px; border-radius: 6px; background: var(--vs-fill-2); }
+@font-face {
+  font-family: 'Material Symbols Outlined';
+  font-style: normal;
+  font-weight: 100 700;
+  src: url(https://fonts.gstatic.com/s/materialsymbolsoutlined/v138/kJEhBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oFsLjBuVY.woff2) format('woff2');
+}
+.ms {
+  font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal;
+  font-size: 18px; line-height: 1; letter-spacing: normal; text-transform: none;
+  display: inline-block; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400; user-select: none;
+  width: 1em; height: 1em; overflow: hidden; flex-shrink: 0;
+}
+/* Icons are ligatures: until the font is in, they'd read as words ("terminal"). The VM's
+   downloads can hold the font back on a slow connection, so they stay hidden till then. */
+:root:not(.icons-ready) .ms { visibility: hidden; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+@keyframes slide { from { transform: translateX(-110%); } to { transform: translateX(310%); } }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
-/* ── Topbar ── */
-#topbar{
-  display:flex;align-items:center;gap:8px;
-  padding:5px 10px;background:var(--bg2);border-bottom:1px solid var(--bd);
-  flex-shrink:0;min-height:36px;
-}
-#topbar .logo{font-size:16px;line-height:1;flex-shrink:0}
-#title-area .title{font-weight:600;font-size:12px;color:var(--tx)}
-#title-area .subtitle{font-size:10px;color:var(--mu)}
-.spacer{flex:1}
+#app { display: flex; flex-direction: column; height: 100%; }
 
-/* Mode selector */
-#mode-btns{display:flex;gap:3px;background:var(--bg3);border:1px solid var(--bd);border-radius:6px;padding:2px}
-.mode-btn{
-  padding:3px 10px;font-size:11px;border:none;border-radius:4px;cursor:pointer;
-  background:transparent;color:var(--mu);transition:all .15s;white-space:nowrap;
+/* ── Toolbar ─────────────────────────────────────────────────────────── */
+#toolbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex-shrink: 0;
+  padding: 6px 12px 10px;
 }
-.mode-btn:hover{color:var(--tx)}
-.mode-btn.active{background:var(--hd);color:#fff;font-weight:600}
+.seg {
+  display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px;
+  background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+}
+.seg button {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 13px;
+  border: 0; border-radius: 999px; background: transparent; color: var(--vs-text-2);
+  font-size: 12.5px; font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background 0.18s var(--vs-ease), color 0.18s var(--vs-ease), box-shadow 0.18s var(--vs-ease);
+}
+.seg button .ms { font-size: 16px; }
+.seg button:hover { color: var(--vs-text); }
+.seg button.active {
+  background: var(--seg-active); color: var(--vs-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), inset 0 0 0 1px var(--vs-stroke);
+}
+.seg button.active .ms { font-variation-settings: 'FILL' 1, 'wght' 400; }
+.spacer { flex: 1; }
+.badge {
+  min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px;
+  display: inline-grid; place-items: center;
+  background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 600; line-height: 1;
+}
+.status-pill {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 11px;
+  border-radius: 999px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+  color: var(--vs-text-2); font-size: 12px; font-weight: 500; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vs-text-3); flex-shrink: 0; }
+.status-pill.loading #status-dot, .status-pill.booting #status-dot { background: var(--amber); animation: pulse 1.2s ease-in-out infinite; }
+.status-pill.running #status-dot { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 24%, transparent); }
+.status-pill.error { color: var(--red); }
+.status-pill.error #status-dot { background: var(--red); }
+.icon-btn {
+  display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--vs-text-2); cursor: pointer;
+  transition: background 0.18s var(--vs-ease), color 0.18s var(--vs-ease), transform 0.18s var(--vs-ease);
+}
+.icon-btn .ms { font-size: 19px; }
+.icon-btn:hover:not(:disabled) { background: var(--vs-fill-2); color: var(--vs-text); }
+.icon-btn:active:not(:disabled) { transform: scale(0.94); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0;
+  height: 30px; padding: 0 14px; border: 0; border-radius: 999px;
+  background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+  color: var(--vs-text); font-size: 12.5px; font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background 0.18s var(--vs-ease), transform 0.18s var(--vs-ease), opacity 0.18s;
+}
+.btn .ms { font-size: 17px; margin-left: -3px; }
+.btn:hover:not(:disabled) { background: var(--vs-fill-3); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn.accent { background: var(--accent); box-shadow: none; color: #fff; font-weight: 600; }
+.btn.accent:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.btn.primary { background: var(--vs-strong); box-shadow: none; color: var(--vs-on-strong); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--vs-strong); filter: brightness(1.08); }
 
-/* Restart btn */
-#btn-restart{
-  padding:3px 8px;font-size:11px;border:1px solid var(--bd);border-radius:5px;
-  background:var(--bg3);color:var(--mu);cursor:pointer;
-}
-#btn-restart:hover{border-color:var(--ac);color:var(--ac)}
+/* ── Panels ──────────────────────────────────────────────────────────── */
+#panels { flex: 1; min-height: 0; position: relative; }
+.panel { position: absolute; inset: 0; display: none; flex-direction: column; }
+.panel.active { display: flex; animation: fade 0.2s var(--vs-ease); }
 
-#status-dot{width:7px;height:7px;border-radius:50%;background:var(--rd);flex-shrink:0;transition:background .3s}
-#status-dot.booting{background:var(--yn);animation:pulse 1s ease-in-out infinite}
-#status-dot.ready{background:var(--gr)}
-#status-text{font-size:10px;color:var(--mu)}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+/* Terminal (Linux) */
+#terminal-wrap {
+  flex: 1; min-height: 0; margin: 0 12px; padding: 10px 4px 10px 14px; border-radius: 14px;
+  background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+}
+#terminal-wrap .xterm { height: 100%; }
+#terminal-wrap .xterm-viewport { background: transparent !important; }
+#terminal-wrap .xterm-viewport::-webkit-scrollbar { width: 8px; }
+#terminal-wrap .xterm-viewport::-webkit-scrollbar-thumb { background: var(--vs-scroll); border-radius: 8px; }
 
-/* ── Tabs ── */
-#tabs{display:flex;background:var(--bg2);border-bottom:1px solid var(--bd);flex-shrink:0;padding:0 8px}
-.tab{
-  padding:6px 12px;font-size:11px;cursor:pointer;
-  border-bottom:2px solid transparent;color:var(--mu);
-  transition:color .15s,border-color .15s;display:flex;align-items:center;gap:4px;user-select:none;
+/* Screen (KolibriOS) */
+#vga-wrap {
+  flex: 1; min-height: 0; margin: 0 12px; position: relative; border-radius: 14px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); overflow: hidden;
 }
-.tab:hover{color:var(--tx)}
-.tab.active{color:var(--ac);border-bottom-color:var(--ac)}
-.tab.hidden{display:none}
-.badge{font-size:9px;background:var(--rd);color:#fff;border-radius:8px;padding:1px 5px;line-height:1.5}
+#screen-frame {
+  border-radius: 10px; overflow: hidden; background: var(--screen-bg); line-height: 0;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.10);
+}
+#screen_container { position: relative; }
+#screen_container > div { display: none !important; } /* v86's text-mode layer: the overlay covers boot */
+#screen_container canvas { display: block; cursor: none; }
+.hint-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
+  background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+  color: var(--vs-text-2); font-size: 11.5px; white-space: nowrap; transition: opacity 0.3s;
+}
+.hint-pill .ms { font-size: 15px; }
 
-/* ── Panels ── */
-#panels{flex:1;overflow:hidden;position:relative}
-.panel{position:absolute;inset:0;display:none;flex-direction:column;overflow:hidden}
-.panel.active{display:flex}
+/* Boot overlay: download progress, booting, errors */
+#boot-overlay {
+  position: absolute; top: 0; bottom: 0; left: 12px; right: 12px; z-index: 2;
+  display: grid; place-items: center; border-radius: 14px;
+}
+.boot-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  width: min(340px, 88%); text-align: center; animation: rise 0.3s var(--vs-ease);
+}
+.boot-icon {
+  width: 58px; height: 58px; margin-bottom: 8px; border-radius: 17px; display: grid; place-items: center;
+  background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+}
+.boot-icon .ms { font-size: 30px; font-variation-settings: 'FILL' 0, 'wght' 300; }
+#boot-overlay.error .boot-icon { color: var(--red); }
+.boot-title { font-size: 15px; font-weight: 600; }
+.boot-sub { font-size: 12px; color: var(--vs-text-2); min-height: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; word-break: break-word; }
+.bar { width: 100%; height: 4px; margin-top: 8px; border-radius: 999px; background: var(--vs-fill-2); overflow: hidden; }
+.bar > div { height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width 0.2s linear; }
+.bar.indeterminate > div { width: 32%; transition: none; animation: slide 1.15s ease-in-out infinite; }
+#boot-retry { margin-top: 10px; }
+#panel-screen.overlay-on #terminal-wrap .xterm,
+#panel-screen.overlay-on #screen-frame,
+#panel-screen.overlay-on #vga-hint { visibility: hidden; }
 
-/* Terminal panel */
-#terminal-wrap{flex:1;overflow:hidden;padding:4px;background:#000}
-#terminal-wrap .xterm{height:100%}
+/* Bridge */
+#ipc-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 0 12px 2px; }
+.bridge-head {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px;
+  background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+}
+.bridge-icon {
+  width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0;
+  background: var(--accent-soft); color: var(--accent);
+}
+.bridge-icon .ms { font-size: 21px; }
+.bridge-text { flex: 1; min-width: 220px; }
+.bridge-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.bridge-sub { margin-top: 3px; color: var(--vs-text-2); font-size: 12px; line-height: 1.5; }
+.tag {
+  display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: var(--vs-fill-2); color: var(--vs-text-2); font-size: 11px; font-weight: 500; white-space: nowrap;
+}
+.tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--vs-text-3); }
+.tag.on { color: var(--green); }
+.tag.on::before { background: var(--green); }
+.bridge-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.bridge-actions small { color: var(--vs-text-3); font-size: 11px; max-width: 240px; text-align: right; line-height: 1.4; }
+#ipc-log {
+  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 2px 8px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 8px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 8px), transparent 100%);
+}
+.empty {
+  margin: auto; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  max-width: 380px; padding: 16px; text-align: center; color: var(--vs-text-2); font-size: 12.5px; line-height: 1.5;
+}
+.empty .ms { font-size: 30px; color: var(--vs-text-3); margin-bottom: 4px; font-variation-settings: 'FILL' 0, 'wght' 300; }
+.empty b { color: var(--vs-text); font-size: 13.5px; font-weight: 600; }
+.empty .btn { margin-top: 8px; }
+.msg { display: flex; flex-direction: column; gap: 3px; max-width: min(80%, 680px); animation: rise 0.22s var(--vs-ease); }
+.msg.out { align-self: flex-end; align-items: flex-end; }
+.msg.in { align-self: flex-start; }
+.msg-meta { display: flex; align-items: center; gap: 6px; padding: 0 6px; color: var(--vs-text-3); font-size: 10.5px; }
+.msg-body {
+  margin: 0; padding: 7px 12px; border-radius: 15px; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word; user-select: text;
+}
+.msg.out .msg-body { background: var(--accent); color: #fff; border-bottom-right-radius: 5px; }
+.msg.in .msg-body { background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); border-bottom-left-radius: 5px; }
+.msg.in .msg-body.muted { color: var(--vs-text-3); font-style: italic; }
+.exit { font-weight: 600; }
+.exit.ok { color: var(--green); }
+.exit.bad { color: var(--red); }
+.note { align-self: center; max-width: 86%; color: var(--vs-text-3); font-size: 11.5px; text-align: center; line-height: 1.5; animation: rise 0.22s var(--vs-ease); }
+.note.warn { color: var(--amber); }
+.composer { display: flex; flex-direction: column; gap: 8px; padding-bottom: 2px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border: 0; border-radius: 999px;
+  background: transparent; box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text-2);
+  font-family: var(--mono); font-size: 11.5px; cursor: pointer; white-space: nowrap;
+  transition: background 0.18s var(--vs-ease), color 0.18s var(--vs-ease);
+}
+.chip:hover:not(:disabled) { background: var(--vs-fill-2); color: var(--vs-text); }
+.input-row { display: flex; align-items: center; gap: 8px; }
+#ipc-input {
+  flex: 1; min-width: 0; height: 36px; padding: 0 16px; border: 0; border-radius: 999px;
+  background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+  font-family: var(--mono); font-size: 12.5px; color: var(--vs-text); outline: none;
+  transition: box-shadow 0.18s var(--vs-ease);
+}
+#ipc-input::placeholder { color: var(--vs-text-3); }
+#ipc-input:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
+#ipc-input:disabled { opacity: 0.55; }
+#ipc-send {
+  width: 36px; height: 36px; border: 0; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+  background: var(--accent); color: #fff; cursor: pointer; transition: transform 0.18s var(--vs-ease), opacity 0.18s;
+}
+#ipc-send .ms { font-size: 20px; }
+#ipc-send:active:not(:disabled) { transform: scale(0.93); }
+#ipc-send:disabled { opacity: 0.35; cursor: default; }
 
-/* VGA panel */
-#vga-wrap{
-  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  background:#111;overflow:hidden;position:relative;
+/* About */
+#about-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 12px 12px; }
+.about { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.card {
+  padding: 16px 18px; border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke);
 }
-#screen_container{
-  position:relative;display:flex;align-items:center;justify-content:center;
-  width:100%;height:100%;overflow:hidden;
+.hero { display: flex; gap: 16px; align-items: flex-start; }
+.hero-icon {
+  width: 48px; height: 48px; border-radius: 14px; flex-shrink: 0; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
 }
-#screen_container canvas{
-  max-width:100%;max-height:100%;object-fit:contain;display:block;cursor:none;
-}
-#screen_container>div:first-child{
-  display:none; /* text-mode fallback — hidden; v86 shows it only in text mode */
-}
-#vga-hint{
-  position:absolute;bottom:6px;left:50%;transform:translateX(-50%);
-  font-size:10px;color:rgba(255,255,255,.35);pointer-events:none;white-space:nowrap;
-  transition:opacity .3s;
-}
-#vga-loading{
-  position:absolute;inset:0;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:10px;
-  background:#111;color:var(--mu);font-size:13px;
-}
-#vga-loading .spinner{
-  width:28px;height:28px;border:2px solid var(--bd);
-  border-top-color:var(--ac);border-radius:50%;animation:spin .7s linear infinite;
-}
-@keyframes spin{to{transform:rotate(360deg)}}
-
-/* IPC panel */
-#ipc-panel{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
-#ipc-log{flex:1;overflow-y:auto;padding:10px;font-family:var(--fd);font-size:11px;line-height:1.6}
-.ipc-msg{padding:3px 0;border-bottom:1px solid var(--bd);display:flex;gap:8px}
-.ipc-msg .dir{font-size:9px;padding:1px 5px;border-radius:3px;align-self:flex-start;margin-top:2px;flex-shrink:0;font-weight:700}
-.ipc-msg .dir.out{background:var(--hd);color:#fff}
-.ipc-msg .dir.in{background:var(--bg3);color:var(--gr)}
-.ipc-msg .ts{font-size:9px;color:var(--mu);align-self:flex-start;margin-top:3px;flex-shrink:0}
-.ipc-msg .body{color:var(--tx);word-break:break-all;white-space:pre-wrap}
-#ipc-bar{display:flex;gap:6px;padding:8px;border-top:1px solid var(--bd);background:var(--bg2);align-items:center}
-#ipc-input{
-  flex:1;background:var(--bg3);border:1px solid var(--bd);border-radius:5px;
-  color:var(--tx);padding:5px 9px;font-family:var(--fd);font-size:11px;outline:none;
-}
-#ipc-input:focus{border-color:var(--ac)}
-#ipc-send{padding:5px 12px;background:var(--ac);color:#fff;border:none;border-radius:5px;font-size:11px;cursor:pointer;font-weight:600}
-#ipc-send:disabled{opacity:.4;cursor:default}
-
-/* IPC setup section */
-#setup-section{margin:8px;padding:10px;background:var(--bg2);border:1px solid var(--bd);border-radius:7px;font-size:11px}
-#setup-section h3{font-size:11px;color:var(--ac);margin-bottom:6px}
-#setup-section p{color:var(--mu);margin-bottom:7px;line-height:1.5}
-.btn-setup{
-  padding:4px 10px;background:var(--bg3);border:1px solid var(--bd);
-  border-radius:4px;color:var(--tx);font-size:10px;cursor:pointer;
-}
-.btn-setup:hover{border-color:var(--ac);color:var(--ac)}
-.btn-setup:disabled{opacity:.4;cursor:default}
-
-/* About panel */
-#about-panel{flex:1;overflow-y:auto;padding:16px}
-.about-card{background:var(--bg2);border:1px solid var(--bd);border-radius:7px;padding:14px;margin-bottom:10px}
-.about-card h2{font-size:13px;color:var(--ac);margin-bottom:8px}
-.about-card p{font-size:11px;color:var(--mu);line-height:1.6;margin-bottom:4px}
-.about-card code{font-family:var(--fd);background:var(--bg3);padding:1px 5px;border-radius:3px;color:var(--gr);font-size:10px}
-.arch-row{display:flex;align-items:center;gap:7px;margin:5px 0;font-size:11px;flex-wrap:wrap}
-.arch-box{background:var(--bg3);border:1px solid var(--bd);border-radius:4px;padding:3px 9px;font-size:10px;color:var(--tx)}
-.arch-arrow{color:var(--mu)}
+.hero-icon .ms { font-size: 26px; }
+.hero h1 { margin: 2px 0 6px; font-size: 16px; font-weight: 600; }
+.card p { margin: 0; color: var(--vs-text-2); font-size: 12.5px; line-height: 1.55; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+.card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 13.5px; font-weight: 600; }
+.card h2 .ms { font-size: 18px; color: var(--vs-text-2); }
+.card .current { margin-left: auto; }
+dl.spec { display: grid; grid-template-columns: max-content 1fr; gap: 7px 14px; margin: 0 0 12px; font-size: 12.5px; }
+dl.spec dt { color: var(--vs-text-3); }
+dl.spec dd { margin: 0; color: var(--vs-text); }
+.flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; font-size: 11.5px; }
+.flow .node { padding: 3px 10px; border-radius: 999px; background: var(--vs-fill-2); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+.flow .wire { display: inline-flex; align-items: center; gap: 4px; color: var(--vs-text-3); font-family: var(--mono); font-size: 11px; }
+.flow .wire .ms { font-size: 15px; }
+ul.cmds { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+ul.cmds li { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--vs-text-2); }
+.credits { margin: 0; text-align: center; color: var(--vs-text-3); font-size: 11px; }
 
 /* Status bar */
-#statusbar{
-  display:flex;align-items:center;gap:10px;
-  padding:2px 10px;background:var(--bg2);border-top:1px solid var(--bd);
-  font-size:10px;color:var(--mu);flex-shrink:0;
+#statusbar {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 7px 18px 9px;
+  color: var(--vs-text-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums;
 }
-.sep{color:var(--bd)}
+#statusbar .dot { opacity: 0.6; }
+#sb-uptime:empty + .dot { display: none; }
+
+/* Confirm dialog */
+.dialog-layer {
+  position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px;
+  background: rgba(0, 0, 0, 0.22); animation: fade 0.18s var(--vs-ease);
+}
+.dialog {
+  width: min(380px, 100%); padding: 20px 20px 16px; border-radius: 20px;
+  background: var(--vs-dialog-bg); -webkit-backdrop-filter: blur(30px) saturate(1.4); backdrop-filter: blur(30px) saturate(1.4);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--vs-stroke);
+  animation: pop 0.2s var(--vs-ease);
+}
+.dialog h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.dialog p { margin: 0; color: var(--vs-text-2); font-size: 12.5px; line-height: 1.5; }
+.dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+/* Narrow windows: icons only in the view switch, shorter status bar */
+@media (max-width: 720px) {
+  #tabs .tab-label { display: none; }
+  #tabs button { padding: 0 11px; }
+  .sb-wide { display: none; }
+}
+@media (max-width: 520px) {
+  #mode-btns button { padding: 0 10px; }
+  #mode-btns .ms { display: none; }
+}
 </style>
 </head>
 <body>
 <div id="app">
 
-  <!-- Top bar -->
-  <div id="topbar">
-    <span class="logo" id="topbar-logo">🐧</span>
-    <div id="title-area">
-      <div class="title" id="topbar-title">WASM VM</div>
-      <div class="subtitle" id="topbar-sub">Linux in WebAssembly · v86</div>
+  <header id="toolbar">
+    <div class="seg" id="mode-btns" role="radiogroup" aria-label="Operating system">
+      <button class="mode-btn active" data-mode="linux" role="radio" aria-checked="true" title="Boot Linux"><span class="ms">terminal</span>Linux</button>
+      <button class="mode-btn" data-mode="kolibri" role="radio" aria-checked="false" title="Boot KolibriOS"><span class="ms">desktop_windows</span>KolibriOS</button>
+    </div>
+    <div class="seg" id="tabs" role="tablist" aria-label="View">
+      <button class="tab active" data-tab="screen" role="tab" aria-selected="true" title="Terminal"><span class="ms" id="screen-tab-icon">terminal</span><span class="tab-label" id="screen-tab-label">Terminal</span></button>
+      <button class="tab" data-tab="ipc" id="tab-ipc" role="tab" aria-selected="false" title="Bridge"><span class="ms">swap_horiz</span><span class="tab-label">Bridge</span><span class="badge" id="ipc-badge" hidden>0</span></button>
+      <button class="tab" data-tab="about" role="tab" aria-selected="false" title="About"><span class="ms">info</span><span class="tab-label">About</span></button>
     </div>
     <div class="spacer"></div>
-    <div id="mode-btns">
-      <button class="mode-btn active" data-mode="linux">🐧 Linux</button>
-      <button class="mode-btn" data-mode="kolibri">🌸 KolibriOS</button>
-    </div>
-    <button id="btn-restart" title="Restart VM">↺</button>
-    <span id="status-dot"></span>
-    <span id="status-text">Initializing…</span>
-  </div>
+    <div class="status-pill" id="status-pill" role="status" aria-live="polite"><span id="status-dot"></span><span id="status-text">Starting</span></div>
+    <button class="icon-btn" id="btn-restart" title="Restart the VM" aria-label="Restart the VM"><span class="ms">restart_alt</span></button>
+  </header>
 
-  <!-- Tabs -->
-  <div id="tabs">
-    <div class="tab active" data-tab="screen">⌨ Terminal</div>
-    <div class="tab" data-tab="ipc" id="tab-ipc">⇌ IPC Bridge <span class="badge" id="ipc-badge" style="display:none">0</span></div>
-    <div class="tab" data-tab="about">ℹ About</div>
-  </div>
+  <main id="panels">
 
-  <!-- Panels -->
-  <div id="panels">
-
-    <!-- Screen panel: xterm (Linux) or VGA canvas (KolibriOS) -->
-    <div class="panel active" id="panel-screen">
-      <!-- Linux: xterm -->
+    <!-- Terminal (Linux) or screen (KolibriOS) -->
+    <section class="panel active" id="panel-screen" role="tabpanel">
       <div id="terminal-wrap"></div>
-      <!-- KolibriOS: VGA canvas -->
-      <div id="vga-wrap" style="display:none">
-        <div id="vga-loading">
-          <div class="spinner"></div>
-          <span id="vga-loading-text">Loading KolibriOS…</span>
+      <div id="vga-wrap" hidden>
+        <div id="screen-frame">
+          <div id="screen_container">
+            <div style="white-space:pre;font:14px monospace;line-height:14px"></div>
+            <canvas></canvas>
+          </div>
         </div>
-        <div id="screen_container">
-          <div style="white-space:pre;font:14px monospace;line-height:14px"></div>
-          <canvas></canvas>
-        </div>
-        <div id="vga-hint">Click inside to capture mouse &amp; keyboard · Esc = release</div>
+        <div class="hint-pill" id="vga-hint"><span class="ms">mouse</span>Pointer and keyboard go to KolibriOS while the pointer is over the screen</div>
       </div>
-    </div>
+      <div id="boot-overlay" role="status" aria-live="polite">
+        <div class="boot-card">
+          <div class="boot-icon"><span class="ms" id="boot-icon">terminal</span></div>
+          <div class="boot-title" id="boot-title">Starting Linux</div>
+          <div class="boot-sub" id="boot-sub">Downloading</div>
+          <div class="bar" id="boot-bar"><div></div></div>
+          <button class="btn primary" id="boot-retry" hidden><span class="ms">refresh</span>Try again</button>
+        </div>
+      </div>
+    </section>
 
-    <!-- IPC panel -->
-    <div class="panel" id="panel-ipc">
+    <!-- Bridge: COM2 (/dev/ttyS1) between this panel and the VM -->
+    <section class="panel" id="panel-ipc" role="tabpanel">
       <div id="ipc-panel">
-        <div id="setup-section">
-          <h3>IPC Bridge Setup</h3>
-          <p>After boot, inject the bridge script. It reads JSON from <code>/dev/ttyS1</code> and responds.</p>
-          <button class="btn-setup" id="btn-setup-bridge" disabled>Inject IPC Bridge</button>
-          <button class="btn-setup" id="btn-setup-node" style="margin-left:6px" disabled>Install Node.js (apk)</button>
+        <div class="bridge-head">
+          <div class="bridge-icon"><span class="ms">cable</span></div>
+          <div class="bridge-text">
+            <div class="bridge-title">Serial bridge <span class="tag" id="bridge-state">Waiting for Linux</span></div>
+            <div class="bridge-sub">Lines a program in the VM writes to <code>/dev/ttyS1</code> show up here. Lines you send arrive there.</div>
+          </div>
+          <div class="bridge-actions" id="bridge-actions">
+            <button class="btn accent" id="btn-setup-bridge" disabled><span class="ms">play_arrow</span><span>Start responder</span></button>
+            <small id="responder-help">Runs each line you send as a shell command in the VM and sends back its output.</small>
+          </div>
         </div>
-        <div id="ipc-log"><div style="color:var(--mu);padding:4px 0">IPC log will appear here…</div></div>
-        <div id="ipc-bar">
-          <input id="ipc-input" type="text" placeholder='{"cmd":"ping"}  or any text…' disabled>
-          <button id="ipc-send" disabled>Send</button>
+        <div id="ipc-log" aria-live="polite">
+          <div class="empty" id="ipc-empty">
+            <span class="ms">forum</span>
+            <b>Nothing on the bridge yet</b>
+            <span>Start the responder to run commands from here, or write to <code>/dev/ttyS1</code> from the terminal.</span>
+            <button class="btn" id="btn-try-guest" disabled><span class="ms">north_east</span>Send a line from the VM</button>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="chips" id="ipc-chips" hidden>
+            <button class="chip" data-cmd="uname -a">uname -a</button>
+            <button class="chip" data-cmd="uptime">uptime</button>
+            <button class="chip" data-cmd="free -m">free -m</button>
+            <button class="chip" data-cmd="df -h">df -h</button>
+            <button class="chip" data-cmd="ls -l /">ls -l /</button>
+            <button class="chip" data-cmd="cat /proc/cpuinfo | grep 'model name'">cpu model</button>
+          </div>
+          <div class="input-row">
+            <input id="ipc-input" type="text" placeholder="Message for /dev/ttyS1" autocomplete="off" spellcheck="false" disabled aria-label="Message for the VM">
+            <button id="ipc-send" disabled title="Send" aria-label="Send"><span class="ms">arrow_upward</span></button>
+            <button class="icon-btn" id="ipc-clear" title="Clear messages" aria-label="Clear messages"><span class="ms">delete_sweep</span></button>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
 
-    <!-- About panel -->
-    <div class="panel" id="panel-about">
+    <!-- About -->
+    <section class="panel" id="panel-about" role="tabpanel">
       <div id="about-panel">
-        <div class="about-card">
-          <h2>Linux Mode</h2>
-          <div class="arch-row">
-            <div class="arch-box">xterm.js</div>
-            <span class="arch-arrow">⟷ serial0</span>
-            <div class="arch-box">buildroot Linux</div>
+        <div class="about">
+          <section class="card hero">
+            <div class="hero-icon"><span class="ms">memory</span></div>
+            <div>
+              <h1>A whole PC, emulated in this window</h1>
+              <p>v86 emulates a 32-bit x86 computer in WebAssembly: CPU, memory, BIOS, VGA, keyboard, mouse and serial ports. The system boots from images that come with this app. Nothing leaves your browser, and nothing is kept: restarting or switching boots a fresh system.</p>
+            </div>
+          </section>
+          <div class="cards">
+            <section class="card" data-os="linux">
+              <h2><span class="ms">terminal</span>Linux <span class="tag on current" hidden>Selected</span></h2>
+              <dl class="spec">
+                <dt>System</dt><dd>Buildroot 2020.05, Linux 5.6 (i686)</dd>
+                <dt>Programs</dt><dd>BusyBox shell and tools, vi, Lua</dd>
+                <dt>Memory</dt><dd>128 MB</dd>
+                <dt>Boots from</dt><dd>A 5 MB kernel with its files built in</dd>
+                <dt>Network</dt><dd>None</dd>
+              </dl>
+              <div class="flow"><span class="node">Terminal</span><span class="wire"><span class="ms">sync_alt</span>COM1 · /dev/ttyS0</span><span class="node">Shell</span></div>
+              <div class="flow"><span class="node">Bridge</span><span class="wire"><span class="ms">sync_alt</span>COM2 · /dev/ttyS1</span><span class="node">Programs in the VM</span></div>
+            </section>
+            <section class="card" data-os="kolibri">
+              <h2><span class="ms">desktop_windows</span>KolibriOS <span class="tag on current" hidden>Selected</span></h2>
+              <dl class="spec">
+                <dt>System</dt><dd>A graphical OS written in assembly</dd>
+                <dt>Memory</dt><dd>128 MB</dd>
+                <dt>Boots from</dt><dd>A 1.44 MB floppy image</dd>
+                <dt>Input</dt><dd>Pointer and keyboard, while the pointer is over the screen</dd>
+              </dl>
+              <p>Try the menu at the bottom left: it has a file manager, a text editor and a few games.</p>
+            </section>
           </div>
-          <div class="arch-row">
-            <div class="arch-box">IPC panel</div>
-            <span class="arch-arrow">⟷ serial1 /dev/ttyS1</span>
-            <div class="arch-box">bridge.sh / node</div>
-          </div>
-        </div>
-        <div class="about-card">
-          <h2>KolibriOS Mode</h2>
-          <div class="arch-row">
-            <div class="arch-box">VGA canvas</div>
-            <span class="arch-arrow">⟷ v86 VGA framebuffer</span>
-            <div class="arch-box">KolibriOS GUI</div>
-          </div>
-          <p>Click inside the screen to capture mouse. Press <code>Esc</code> to release pointer lock.</p>
-          <p>KolibriOS is a tiny x86 OS written in FASM. Full graphical desktop, apps, games.</p>
-        </div>
-        <div class="about-card">
-          <h2>Linux Quick Commands</h2>
-          <p><code>cat /dev/ttyS1</code> — watch IPC channel</p>
-          <p><code>echo hello &gt; /dev/ttyS1</code> — send to host</p>
-          <p><code>apk add nodejs npm</code> — install Node.js (Alpine ISO)</p>
+          <section class="card">
+            <h2><span class="ms">tips_and_updates</span>Things to try in the Linux terminal</h2>
+            <ul class="cmds">
+              <li><code>echo hello &gt; /dev/ttyS1</code><span>shows "hello" in the Bridge tab</span></li>
+              <li><code>cat /dev/ttyS1</code><span>prints what you send from the Bridge tab (Ctrl+C stops it)</span></li>
+              <li><code>lua</code><span>a Lua prompt (Ctrl+D leaves it)</span></li>
+              <li><code>top</code><span>running processes and memory (q quits)</span></li>
+            </ul>
+          </section>
+          <p class="credits">Emulator: v86 (copy.sh/v86, BSD-2-Clause) · KolibriOS: GPLv2</p>
         </div>
       </div>
+    </section>
+
+  </main>
+
+  <footer id="statusbar">
+    <span id="sb-os">Buildroot Linux 5.6 · i686</span>
+    <span class="dot">·</span>
+    <span id="sb-ram">128 MB RAM</span>
+    <span class="spacer"></span>
+    <span id="sb-uptime"></span>
+    <span class="dot sb-wide">·</span>
+    <span class="sb-wide">v86 · WebAssembly</span>
+  </footer>
+
+  <div class="dialog-layer" id="dialog" hidden>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby="dlg-text">
+      <h3 id="dlg-title"></h3>
+      <p id="dlg-text"></p>
+      <div class="actions">
+        <button class="btn" id="dlg-cancel">Cancel</button>
+        <button class="btn primary" id="dlg-ok">OK</button>
+      </div>
     </div>
-
-  </div>
-
-  <!-- Status bar -->
-  <div id="statusbar">
-    <span id="sb-state">Idle</span>
-    <span class="sep">|</span>
-    <span id="sb-os">x86 · buildroot Linux</span>
-    <span class="sep">|</span>
-    <span id="sb-ram">RAM: 256 MB</span>
   </div>
 </div>
 
 <script>
-(function(){
+(function () {
 'use strict';
 
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder();
+const MB = 1024 * 1024;
+
+const OS = {
+  linux: {
+    label: 'Linux', icon: 'terminal', view: 'Terminal', viewIcon: 'terminal',
+    spec: 'Buildroot Linux 5.6 · i686',
+  },
+  kolibri: {
+    label: 'KolibriOS', icon: 'desktop_windows', view: 'Screen', viewIcon: 'desktop_windows',
+    spec: 'KolibriOS · i686',
+  },
+};
+
+// ── Images ───────────────────────────────────────────────────────────────────
+// They are static files next to this page. Opened through the service worker
+// (/(sw)/opt/apps/...), the page maps that back to /public/mount/... .
+const BASE = (() => {
+  let p = location.pathname;
+  p = p.substring(0, p.lastIndexOf('/') + 1);
+  if (p.startsWith('/(sw)/')) p = '/public/mount' + p.slice('/(sw)'.length);
+  return p + 'images/';
+})();
+const IMG = {
+  bios: BASE + 'seabios.bin',
+  vgabios: BASE + 'vgabios.bin',
+  kernel: BASE + 'buildroot-bzimage.bin',
+  kolibri: BASE + 'kolibri.img',
+  wasm: BASE + 'v86.wasm',
+};
+const FILES = {
+  linux: [IMG.bios, IMG.vgabios, IMG.kernel, IMG.wasm],
+  kolibri: [IMG.bios, IMG.vgabios, IMG.kolibri, IMG.wasm],
+};
+// Downloads are kept for this page's lifetime, and the emulator's WebAssembly is compiled
+// once, so a restart or a switch back boots without fetching anything.
+const downloaded = new Map();
+let wasmModule = null;
+
 // ── State ────────────────────────────────────────────────────────────────────
-let currentMode = 'linux';   // 'linux' | 'kolibri'
+let mode = 'linux';
 let emulator = null;
-let booted = false;
+let generation = 0;     // bumps on every boot; callbacks of an older boot do nothing
+let state = 'idle';     // loading | booting | running | error
+let touched = false;    // the user typed or clicked in the VM: switching asks first
+let startedAt = 0;
 
-// ── DOM refs ─────────────────────────────────────────────────────────────────
-const dot        = document.getElementById('status-dot');
-const statusText = document.getElementById('status-text');
-const sbState    = document.getElementById('sb-state');
-const sbOs       = document.getElementById('sb-os');
-const termWrap   = document.getElementById('terminal-wrap');
-const vgaWrap    = document.getElementById('vga-wrap');
-const vgaLoading = document.getElementById('vga-loading');
-const vgaLoadingText = document.getElementById('vga-loading-text');
-const screenCont = document.getElementById('screen_container');
-const vgaHint    = document.getElementById('vga-hint');
-const tabIpc     = document.getElementById('tab-ipc');
-const ipcLog     = document.getElementById('ipc-log');
-const ipcInput   = document.getElementById('ipc-input');
-const ipcSend    = document.getElementById('ipc-send');
-
-// ── Status ───────────────────────────────────────────────────────────────────
-function setStatus(cls, label) {
-  dot.className = cls;
-  statusText.textContent = label;
-  sbState.textContent = label;
+if (document.fonts && document.fonts.load) {
+  document.fonts.load('18px "Material Symbols Outlined"', 'terminal')
+    .then((faces) => { if (faces.length) document.documentElement.classList.add('icons-ready'); })
+    .catch(() => {});
+} else {
+  document.documentElement.classList.add('icons-ready');
 }
-setStatus('booting', 'Loading…');
 
-// ── Tab switching ────────────────────────────────────────────────────────────
-let ipcUnread = 0;
-document.querySelectorAll('.tab').forEach(tab => {
-  tab.addEventListener('click', () => {
-    if (tab.classList.contains('hidden')) return;
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-    tab.classList.add('active');
-    document.getElementById('panel-' + tab.dataset.tab).classList.add('active');
-    if (tab.dataset.tab === 'ipc') { ipcUnread = 0; updateBadge(); }
-    if (tab.dataset.tab === 'screen') setTimeout(fitTerm, 50);
-  });
+// ── Appearance ───────────────────────────────────────────────────────────────
+if (!document.documentElement.hasAttribute('data-appearance')) {
+  document.documentElement.setAttribute('data-appearance',
+    window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+}
+function fromAncestor(ev) {
+  if (ev.origin !== location.origin || !ev.source) return false;
+  try {
+    for (let w = window.parent, n = 0; n < 64 && w && w !== window; n++) {
+      if (w === ev.source) return true;
+      if (w === w.parent) break;
+      w = w.parent;
+    }
+  } catch (_) {}
+  return false;
+}
+window.addEventListener('message', (ev) => {
+  const d = ev.data;
+  if (!d || d.type !== 'wos:appearance' || (d.mode !== 'light' && d.mode !== 'dark') || !fromAncestor(ev)) return;
+  document.documentElement.setAttribute('data-appearance', d.mode);
 });
 
-function updateBadge() {
-  const b = document.getElementById('ipc-badge');
-  if (ipcUnread > 0) { b.textContent = ipcUnread; b.style.display = ''; }
-  else b.style.display = 'none';
-}
-
-function showTab(id) {
-  document.querySelector(`.tab[data-tab="${id}"]`).click();
-}
-
-// ── xterm.js ─────────────────────────────────────────────────────────────────
-const term = new Terminal({
-  fontFamily: '"Cascadia Code","Fira Code",Consolas,monospace',
-  fontSize: 13,
-  theme: {
-    background:'#0d1117',foreground:'#e6edf3',cursor:'#58a6ff',cursorAccent:'#0d1117',
-    black:'#21262d',red:'#f85149',green:'#3fb950',yellow:'#d29922',blue:'#58a6ff',
-    magenta:'#bc8cff',cyan:'#39c5cf',white:'#b1bac4',
-    brightBlack:'#6e7681',brightRed:'#ff7b72',brightGreen:'#56d364',
-    brightYellow:'#e3b341',brightBlue:'#79c0ff',brightMagenta:'#d2a8ff',
-    brightCyan:'#56d4dd',brightWhite:'#f0f6fc',
+const XTERM_THEMES = {
+  dark: {
+    background: 'rgba(0, 0, 0, 0)', foreground: 'rgba(255, 255, 255, 0.92)',
+    cursor: '#ffffff', cursorAccent: '#1c1c1e', selectionBackground: 'rgba(255, 255, 255, 0.28)',
+    black: '#1c1c1e', red: '#ff6b6b', green: '#5ee28a', yellow: '#ffd866',
+    blue: '#7cc7ff', magenta: '#d7a6ff', cyan: '#6fe3e1', white: '#e5e5ea',
+    brightBlack: '#8e8e93', brightRed: '#ff8a80', brightGreen: '#8af0a8', brightYellow: '#ffe599',
+    brightBlue: '#a6d8ff', brightMagenta: '#e4c1ff', brightCyan: '#9ff0ee', brightWhite: '#ffffff',
   },
-  scrollback: 5000, convertEol: true, allowTransparency: false,
+  light: {
+    background: 'rgba(0, 0, 0, 0)', foreground: '#1c1c1e',
+    cursor: '#1c1c1e', cursorAccent: '#ffffff', selectionBackground: 'rgba(0, 0, 0, 0.16)',
+    black: '#1c1c1e', red: '#c4242b', green: '#1d7f3a', yellow: '#8a6100',
+    blue: '#0a5cc2', magenta: '#8f3fb8', cyan: '#0b7f86', white: '#6e6e73',
+    brightBlack: '#48484a', brightRed: '#d70015', brightGreen: '#248a3d', brightYellow: '#a35200',
+    brightBlue: '#0a64d6', brightMagenta: '#a550c9', brightCyan: '#0f8f99', brightWhite: '#3a3a3c',
+  },
+};
+const appearance = () => (document.documentElement.getAttribute('data-appearance') === 'light' ? 'light' : 'dark');
+
+// ── Terminal (Linux console on COM1) ─────────────────────────────────────────
+const term = new Terminal({
+  fontFamily: '"SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace',
+  fontSize: 13,
+  lineHeight: 1.15,
+  cursorBlink: true,
+  scrollback: 5000,
+  allowTransparency: true,
+  theme: XTERM_THEMES[appearance()],
 });
 const fitAddon = new FitAddon.FitAddon();
 term.loadAddon(fitAddon);
-term.open(termWrap);
-
+term.open($('terminal-wrap'));
 function fitTerm() {
-  if (currentMode !== 'linux') return;
-  try { fitAddon.fit(); } catch(e){}
+  if (mode !== 'linux' || !$('panel-screen').classList.contains('active')) return;
+  try { fitAddon.fit(); } catch (_) {}
 }
-new ResizeObserver(() => fitTerm()).observe(termWrap);
-fitTerm();
+new ResizeObserver(() => fitTerm()).observe($('terminal-wrap'));
+new MutationObserver(() => { term.options.theme = XTERM_THEMES[appearance()]; })
+  .observe(document.documentElement, { attributes: true, attributeFilter: ['data-appearance'] });
 
-// ── IPC log ──────────────────────────────────────────────────────────────────
-function logIpc(dir, text) {
-  const ts = new Date().toLocaleTimeString('en-GB',{hour12:false});
-  const row = document.createElement('div');
-  row.className = 'ipc-msg';
-  row.innerHTML =
-    `<span class="dir ${dir}">${dir==='out'?'HOST→':'←GUEST'}</span>` +
-    `<span class="ts">${ts}</span>` +
-    `<span class="body">${esc(text)}</span>`;
-  ipcLog.appendChild(row);
-  ipcLog.scrollTop = ipcLog.scrollHeight;
-  const active = document.querySelector('.tab.active');
-  if (!active || active.dataset.tab !== 'ipc') { ipcUnread++; updateBadge(); }
+term.onData((data) => {
+  if (!emulator || mode !== 'linux') return;
+  touched = true;
+  for (const b of enc.encode(data)) emulator.s.send('serial0-input', b);
+});
+
+// Console output comes a byte at a time; hand it to xterm in batches (it decodes UTF-8).
+let outQueue = [];
+let flushTimer = 0;
+function queueOut(byte) {
+  outQueue.push(byte);
+  if (!flushTimer) flushTimer = setTimeout(flushOut, 8);
 }
-function esc(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-
-let serial1Buf = '';
-function onSerial1Char(ch) {
-  if (ch === '\n') {
-    const line = serial1Buf.trim();
-    serial1Buf = '';
-    if (line) logIpc('in', line);
-  } else serial1Buf += ch;
+function flushOut() {
+  flushTimer = 0;
+  if (!outQueue.length) return;
+  const bytes = Uint8Array.from(outQueue);
+  outQueue = [];
+  term.write(bytes);
 }
 
-// ── IPC send ─────────────────────────────────────────────────────────────────
-function sendIpc() {
-  const text = ipcInput.value.trim();
-  if (!text || !emulator) return;
-  logIpc('out', text);
-  const msg = text + '\n';
-  for (let i = 0; i < msg.length; i++) emulator.s.send('serial1-input', msg.charCodeAt(i));
-  ipcInput.value = '';
+// Types a command line into the Linux shell, as if the user had (Ctrl+U clears a half-typed line).
+function typeInTerminal(line) {
+  if (!emulator || mode !== 'linux') return;
+  for (const b of enc.encode('\x15' + line + '\r')) emulator.s.send('serial0-input', b);
 }
-ipcSend.addEventListener('click', sendIpc);
-ipcInput.addEventListener('keydown', e => { if (e.key === 'Enter') sendIpc(); });
+// True when the shell is waiting at its prompt (e.g. "~% "), not running something.
+function shellAtPrompt() {
+  const buf = term.buffer.active;
+  const line = buf.getLine(buf.baseY + buf.cursorY);
+  return !!line && /^\S*[#$%] /.test(line.translateToString(true) + ' ');
+}
 
-// ── Image URLs ───────────────────────────────────────────────────────────────
-// Determine base path for binary images.
-// When served via service worker the page URL is /(sw)/opt/apps/alpine-wasm/main.html,
-// but the binary images are static files under /public/mount/... not in the VFS.
-const _base = (function() {
-  let p = location.pathname;
-  p = p.substring(0, p.lastIndexOf('/') + 1);
-  // Strip /(sw)/ prefix → replace with /public/mount/ so image fetches hit static files
-  if (p.startsWith('/(sw)/')) p = '/public/mount' + p.slice('/(sw)'.length);
-  return p;
-})();
+// ── Status, overlay, status bar ──────────────────────────────────────────────
+function setState(kind, text) {
+  state = kind;
+  $('status-pill').className = 'status-pill ' + kind;
+  $('status-text').textContent = text;
+  document.body.dataset.state = kind;
+  updateBridgeUi();
+}
 
-// All images are served locally (same-origin, no CORS issues)
-const BIOS_URL    = _base + 'images/seabios.bin';
-const VGABIOS_URL = _base + 'images/vgabios.bin';
+function showOverlay({ icon, title, sub = '', progress = null, error = false }) {
+  const o = $('boot-overlay');
+  o.hidden = false;
+  $('panel-screen').classList.add('overlay-on');
+  o.classList.toggle('error', error);
+  $('boot-icon').textContent = icon;
+  $('boot-title').textContent = title;
+  $('boot-sub').textContent = sub;
+  $('boot-retry').hidden = !error;
+  const bar = $('boot-bar');
+  bar.hidden = error;
+  bar.classList.toggle('indeterminate', progress == null);
+  bar.firstElementChild.style.width = progress == null ? '' : Math.round(progress * 100) + '%';
+}
+function setOverlaySub(text, progress) {
+  $('boot-sub').textContent = text;
+  const bar = $('boot-bar');
+  bar.classList.toggle('indeterminate', progress == null);
+  bar.firstElementChild.style.width = progress == null ? '' : Math.round(progress * 100) + '%';
+}
+function hideOverlay() {
+  $('boot-overlay').hidden = true;
+  $('panel-screen').classList.remove('overlay-on');
+}
 
-// Buildroot Linux kernel with embedded initramfs (~5MB, same-origin)
-const LINUX_KERNEL = _base + 'images/buildroot-bzimage.bin';
+function fmtUptime(ms) {
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+setInterval(() => {
+  $('sb-uptime').textContent = state === 'running' && startedAt ? 'Up ' + fmtUptime(Date.now() - startedAt) : '';
+}, 1000);
 
-// KolibriOS floppy image (~1.4MB, same-origin)
-const KOLIBRI_IMG  = _base + 'images/kolibri.img';
-
-// ── Fetch helper ─────────────────────────────────────────────────────────────
-async function fetchBuf(url, label, progressCb) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`HTTP ${r.status}: ${url}`);
-  const total = parseInt(r.headers.get('content-length') || '0');
-  if (!total || !progressCb) return r.arrayBuffer();
-  // Stream with progress
-  const reader = r.body.getReader();
-  const chunks = [];
-  let received = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    progressCb(received, total, label);
+// ── Views ────────────────────────────────────────────────────────────────────
+let unread = 0;
+function activeTab() { return document.querySelector('#tabs .tab.active')?.dataset.tab; }
+function showTab(id) {
+  if (id === 'ipc' && mode !== 'linux') id = 'screen';
+  for (const t of document.querySelectorAll('#tabs .tab')) {
+    const on = t.dataset.tab === id;
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', String(on));
   }
-  const buf = new Uint8Array(received);
-  let off = 0;
-  for (const c of chunks) { buf.set(c, off); off += c.length; }
-  return buf.buffer;
+  for (const p of document.querySelectorAll('.panel')) p.classList.toggle('active', p.id === 'panel-' + id);
+  if (id === 'ipc') { unread = 0; updateBadge(); }
+  if (id === 'screen') requestAnimationFrame(() => { fitTerm(); fitScreen(); });
+}
+function updateBadge() {
+  const b = $('ipc-badge');
+  b.hidden = unread === 0;
+  b.textContent = unread > 99 ? '99+' : String(unread);
+}
+for (const t of document.querySelectorAll('#tabs .tab')) t.addEventListener('click', () => showTab(t.dataset.tab));
+
+function updateChrome() {
+  const os = OS[mode];
+  for (const b of document.querySelectorAll('#mode-btns .mode-btn')) {
+    const on = b.dataset.mode === mode;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', String(on));
+  }
+  $('screen-tab-icon').textContent = os.viewIcon;
+  $('screen-tab-label').textContent = os.view;
+  document.querySelector('#tabs .tab[data-tab="screen"]').title = os.view;
+  $('tab-ipc').hidden = mode !== 'linux';
+  $('terminal-wrap').hidden = mode !== 'linux';
+  $('vga-wrap').hidden = mode !== 'kolibri';
+  $('sb-os').textContent = os.spec;
+  $('sb-ram').textContent = '128 MB RAM';
+  for (const c of document.querySelectorAll('.cards .card')) c.querySelector('.current').hidden = c.dataset.os !== mode;
+  if (mode !== 'linux' && activeTab() === 'ipc') showTab('screen');
 }
 
-// ── Destroy current emulator ─────────────────────────────────────────────────
+// ── Confirm dialog ───────────────────────────────────────────────────────────
+function confirmDialog({ title, text, ok }) {
+  return new Promise((resolve) => {
+    const layer = $('dialog');
+    const prevFocus = document.activeElement;
+    $('dlg-title').textContent = title;
+    $('dlg-text').textContent = text;
+    $('dlg-ok').textContent = ok;
+    layer.hidden = false;
+    const done = (v) => {
+      layer.hidden = true;
+      $('dlg-ok').onclick = $('dlg-cancel').onclick = layer.onmousedown = null;
+      document.removeEventListener('keydown', onKey, true);
+      try { prevFocus && prevFocus.focus(); } catch (_) {}
+      resolve(v);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(document.activeElement !== $('dlg-cancel')); }
+    };
+    $('dlg-ok').onclick = () => done(true);
+    $('dlg-cancel').onclick = () => done(false);
+    layer.onmousedown = (e) => { if (e.target === layer) done(false); };
+    document.addEventListener('keydown', onKey, true);
+    $('dlg-ok').focus();
+  });
+}
+// Asks before throwing away a VM the user has worked in.
+function confirmLoss(title, text, ok) {
+  if (!touched || !emulator || state === 'error') return Promise.resolve(true);
+  return confirmDialog({ title, text, ok });
+}
+
+// ── Downloads ────────────────────────────────────────────────────────────────
+const stale = () => Object.assign(new Error('superseded'), { stale: true });
+async function download(urls, gen) {
+  const need = urls.filter((u) => !downloaded.has(u));
+  if (!need.length) return;
+  const got = new Map(need.map((u) => [u, 0]));
+  const total = new Map();
+  // One failed file cancels the rest, so their progress can't cover the error.
+  const ac = new AbortController();
+  const report = () => {
+    if (gen !== generation || ac.signal.aborted) return;
+    const g = [...got.values()].reduce((a, b) => a + b, 0);
+    const known = total.size === need.length && [...total.values()].every((t) => t > 0);
+    const t = known ? [...total.values()].reduce((a, b) => a + b, 0) : 0;
+    if (t) setOverlaySub(`Downloading · ${(Math.min(g, t) / MB).toFixed(1)} of ${(t / MB).toFixed(1)} MB`, Math.min(1, g / t));
+    else setOverlaySub(`Downloading · ${(g / MB).toFixed(1)} MB`, null);
+    $('status-text').textContent = t ? `Downloading ${Math.round(Math.min(1, g / t) * 100)}%` : 'Downloading';
+  };
+  await Promise.all(need.map(async (url) => {
+    const r = await fetch(url, { signal: ac.signal });
+    if (!r.ok) throw new Error(`Couldn't download ${url.split('/').pop()} (HTTP ${r.status}).`);
+    total.set(url, +r.headers.get('content-length') || 0);
+    if (!r.body) {
+      const buf = await r.arrayBuffer();
+      got.set(url, buf.byteLength);
+      downloaded.set(url, buf);
+      report();
+      return;
+    }
+    const reader = r.body.getReader();
+    const chunks = [];
+    let n = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (gen !== generation) { reader.cancel().catch(() => {}); throw stale(); }
+      chunks.push(value);
+      n += value.length;
+      got.set(url, n);
+      report();
+    }
+    const buf = new Uint8Array(n);
+    let off = 0;
+    for (const c of chunks) { buf.set(c, off); off += c.length; }
+    downloaded.set(url, buf.buffer);
+  })).catch((e) => { ac.abort(); throw e; });
+}
+// Each boot gets its own copy: the VM writes to its disks, and a restart must start clean.
+const fresh = (url) => downloaded.get(url).slice(0);
+// v86 calls this with its imports instead of fetching and compiling v86.wasm itself.
+const wasmFn = (imports) => wasmModule.then((m) => WebAssembly.instantiate(m, imports)).then((inst) => inst.exports);
+
+// ── Emulator lifecycle ───────────────────────────────────────────────────────
 function destroyEmulator() {
-  if (!emulator) return;
-  try { emulator.stop(); } catch(e){}
+  const emu = emulator;
   emulator = null;
-  booted = false;
+  if (!emu) return;
+  // v86's destroy (minified 'Ia') stops the CPU and removes its keyboard, mouse and screen
+  // handlers. Before the VM has started it would leave a half-built one running, so wait.
+  const kill = () => { try { Promise.resolve(emu.Ia()).catch(() => {}); } catch (_) {} };
+  if (emu.__started) kill();
+  else emu.s.register('emulator-started', kill);
 }
 
-// ── Boot: Linux mode ─────────────────────────────────────────────────────────
-async function bootLinux() {
+function watchStart(emu, gen) {
+  emu.s.register('emulator-started', () => {
+    emu.__started = true;
+    if (gen === generation) startedAt = Date.now();
+  });
+  setTimeout(() => {
+    if (gen === generation && !emu.__started) fail(new Error("The emulator didn't start. Reload the window to try again."));
+  }, 30000);
+}
+
+async function boot() {
+  const gen = ++generation;
+  destroyEmulator();
+  touched = false;
+  startedAt = 0;
+  outQueue = [];
+  resetBridge();
+  updateChrome();
+  const os = OS[mode];
   term.reset();
-  term.writeln('\x1b[90m╔══════════════════════════════════════╗\x1b[0m');
-  term.writeln('\x1b[90m║\x1b[0m  \x1b[34mAlpine WASM\x1b[0m — buildroot Linux      \x1b[90m║\x1b[0m');
-  term.writeln('\x1b[90m╚══════════════════════════════════════╝\x1b[0m');
-  term.writeln('');
-
-  setStatus('booting', 'Fetching images…');
-  sbOs.textContent = 'x86 · buildroot Linux';
-
-  let bios, vgabios, kernel;
+  $('screen_container').style.visibility = 'hidden';
+  $('vga-hint').hidden = true;
+  const cached = FILES[mode].every((u) => downloaded.has(u));
+  showOverlay({ icon: os.icon, title: `Starting ${os.label}`, sub: cached ? 'Booting' : 'Downloading', progress: cached ? null : 0 });
+  setState('loading', cached ? 'Booting' : 'Downloading');
   try {
-    [bios, vgabios] = await Promise.all([
-      fetchBuf(BIOS_URL,    'BIOS'),
-      fetchBuf(VGABIOS_URL, 'VGA BIOS'),
-    ]);
-    kernel = await fetchBuf(LINUX_KERNEL, 'kernel',
-      (r,t,l) => t > 0 && term.writeln(`\x1b[90m  ${l}: ${(r/1024/1024).toFixed(1)} / ${(t/1024/1024).toFixed(1)} MB\x1b[0m`)
-    );
-  } catch(e) {
-    term.writeln(`\n\x1b[31mFetch error: ${e.message}\x1b[0m`);
-    setStatus('', 'Error'); dot.style.background='var(--rd)'; return;
+    await download(FILES[mode], gen);
+    if (gen !== generation) return;
+    if (!wasmModule) {
+      wasmModule = WebAssembly.compile(downloaded.get(IMG.wasm));
+      wasmModule.catch(() => { wasmModule = null; });
+    }
+    await wasmModule;
+    if (gen !== generation) return;
+    setState('booting', 'Booting');
+    setOverlaySub('Booting', null);
+    if (mode === 'linux') startLinux(gen); else startKolibri(gen);
+  } catch (e) {
+    if (gen === generation && !e.stale) fail(e);
   }
+}
 
-  term.writeln('\n\x1b[32mImage loaded. Booting…\x1b[0m\n');
-  setStatus('booting', 'Booting Linux…');
-
-  // copy.sh's minified v86_all.js uses internal minified option names (not npm v86 public names)
-  emulator = new V86({
-    Mj              : _base + 'images/v86.wasm',  // wasm_path
-    K               : 128 * 1024 * 1024,           // memory_size
-    La              : 8   * 1024 * 1024,           // vga_memory_size
-    Rb              : { buffer: bios },             // bios
-    ye              : { buffer: vgabios },          // vga_bios
-    hc              : { buffer: kernel },           // bzimage
-    ic              : 'tsc=reliable mitigations=off random.trust_cpu=on console=ttyS0', // cmdline
-    Xm              : true,                         // disable DOM keyboard handler — we use xterm→serial0
-    ak              : true,                         // autostart
+function fail(err) {
+  destroyEmulator();
+  setState('error', 'Error');
+  showOverlay({
+    icon: 'error', error: true,
+    title: `Couldn't start ${OS[mode].label}`,
+    sub: (err && err.message) || String(err),
   });
+}
 
-  // copy.sh build uses emulator.s (bus) for events instead of add_listener
-  // serial0-output-byte fires with a byte value (not char)
-  emulator.s.register('serial0-output-byte', byte => term.write(String.fromCharCode(byte)));
-  emulator.s.register('serial1-output-byte', byte => onSerial1Char(String.fromCharCode(byte)));
-  term.onData(data => { for (let i=0;i<data.length;i++) emulator.s.send('serial0-input', data.charCodeAt(i)); });
+// ── Linux ────────────────────────────────────────────────────────────────────
+// The prompt is "\W% " ("~% "); also accept #, $, > and a login prompt. Checked once the
+// console has been quiet for a moment, so a boot line that ends in "%" can't count.
+const PROMPT_RE = /(login:|[#$%>]) ?$/;
+const plain = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
+// The image's init prints lines meant for copy.sh's setup (a host9p share in /mnt and a
+// network), neither of which exists here. Its output is held back until the prompt, which
+// then follows this line. If no prompt comes, everything it printed is shown.
+const LINUX_BANNER = '\x1b[2mBuildroot Linux 5.6 (i686) · 128 MB RAM · no network, nothing is saved\x1b[0m\r\n\r\n';
+const SHOW_BOOT_LOG_AFTER = 20000;
 
-  // Detect ready
-  let bootLog = '';
-  emulator.s.register('serial0-output-byte', byte => {
-    if (booted) return;
-    bootLog += String.fromCharCode(byte);
-    if (bootLog.length > 30000) bootLog = bootLog.slice(-5000);
-    if (/login:\s*$|#\s*$|\$\s*$/.test(bootLog)) { booted = true; onLinuxReady(); }
+function startLinux(gen) {
+  // copy.sh's build takes its minified option names (the npm package's names in comments).
+  const emu = emulator = new V86({
+    mn: wasmFn,                                 // wasm_fn
+    K: 128 * MB,                                // memory_size
+    La: 8 * MB,                                 // vga_memory_size
+    Rb: { buffer: fresh(IMG.bios) },            // bios
+    ye: { buffer: fresh(IMG.vgabios) },         // vga_bios
+    hc: { buffer: fresh(IMG.kernel) },          // bzimage
+    ic: 'tsc=reliable mitigations=off random.trust_cpu=on console=ttyS0', // cmdline
+    uf: true,                                   // uart1: COM2, /dev/ttyS1, the Bridge
+    Xm: true,                                   // disable_keyboard: input goes xterm → COM1
+    Ym: true,                                   // disable_mouse: the page stays clickable
+    ak: true,                                   // autostart
   });
-
-  fitTerm();
+  watchStart(emu, gen);
+  let tail = '';
+  let quiet = 0;
+  let held = [];        // console bytes until the prompt; null once they go straight to xterm
+  const showHeld = () => {
+    if (!held) return;
+    for (const b of held) queueOut(b);
+    held = null;
+  };
+  setTimeout(() => {
+    if (gen !== generation || !held || state === 'error') return;
+    showHeld();
+    hideOverlay();
+  }, SHOW_BOOT_LOG_AFTER);
+  emu.s.register('serial0-output-byte', (byte) => {
+    if (gen !== generation) return;
+    if (held) held.push(byte); else queueOut(byte);
+    if (state === 'running') return;
+    tail = (tail + String.fromCharCode(byte)).slice(-200);
+    clearTimeout(quiet);
+    quiet = setTimeout(() => {
+      if (gen !== generation || state === 'running' || !PROMPT_RE.test(plain(tail))) return;
+      if (held) {
+        const nl = held.lastIndexOf(10);
+        term.write(LINUX_BANNER);
+        term.write(Uint8Array.from(held.slice(nl + 1)));
+        held = null;
+      }
+      onLinuxReady();
+    }, 250);
+  });
+  emu.s.register('serial1-output-byte', (byte) => { if (gen === generation) onSerial1Byte(byte); });
 }
 
 function onLinuxReady() {
-  setStatus('ready', 'Ready');
-  document.getElementById('btn-setup-bridge').disabled = false;
-  document.getElementById('btn-setup-node').disabled   = false;
-  ipcInput.disabled = false;
-  ipcSend.disabled  = false;
+  hideOverlay();
+  setState('running', 'Running');
+  if (activeTab() === 'screen') requestAnimationFrame(() => term.focus());
 }
 
-// ── Boot: KolibriOS mode ─────────────────────────────────────────────────────
-async function bootKolibri() {
-  vgaLoading.style.display = 'flex';
-  screenCont.style.visibility = 'hidden';
-  vgaHint.style.opacity = '0';
-  vgaLoadingText.textContent = 'Fetching BIOS…';
-  setStatus('booting', 'Fetching images…');
-  sbOs.textContent = 'x86 · KolibriOS';
+// ── KolibriOS ────────────────────────────────────────────────────────────────
+let screenSize = null;
+function startKolibri(gen) {
+  const cont = $('screen_container');
+  screenSize = null;
+  const emu = emulator = new V86({
+    mn: wasmFn,                                 // wasm_fn
+    K: 128 * MB,                                // memory_size
+    La: 8 * MB,                                 // vga_memory_size
+    screen: { Rc: cont },                       // screen_container
+    Rb: { buffer: fresh(IMG.bios) },            // bios
+    ye: { buffer: fresh(IMG.vgabios) },         // vga_bios
+    ea: { buffer: fresh(IMG.kolibri) },         // fda
+    ak: true,                                   // autostart
+  });
+  watchStart(emu, gen);
+  const shown = () => {
+    if (gen !== generation || state === 'running' || state === 'error') return;
+    cont.style.visibility = 'visible';
+    $('vga-hint').hidden = false;
+    hideOverlay();
+    setState('running', 'Running');
+    requestAnimationFrame(fitScreen);
+  };
+  // [width, height, bpp]: bpp > 0 is graphics mode, which means the desktop is coming up.
+  emu.s.register('screen-set-size', (dims) => {
+    if (gen !== generation || !dims || !dims[2]) return;
+    screenSize = [dims[0], dims[1]];
+    requestAnimationFrame(fitScreen);
+    shown();
+  });
+  setTimeout(shown, 8000);
+}
 
-  let bios, vgabios, koliImg;
-  try {
-    vgaLoadingText.textContent = 'Fetching BIOS…';
-    [bios, vgabios] = await Promise.all([
-      fetchBuf(BIOS_URL, 'BIOS'),
-      fetchBuf(VGABIOS_URL, 'VGA BIOS'),
-    ]);
-    vgaLoadingText.textContent = 'Fetching KolibriOS image…';
-    koliImg = await fetchBuf(KOLIBRI_IMG, 'kolibrios.img',
-      (r, t, l) => { vgaLoadingText.textContent = `KolibriOS: ${(r/1024).toFixed(0)} / ${(t/1024).toFixed(0)} KB`; }
-    );
-  } catch(e) {
-    vgaLoadingText.textContent = 'Error: ' + e.message;
-    setStatus('', 'Error'); dot.style.background='var(--rd)'; return;
+// Scales the VM's screen to the space there is, keeping its shape.
+function fitScreen() {
+  if (mode !== 'kolibri') return;
+  const canvas = $('screen_container').querySelector('canvas');
+  const w = (screenSize && screenSize[0]) || canvas.width;
+  const h = (screenSize && screenSize[1]) || canvas.height;
+  const wrap = $('vga-wrap');
+  if (!w || !h || !wrap.clientWidth) return;
+  const hint = $('vga-hint').hidden ? 0 : 40;
+  const s = Math.min((wrap.clientWidth - 32) / w, (wrap.clientHeight - 32 - hint) / h, 2);
+  if (s <= 0) return;
+  canvas.style.width = Math.floor(w * s) + 'px';
+  canvas.style.height = Math.floor(h * s) + 'px';
+}
+new ResizeObserver(() => fitScreen()).observe($('vga-wrap'));
+for (const ev of ['pointerdown', 'wheel']) $('screen-frame').addEventListener(ev, () => { if (mode === 'kolibri') touched = true; }, { passive: true });
+window.addEventListener('keydown', (e) => {
+  if (mode === 'kolibri' && state === 'running' && $('dialog').hidden && !e.target.closest?.('input')) touched = true;
+});
+
+// ── Bridge (COM2, /dev/ttyS1) ────────────────────────────────────────────────
+// A responder in the VM reads lines from /dev/ttyS1, runs each as a command and writes the
+// output back, then "[exit N]". It is typed into the terminal, so the user sees what runs.
+const RESPONDER = 'stty -F /dev/ttyS1 raw -echo && ( (echo "[bridge ready]"; while IFS= read -r l; do sh -c "$l" </dev/null 2>&1; echo "[exit $?]"; done) </dev/ttyS1 >/dev/ttyS1 & )';
+const MAX_MESSAGES = 400;
+let responder = 'off';   // off | starting | on
+let awaiting = false;    // a command was sent to the responder and its "[exit N]" hasn't come
+let current = null;      // the guest message that following lines join
+let lastGuestAt = 0;
+let lineBytes = [];
+const sent = [];
+let sentIndex = 0;
+
+function resetBridge() {
+  responder = 'off';
+  awaiting = false;
+  current = null;
+  lineBytes = [];
+  unread = 0;
+  updateBadge();
+  for (const el of [...$('ipc-log').children]) if (el.id !== 'ipc-empty') el.remove();
+  $('ipc-empty').hidden = false;
+  updateBridgeUi();
+}
+
+function updateBridgeUi() {
+  const live = mode === 'linux' && state === 'running' && !!emulator;
+  const tag = $('bridge-state');
+  tag.textContent = !live ? (mode === 'linux' ? 'Waiting for Linux' : 'Linux only')
+    : responder === 'on' ? 'Responder running' : 'Listening';
+  tag.classList.toggle('on', live);
+  const btn = $('btn-setup-bridge');
+  btn.disabled = !live || responder !== 'off';
+  btn.lastElementChild.textContent = responder === 'starting' ? 'Starting…' : 'Start responder';
+  $('bridge-actions').hidden = live && responder === 'on';
+  $('ipc-chips').hidden = !(live && responder === 'on');
+  $('ipc-input').disabled = !live;
+  $('ipc-send').disabled = !live;
+  $('btn-try-guest').disabled = !live;
+  $('ipc-input').placeholder = responder === 'on' ? 'Command to run in the VM, e.g. uname -a' : 'Message for /dev/ttyS1';
+}
+
+function timeNow() {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+function scrollLog() {
+  const log = $('ipc-log');
+  log.scrollTop = log.scrollHeight;
+}
+function trimLog() {
+  const log = $('ipc-log');
+  while (log.children.length > MAX_MESSAGES + 1) {
+    const first = [...log.children].find((el) => el.id !== 'ipc-empty');
+    if (!first) break;
+    first.remove();
   }
+}
+function addMsg(dir, text) {
+  $('ipc-empty').hidden = true;
+  const el = document.createElement('div');
+  el.className = 'msg ' + dir;
+  const meta = document.createElement('div');
+  meta.className = 'msg-meta';
+  const who = document.createElement('span');
+  who.textContent = dir === 'out' ? 'You' : 'VM';
+  const ts = document.createElement('span');
+  ts.textContent = timeNow();
+  meta.append(who, ts);
+  const body = document.createElement('pre');
+  body.className = 'msg-body';
+  body.textContent = text;
+  el.append(meta, body);
+  el._lines = [text];
+  $('ipc-log').appendChild(el);
+  trimLog();
+  scrollLog();
+  if (dir === 'in' && activeTab() !== 'ipc') { unread++; updateBadge(); }
+  return el;
+}
+function note(text, warn) {
+  $('ipc-empty').hidden = true;
+  const el = document.createElement('div');
+  el.className = 'note' + (warn ? ' warn' : '');
+  el.textContent = text;
+  $('ipc-log').appendChild(el);
+  trimLog();
+  scrollLog();
+}
+// A single guest line that is JSON reads better indented.
+function prettyJson(text) {
+  const t = text.trim();
+  if (!/^[[{]/.test(t)) return null;
+  try { const v = JSON.parse(t); return v && typeof v === 'object' ? JSON.stringify(v, null, 2) : null; } catch (_) { return null; }
+}
 
-  vgaLoadingText.textContent = 'Starting emulator…';
-  setStatus('booting', 'Booting KolibriOS…');
+function onSerial1Byte(byte) {
+  if (byte === 13) return;
+  if (byte !== 10) {
+    lineBytes.push(byte);
+    if (lineBytes.length < 8192) return;
+  }
+  const line = new TextDecoder().decode(Uint8Array.from(lineBytes));
+  lineBytes = [];
+  onGuestLine(line);
+}
 
-  // copy.sh's minified v86_all.js uses internal minified option names
-  emulator = new V86({
-    Mj              : _base + 'images/v86.wasm',   // wasm_path
-    K               : 128 * 1024 * 1024,            // memory_size
-    La              : 8   * 1024 * 1024,            // vga_memory_size
-    screen          : { Rc: screenCont },            // screen_container
-    Rb              : { buffer: bios },              // bios
-    ye              : { buffer: vgabios },           // vga_bios
-    ea              : { buffer: koliImg },           // fda
-    ak              : true,                          // autostart
-  });
-  window.dbgEmu = emulator;
+function onGuestLine(line) {
+  if (line === '[bridge ready]') {
+    responder = 'on';
+    updateBridgeUi();
+    note('Responder running. Each line you send runs as a shell command in the VM.');
+    return;
+  }
+  const exit = /^\[exit (\d+)\]$/.exec(line);
+  if (exit && responder === 'on') {
+    const msg = awaiting && current ? current : addMsg('in', '');
+    if (msg._lines.length === 1 && msg._lines[0] === '') {
+      msg.querySelector('.msg-body').textContent = 'no output';
+      msg.querySelector('.msg-body').classList.add('muted');
+    }
+    const code = +exit[1];
+    const tag = document.createElement('span');
+    tag.className = 'exit ' + (code === 0 ? 'ok' : 'bad');
+    tag.textContent = 'exit ' + code;
+    msg.querySelector('.msg-meta').appendChild(tag);
+    awaiting = false;
+    current = null;
+    scrollLog();
+    return;
+  }
+  const now = Date.now();
+  if (current && (awaiting || now - lastGuestAt < 150) && current._lines.length < 2000) {
+    current._lines.push(line);
+    current.querySelector('.msg-body').textContent = current._lines.join('\n');
+    scrollLog();
+  } else {
+    current = addMsg('in', line);
+    if (!awaiting) {
+      const pretty = prettyJson(line);
+      if (pretty) current.querySelector('.msg-body').textContent = pretty;
+    }
+  }
+  lastGuestAt = now;
+}
 
-  // copy.sh build fires 'screen-set-size' with [width, height, bpp]; bpp > 0 = graphics mode
-  emulator.s.register('screen-set-size', dims => {
-    if (!dims[2]) return;  // text mode, not graphics
-    vgaLoading.style.display = 'none';
-    screenCont.style.visibility = 'visible';
-    setTimeout(() => { vgaHint.style.opacity = '1'; }, 500);
-    if (!booted) { booted = true; setStatus('ready', 'Running'); }
-  });
+function sendLine(raw) {
+  const text = String(raw).replace(/[\r\n]+/g, ' ').trim();
+  if (!text || !emulator || mode !== 'linux' || state !== 'running') return false;
+  touched = true;
+  addMsg('out', text);
+  if (responder === 'on') { awaiting = true; current = null; }
+  for (const b of enc.encode(text + '\n')) emulator.s.send('serial1-input', b);
+  if (sent[sent.length - 1] !== text) sent.push(text);
+  sentIndex = sent.length;
+  return true;
+}
 
-  // Fallback: hide loader after 8s regardless
+$('ipc-send').addEventListener('click', () => {
+  if (sendLine($('ipc-input').value)) $('ipc-input').value = '';
+  $('ipc-input').focus();
+});
+$('ipc-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (sendLine(e.target.value)) e.target.value = '';
+  } else if (e.key === 'ArrowUp' && sent.length) {
+    e.preventDefault();
+    sentIndex = Math.max(0, sentIndex - 1);
+    e.target.value = sent[sentIndex];
+  } else if (e.key === 'ArrowDown' && sent.length) {
+    e.preventDefault();
+    sentIndex = Math.min(sent.length, sentIndex + 1);
+    e.target.value = sent[sentIndex] || '';
+  }
+});
+for (const chip of document.querySelectorAll('#ipc-chips .chip')) chip.addEventListener('click', () => sendLine(chip.dataset.cmd));
+$('ipc-clear').addEventListener('click', () => {
+  for (const el of [...$('ipc-log').children]) if (el.id !== 'ipc-empty') el.remove();
+  $('ipc-empty').hidden = false;
+  current = null;
+});
+
+function runInShell(line, what) {
+  if (!shellAtPrompt()) {
+    note(`The terminal is busy, so ${what} didn't start. Finish what's running there (Ctrl+C), then try again.`, true);
+    return false;
+  }
+  touched = true;
+  typeInTerminal(line);
+  return true;
+}
+$('btn-setup-bridge').addEventListener('click', () => {
+  if (responder !== 'off') return;
+  if (!runInShell(RESPONDER, 'the responder')) return;
+  responder = 'starting';
+  updateBridgeUi();
+  note('Starting the responder in the terminal…');
   setTimeout(() => {
-    if (vgaLoading.style.display !== 'none') {
-      vgaLoading.style.display = 'none';
-      screenCont.style.visibility = 'visible';
-      vgaHint.style.opacity = '1';
-      if (!booted) { booted = true; setStatus('ready', 'Running'); }
+    if (responder === 'starting') {
+      responder = 'off';
+      updateBridgeUi();
+      note("The responder didn't answer. Check the terminal for errors.", true);
     }
   }, 8000);
-}
+});
+$('btn-try-guest').addEventListener('click', () => {
+  runInShell('echo "hello from $(uname -n), $(date +%T)" > /dev/ttyS1', 'the command');
+});
 
-// ── Mode switching ───────────────────────────────────────────────────────────
-function applyMode(mode) {
-  currentMode = mode;
-  destroyEmulator();
-
-  // Reset IPC UI
-  ipcInput.disabled = true;
-  ipcSend.disabled  = true;
-  document.getElementById('btn-setup-bridge').disabled = true;
-  document.getElementById('btn-setup-node').disabled   = true;
-
-  // Update mode buttons
-  document.querySelectorAll('.mode-btn').forEach(b => {
-    b.classList.toggle('active', b.dataset.mode === mode);
-  });
-
-  if (mode === 'linux') {
-    // Show xterm, hide VGA — use style.display because #vga-wrap{display:flex} beats [hidden]
-    termWrap.style.display = 'flex';
-    vgaWrap.style.display  = 'none';
-    tabIpc.classList.remove('hidden');
-    document.querySelector('.tab[data-tab="screen"]').textContent = '⌨ Terminal';
-    document.getElementById('topbar-logo').textContent = '🐧';
-    document.getElementById('topbar-title').textContent = 'Alpine WASM';
-    document.getElementById('topbar-sub').textContent   = 'Linux in WebAssembly · v86';
-    sbRam.textContent = 'RAM: 128 MB';
+// ── Toolbar ──────────────────────────────────────────────────────────────────
+for (const b of document.querySelectorAll('#mode-btns .mode-btn')) {
+  b.addEventListener('click', async () => {
+    const next = b.dataset.mode;
+    if (next === mode) return;
+    const ok = await confirmLoss(
+      `Switch to ${OS[next].label}?`,
+      `${OS[mode].label} shuts down, and whatever you did in it is lost.`,
+      'Switch');
+    if (!ok || next === mode) return;
+    mode = next;
     showTab('screen');
-    bootLinux();
-  } else {
-    // Show VGA, hide xterm
-    termWrap.style.display = 'none';
-    vgaWrap.style.display  = 'flex';
-    tabIpc.classList.add('hidden');
-    if (document.querySelector('.tab.active')?.dataset.tab === 'ipc') showTab('screen');
-    document.querySelector('.tab[data-tab="screen"]').textContent = '🖥 Screen';
-    document.getElementById('topbar-logo').textContent = '🌸';
-    document.getElementById('topbar-title').textContent = 'KolibriOS';
-    document.getElementById('topbar-sub').textContent   = 'Graphical OS in WebAssembly · v86';
-    sbRam.textContent = 'RAM: 128 MB';
-    showTab('screen');
-    bootKolibri();
-  }
-}
-
-const sbRam = document.getElementById('sb-ram');
-
-document.querySelectorAll('.mode-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    if (btn.dataset.mode === currentMode) return;
-    applyMode(btn.dataset.mode);
-  });
-});
-
-document.getElementById('btn-restart').addEventListener('click', () => {
-  applyMode(currentMode);
-});
-
-// ── Bridge injection (Linux only) ─────────────────────────────────────────────
-const BRIDGE_SH = `cat > /root/bridge.sh << 'EOF'\n#!/bin/sh\necho '{"status":"bridge_started"}' > /dev/ttyS1\nwhile IFS= read -r line < /dev/ttyS1; do\n  [ -z "$line" ] && continue\n  ts=$(date +%s 2>/dev/null || echo 0)\n  echo '{"ok":true,"echo":"'\"$line\"'","ts":'"$ts"'}' > /dev/ttyS1\ndone\nEOF\nchmod +x /root/bridge.sh`;
-
-function typeToTerminal(text) {
-  return new Promise(resolve => {
-    const lines = text.split('\n');
-    let li = 0;
-    function nextLine() {
-      if (li >= lines.length) { resolve(); return; }
-      const line = lines[li++];
-      let ci = 0;
-      function nextChar() {
-        if (ci >= line.length) {
-          setTimeout(() => { emulator.s.send('serial0-input',13); setTimeout(nextLine, 100); }, 30);
-          return;
-        }
-        emulator.s.send('serial0-input',line.charCodeAt(ci++));
-        setTimeout(nextChar, 10);
-      }
-      nextChar();
-    }
-    nextLine();
+    boot();
   });
 }
-
-document.getElementById('btn-setup-bridge').addEventListener('click', async function() {
-  this.disabled = true; this.textContent = 'Injecting…';
-  await typeToTerminal(BRIDGE_SH);
-  await new Promise(r => setTimeout(r, 600));
-  await typeToTerminal('/root/bridge.sh &');
-  this.textContent = '✓ Bridge running';
-  showTab('screen');
+$('btn-restart').addEventListener('click', async () => {
+  const ok = await confirmLoss(
+    `Restart ${OS[mode].label}?`,
+    'The VM boots again from the start, and whatever you did in it is lost.',
+    'Restart');
+  if (ok) boot();
 });
+$('boot-retry').addEventListener('click', () => boot());
 
-document.getElementById('btn-setup-node').addEventListener('click', async function() {
-  this.disabled = true; this.textContent = 'Checking…';
-  await typeToTerminal('which node 2>/dev/null || echo "not found; try: apk add nodejs-current"');
-  this.textContent = '✓ Done';
-  showTab('screen');
-});
+// For tests and debugging: read-only view of the page state.
+window.__alpine = {
+  get mode() { return mode; },
+  get state() { return state; },
+  get responder() { return responder; },
+  get emulator() { return emulator; },
+  term,
+};
 
-// ── Start ─────────────────────────────────────────────────────────────────────
-applyMode('linux');
+// ── Start ────────────────────────────────────────────────────────────────────
+boot();
 
 })();
 </script>

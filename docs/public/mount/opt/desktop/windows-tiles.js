@@ -34,6 +34,26 @@ const readDir = () => {
         }))
     } catch (_) { return [] }
 }
+// Re-reads the desktop folder when it changes: at once when a change is announced
+// ('vfs:changed' on the top window, e.g. a Delete here or in Files), and every 2 s for
+// changes nobody announces (Terminal, an app saving to the desktop). It re-renders only
+// when the listing differs.
+const sameListing = (a, b) => a.length === b.length && a.every((f, i) => f.name === b[i].name && f.type === b[i].type)
+const touchesDesktop = (p) => typeof p !== 'string' || p === DESKTOP_DIR ||
+    p.slice(0, p.lastIndexOf('/')) === DESKTOP_DIR || DESKTOP_DIR.startsWith(p === '/' ? '/' : p + '/')
+const useDesktopFiles = () => {
+    const [files, setFiles] = React.useState(readDir)
+    React.useEffect(() => {
+        const refresh = () => setFiles(prev => { const next = readDir(); return sameListing(prev, next) ? prev : next })
+        const onChanged = (e) => { if (touchesDesktop(e && e.detail && e.detail.path)) refresh() }
+        const top = window.top
+        top.addEventListener('vfs:changed', onChanged)
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') refresh() }, 2000)
+        return () => { top.removeEventListener('vfs:changed', onChanged); clearInterval(timer) }
+    }, [])
+    return files
+}
+
 const readOrder = () => { try { return JSON.parse(platform.host.getFS().readFileSync(ORDER_PATH, 'utf-8')) } catch { return [] } }
 const saveOrder = (names) => { try { platform.host.getFS().writeFileSync(ORDER_PATH, JSON.stringify(names)) } catch (_) {} }
 const readSettings = () => { try { return JSON.parse(platform.host.getFS().readFileSync(SETTINGS_PATH, 'utf-8')) } catch { return {} } }
@@ -45,7 +65,7 @@ const listeners = new Set()
 const notify = () => listeners.forEach(cb => cb())
 
 const TilesGrid = ({ onOpen, onContextMenu }) => {
-    const [files, setFiles] = React.useState(readDir)
+    const files = useDesktopFiles()
     const [order, setOrder] = React.useState(readOrder)
     const [, forceRender] = React.useReducer(x => x + 1, 0)
     const dragSrc = React.useRef(null)
@@ -109,7 +129,7 @@ const CSS = `
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--wt-size, 96px));
   grid-auto-rows: var(--wt-size, 96px);
-  gap: 8px; padding: 12px; height: 100%; overflow: auto; align-content: start;
+  gap: 8px; padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; align-content: start;
 }
 .wt-tile {
   position: relative; border-radius: 4px; cursor: pointer; user-select: none;

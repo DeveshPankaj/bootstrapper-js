@@ -11,6 +11,23 @@ export const ListDirComponent = ({ dir, openFile, showFileActions, customClass }
 
     dir ??= DESKTOP_PATH;
 
+    // The listing below is read on every render: render again when the folder changes,
+    // at once on 'vfs:changed' (a Delete here or in Files) and every 2 s for changes
+    // nobody announces. Same as the /opt/desktop variants' useDesktopFiles.
+    // `shown` is the listing this render read (set below, next to the read), so a change
+    // between a render and the effect is still noticed.
+    const [, setListing] = React.useState('')
+    const shown = React.useRef('')
+    React.useEffect(() => {
+        const readNames = () => { try { return (platform.host.getFS().readdirSync(dir!, {}) as string[]).join('\n') } catch { return '' } }
+        const check = () => { const now = readNames(); if (now !== shown.current) setListing(now) }
+        check()
+        const top = window.top ?? window
+        top.addEventListener('vfs:changed', check)
+        const timer = setInterval(check, 2000)
+        return () => { top.removeEventListener('vfs:changed', check); clearInterval(timer) }
+    }, [dir])
+
     const extIconMap: Record<string, string> = {
         '.js': '/(sw)/usr/share/icons/js-icon.png',
         '.ts': '/(sw)/usr/share/icons/ts-icon.png',
@@ -52,7 +69,9 @@ export const ListDirComponent = ({ dir, openFile, showFileActions, customClass }
     ])
 
     const fs = platform.host.getFS()
-    const ls: Array<FileType> = fs.readdirSync(dir, {}).map(x => ({
+    const names = fs.readdirSync(dir, {}) as string[]
+    shown.current = names.join('\n')
+    const ls: Array<FileType> = names.map(x => ({
         name: x as string,
         path: `${dir}/${x}`,
         type: fs.statSync(`${dir}/${x}`).isDirectory() ? 'dir' : 'file',
@@ -132,14 +151,22 @@ export const ListDirComponent = ({ dir, openFile, showFileActions, customClass }
 
             // background: #3e3e3e;
         }
-        .${DESKTOP_CONTAINER_CLASS} {
-            display: contents;
-        }
-
-        .desktop-icons{
-            flex-direction: column;
-            width: min-content;
+        /* Fills columns top to bottom within the desktop's height, and scrolls sideways
+           once the columns run out (a column-wrap flexbox wouldn't widen for its extra
+           columns, so they were clipped). */
+        .desktop-icons {
+            box-sizing: border-box;
+            display: grid;
+            grid-auto-flow: column;
+            grid-template-rows: repeat(auto-fill, 6rem);
+            grid-auto-columns: 6rem;
+            gap: .5rem;
+            width: max-content;
+            max-width: 100%;
             height: 100%;
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
         }
 
         .${DESKTOP_CONTAINER_CLASS}-files .file[data-ext] {
@@ -190,7 +217,7 @@ export const ListDirComponent = ({ dir, openFile, showFileActions, customClass }
                         style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', alignItems: 'center' }}
                     >
                         <div className={`file`} data-ext={file.meta.ext} style={{ backgroundImage: `url('${file.type === 'file' && imageExtensions.has(file.meta.ext as string) ? `/(sw)${file.path}` : extIconMap[file.meta.ext as string] ?? extIconMap['']}')`, backgroundRepeat: 'no-repeat', backgroundSize: 'cover', backgroundPosition: 'center center' }} onContextMenu={ev => rightClickHandler(file, ev)}></div>
-                        <span style={{ color: 'black', mixBlendMode: 'difference', overflow: 'hidden', maxWidth: '8rem', textOverflow: 'ellipsis', filter: 'contrast(0)' }}>{file.name}</span>
+                        <span style={{ color: 'black', mixBlendMode: 'difference', overflow: 'hidden', maxWidth: '6rem', whiteSpace: 'nowrap', textOverflow: 'ellipsis', filter: 'contrast(0)' }}>{file.name}</span>
                     </div>
                 ))
             }

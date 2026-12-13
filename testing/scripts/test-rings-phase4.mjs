@@ -69,16 +69,16 @@ const iframeResult = await page.evaluate(async () => {
 });
 console.log('model-builder iframe:', JSON.stringify(iframeResult));
 
-// ── 5. Open snake-game — check its process too ───────────────────────────────
-await page.evaluate(() => window.platform.host.callCommand('ui.snake-game'));
+// ── 5. Open snake-lstm — check its process too ───────────────────────────────
+await page.evaluate(() => window.platform.host.callCommand('ui.snake-lstm'));
 await page.waitForTimeout(1500);
 
 const processesAfter = await page.evaluate(() => {
   try { return window.platform.host.getProcessManager().list().map(p => ({ pid: p.pid, id: p.id })); }
   catch (_) { return []; }
 });
-const snakeProc = processesAfter.find(p => p.id === 'ui.snake-game');
-console.log('snake-game process spawned:', snakeProc ? `pid=${snakeProc.pid}` : 'MISSING');
+const snakeProc = processesAfter.find(p => p.id === 'ui.snake-lstm');
+console.log('snake-lstm process spawned:', snakeProc ? `pid=${snakeProc.pid}` : 'MISSING');
 console.log('Total processes:', processesAfter.length);
 
 await page.screenshot({ path: `${SHOT}/rings-multi-windows.png` });

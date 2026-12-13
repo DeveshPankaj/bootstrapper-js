@@ -2,8 +2,8 @@
 // and file-supplied labels are rendered as text by every viewer/tool that used templated
 // innerHTML: audio-player playlist, fs-inspector tree + breadcrumb, all six docks, vector-store
 // VFS/upload lists, ts-ide + cpp-ide sidebars (were inline onclick="f('<name>')"), colleps tile
-// sets, model-builder dataset modal, ai-dom-lens VFS browser, snake-cnn3d checkpoints and the
-// sqlite-charts desktop widget legend. Each section plants a hostile name, opens the app the
+// sets, model-builder dataset modal, ai-dom-lens VFS browser and the sqlite-charts desktop
+// widget legend. Each section plants a hostile name, opens the app the
 // normal way, checks the name shows up as literal text, that a `__pwned*` sentinel stays unset,
 // and that the app's main action still works.
 //
@@ -228,18 +228,6 @@ try {
     check('ai-dom-lens: hostile extension listed as text', !!types && types.some((t) => t.startsWith('<IMG')), types);
     await sleep(500);
     check('ai-dom-lens: nothing ran', await page.evaluate(() => window.__PWNED_ADL === undefined));
-  });
-
-  // ── snake-cnn3d: checkpoint with non-numeric layer sizes ────────────────────────────
-  await section('snake-cnn3d', async () => {
-    const cp = { layers: [{ type: 'conv3d', filters: A('cnn1'), kernel: 3, activation: 'relu' }, { type: 'dense', units: A('cnn2'), activation: 'relu' }], genome: [], settings: {} };
-    await writeFiles(page, { '/home/user1/.local/share/snake-cnn3d/checkpoint.json': JSON.stringify(cp) });
-    await openApp(page, 'ui.snake-cnn3d');
-    const f = await findFrame(page, { urlPart: 'snake-cnn3d/main.html', selector: '#filters-0', timeout: 30000 });
-    const vals = f ? await f.evaluate(() => ({ filters: document.getElementById('filters-0').value, units: document.getElementById('units-1')?.value })) : null;
-    check('snake-cnn3d: checkpoint layer sizes coerced to numbers', !!vals && /^\d+$/.test(vals.filters) && /^\d+$/.test(vals.units), vals);
-    await sleep(500);
-    await noPwn('snake-cnn3d');
   });
 
   // ── sqlite-charts: desktop widget legend from database values ───────────────────────

@@ -1212,7 +1212,7 @@ export const render = (container: HTMLElement) => {
     // serve wm.getWindows / wm.toggleWindow requests from sandboxed dock iframes.
     const DEFAULT_ICON: Record<string, string> = {
       'explorer': 'folder', 'ui.file-explorer': 'folder',
-      'ui.vs-code': 'data_object', 'ui.notepad': 'edit_note',
+      'ui.notepad': 'edit_note',
       'ui.task-manager': 'monitoring',
       'ui.terminal': 'terminal', 'ui.settings': 'settings',
       'ui.pkg-manager': 'package_2', 'ui.app-drawer': 'apps',
@@ -1576,25 +1576,45 @@ export const render = (container: HTMLElement) => {
         }
     })
 
+    // Delete from a desktop icon, the way Files does it: a folder goes through 'rmdir'
+    // (with its contents). 'rm' is unlink, which left folders in place without an error.
+    // The fs service announces the removal, so the desktop drops the icon.
+    const deleteDesktopEntry = (path: string, name: string) => {
+        const fs = platform.host.getFS()
+        let error = ''
+        try {
+            const isDir = fs.statSync(path).isDirectory()
+            ;(platform.host.getService('root', 'fs') as Function)(isDir ? 'rmdir' : 'rm', path)
+            if (fs.existsSync(path)) error = 'It is still there.'
+        } catch (err) {
+            error = (err as Error)?.message || String(err)
+        }
+        if (error) platform.host.callCommand('notify', { title: `Couldn't delete "${name}"`, body: error, duration: 5000 })
+    }
+
     // Desktop icon actions: the path travels as a value (audit KRN-3) — a file
     // name can't become code however it is spelled.
-    const showFileActionsHandler = (file: FileType, event: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
+    const showFileActionsHandler =(file: FileType, event: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
         const path = file.path
         const items: Array<ContextMenuItem> = [
             { id: 'edit_file',   type: 'action', title: 'Edit',   command: 'ui.notepad', args: [path], window: true },
             { id: 'open_file',   type: 'action', title: 'Open',   command: 'ui.iframe',  args: [path], window: true },
-            { id: 'delete_file', type: 'action', title: 'Delete', onSelect: () => (platform.host.getService('root', 'fs') as Function)('rm', path) },
+            { id: 'delete_file', type: 'action', title: 'Delete', onSelect: () => deleteDesktopEntry(path, file.name) },
         ]
         if (file.type === 'file') {
             const ext = file.name.split('.').pop()?.toLowerCase() || ''
-            const registered = platform.host.getCommandsForExtension(ext)
-            const owChildren: Array<ContextMenuItem> = registered.map(app => ({
-                id: `ow_${app.name}`, type: 'action' as const, title: app.title,
-                command: app.name, args: [path], window: true,
-            }))
-            owChildren.push({ id: 'ow_browser', type: 'action', title: 'Browser', command: 'ui.iframe', args: [path], window: true })
-            items.push({ id: 'divider_ow', type: 'divider', title: '' })
-            items.push({ id: 'open_with', type: 'group', title: 'Open with', children: owChildren })
+            // Edit (Notepad) and Open (Browser) are already above: don't list them again.
+            const offered = new Set(['ui.notepad', 'ui.iframe'])
+            const owChildren: Array<ContextMenuItem> = platform.host.getCommandsForExtension(ext)
+                .filter(app => !offered.has(app.name))
+                .map(app => ({
+                    id: `ow_${app.name}`, type: 'action' as const, title: app.title,
+                    command: app.name, args: [path], window: true,
+                }))
+            if (owChildren.length) {
+                items.push({ id: 'divider_ow', type: 'divider', title: '' })
+                items.push({ id: 'open_with', type: 'group', title: 'Open with', children: owChildren })
+            }
         }
         showContextMenuHandler(event.clientX, event.clientY, items)
     }
@@ -1701,6 +1721,9 @@ export const render = (container: HTMLElement) => {
 
     const onContextMenu: React.MouseEventHandler<HTMLDivElement>  = (event) => {
         if ((event.target as HTMLElement).closest('.window, iframe')) return;
+        // Already handled inside (a desktop icon opened its file menu): not every desktop
+        // variant stops the event, and the desktop menu used to replace the file menu.
+        if (event.nativeEvent.defaultPrevented) return;
         event.preventDefault()
         showContextMenuHandler(event.clientX, event.clientY, loadContextMenuItems())
     }

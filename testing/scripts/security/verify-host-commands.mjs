@@ -79,9 +79,9 @@ try {
   check('a first-party page owns its registrations', pageOwner === '/(sw)/opt/apps/terminal/main.html', pageOwner);
 
   // Task Manager data: process.list still resolves the platform of script-registered apps.
-  await page.evaluate(() => platform.host.openWindow('ui.snake-game'));
+  await page.evaluate(() => platform.host.openWindow('ui.snake-lstm'));
   await page.waitForTimeout(1500);
-  const proc = await page.evaluate(() => (platform.host.callCommand('process.list') || []).find((p) => p.name === 'ui.snake-game'));
+  const proc = await page.evaluate(() => (platform.host.callCommand('process.list') || []).find((p) => p.name === 'ui.snake-lstm'));
   check('process.list resolves services for script-owned apps', !!proc && Array.isArray(proc.services) && proc.services.length > 0, JSON.stringify(proc && proc.services));
 } finally {
   await context.close();

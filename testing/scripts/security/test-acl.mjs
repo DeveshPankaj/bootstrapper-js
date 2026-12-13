@@ -6,7 +6,7 @@
 //   KRN-5  kernel-owned paths (I4) — incl. the app's own /opt/apps/<id> — are not writable
 //   KRN-5  /tmp is per app (/tmp/<id>), /var/log not world-writable
 //   KRN-5  an id like ../../etc gets no write scope
-//   KRN-5  ProxyFS and a real app's AppSDK port (snake-game) refuse the same traversal / secret read
+//   KRN-5  ProxyFS and a real app's AppSDK port (snake-lstm) refuse the same traversal / secret read
 //   WIN-10 window props don't hand out a live, mutable namespace that widens the app's ACL
 import { newSession, boot, openWindow, ensureApp, findFrame, step, report, done, sleep, pollFor, vfsWrite, vfsExists, closeAllWindows } from './lib/harness.mjs';
 
@@ -71,10 +71,10 @@ try {
   });
 
   await step('KRN-5', 'appsdk-port-refuses-traversal-and-secret', async () => {
-    if (!(await ensureApp(page, 'snake-game', 'ui.snake-game'))) return { pass: null, detail: 'snake-game could not be installed' };
-    await openWindow(page, 'ui.snake-game');
-    const f = await findFrame(page, { urlPart: 'snake-game/', predicate: () => !!window.AppSDK, timeout: 30000 });
-    if (!f) return { pass: null, detail: 'snake-game AppSDK frame not found' };
+    if (!(await ensureApp(page, 'snake-lstm', 'ui.snake-lstm'))) return { pass: null, detail: 'snake-lstm could not be installed' };
+    await openWindow(page, 'ui.snake-lstm');
+    const f = await findFrame(page, { urlPart: 'snake-lstm/', predicate: () => !!window.AppSDK, timeout: 30000 });
+    if (!f) return { pass: null, detail: 'snake-lstm AppSDK frame not found' };
     await sleep(1500);
     const r = await f.evaluate(async (SECRET) => {
       const t = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 8000))]);

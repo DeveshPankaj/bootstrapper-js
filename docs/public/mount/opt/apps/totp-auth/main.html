@@ -1,299 +1,1198 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-appearance="dark">
 <head>
 <meta charset="UTF-8">
-<title>TOTP Auth</title>
+<title>TOTP Authenticator</title>
+<!--
+  TOTP Authenticator (registry app totp-auth). A first-party page opened in ui.iframe; it reads
+  and writes only its own data dir with the platform fs.
+
+  Security (audit APP-8; details in documentation/apps/totp-auth.md):
+  - Accounts live in an encrypted vault, ~/.local/share/totp-auth/vault.json: AES-256-GCM with a
+    key derived from the user's passphrase (PBKDF2-SHA-256, 600,000 rounds). Neither the
+    passphrase nor the key is stored. Other apps, the terminal and shared folders see only
+    ciphertext.
+  - Unlocked, the page keeps a non-extractable HMAC CryptoKey per account, not the secrets. A
+    secret is decrypted only for a moment, when the vault is rewritten.
+  - It locks after a few idle minutes (1, 5, 15 or 30; default 5) and on Lock.
+  - Plaintext stores of older versions (accounts.json here, ~/.totp-accounts.json and the
+    localStorage key totp_entries) are encrypted into the vault and then deleted.
+  - Nothing is loaded from other origins (icons are inline SVG), and every account name is set as
+    text, never as markup.
+-->
 <style>
   :root {
-    --bg: #f7f7f9;
-    --surface: #ffffff;
-    --border: #e0e0e8;
-    --text: #1c1c1e;
-    --muted: #8a8a9a;
+    --vs-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+    --vs-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Courier New", monospace;
+    --vs-text: rgba(255, 255, 255, 0.96);
+    --vs-text-2: rgba(255, 255, 255, 0.66);
+    --vs-text-3: rgba(255, 255, 255, 0.44);
+    --vs-fill: rgba(255, 255, 255, 0.075);
+    --vs-fill-2: rgba(255, 255, 255, 0.13);
+    --vs-fill-3: rgba(255, 255, 255, 0.21);
+    --vs-recessed: rgba(0, 0, 0, 0.20);
+    --vs-stroke: rgba(255, 255, 255, 0.13);
+    --vs-separator: rgba(255, 255, 255, 0.09);
+    --vs-selected-rim: rgba(255, 255, 255, 0.6);
+    --vs-track: rgba(255, 255, 255, 0.21);
+    --vs-strong: rgba(255, 255, 255, 0.94);
+    --vs-on-strong: #1c1c1e;
+    --vs-scroll: rgba(255, 255, 255, 0.22);
+    --vs-menu-bg: rgba(58, 58, 64, 0.82);
+    --vs-dialog-bg: rgba(54, 54, 60, 0.88);
+    --vs-link: #7cc7ff;
+    --vs-danger: #ff7a70;
+    --vs-success: #5ee28a;
+    --vs-warning: #ffcc66;
+    --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     --accent: #0a84ff;
-    --danger: #ff453a;
-    --radius: 12px;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #141416;
-      --surface: #1e1e22;
-      --border: #2e2e36;
-      --text: #e8e8ec;
-      --muted: #888899;
-      --accent: #0a84ff;
-      --danger: #ff453a;
-    }
+  :root[data-appearance="light"] {
+    --vs-text: rgba(0, 0, 0, 0.86);
+    --vs-text-2: rgba(0, 0, 0, 0.56);
+    --vs-text-3: rgba(0, 0, 0, 0.38);
+    --vs-fill: rgba(255, 255, 255, 0.50);
+    --vs-fill-2: rgba(0, 0, 0, 0.06);
+    --vs-fill-3: rgba(255, 255, 255, 0.88);
+    --vs-recessed: rgba(0, 0, 0, 0.06);
+    --vs-stroke: rgba(0, 0, 0, 0.07);
+    --vs-separator: rgba(0, 0, 0, 0.08);
+    --vs-selected-rim: rgba(0, 0, 0, 0.22);
+    --vs-track: rgba(0, 0, 0, 0.14);
+    --vs-strong: #1c1c1e;
+    --vs-on-strong: #ffffff;
+    --vs-scroll: rgba(0, 0, 0, 0.22);
+    --vs-menu-bg: rgba(250, 250, 252, 0.88);
+    --vs-dialog-bg: rgba(246, 246, 249, 0.92);
+    --vs-link: #0a64d6;
+    --vs-danger: #d70015;
+    --vs-success: #1f8a3b;
+    --vs-warning: #a35200;
+    --accent: #0a64d6;
   }
+
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
-
-  .header { padding: .9rem 1.25rem .6rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; background: var(--surface); }
-  .header h1 { font-size: 16px; font-weight: 600; }
-
-  .add-bar { display: flex; gap: .5rem; padding: .85rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--surface); }
-  .add-bar input { flex: 1; padding: .45rem .7rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 13px; outline: none; }
-  .add-bar input:focus { border-color: var(--accent); }
-  .add-bar button { padding: .45rem .9rem; background: var(--accent); color: #fff; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; white-space: nowrap; }
-  .add-bar button:hover { opacity: .85; }
-
-  .cards { display: flex; flex-wrap: wrap; gap: 1rem; padding: 1.25rem; }
-
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1.1rem 1.1rem 1rem;
-    width: 180px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: .45rem;
-    position: relative;
+  * { scrollbar-width: thin; scrollbar-color: var(--vs-scroll) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--vs-scroll); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  html, body { height: 100%; }
+  body {
+    background: transparent; color: var(--vs-text); font: 13px/1.4 var(--vs-font);
+    -webkit-font-smoothing: antialiased; overflow: hidden; user-select: none;
   }
-  .card-name { font-size: 12.5px; font-weight: 600; color: var(--muted); text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .card-code { font-size: 30px; font-weight: 700; letter-spacing: 4px; cursor: pointer; user-select: none; transition: color .15s; font-variant-numeric: tabular-nums; }
-  .card-code:hover { color: var(--accent); }
-  .card-code.copied { color: #30d158; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  .i { width: 18px; height: 18px; flex: none; fill: currentColor; }
 
-  /* Radial countdown ring */
-  .ring-wrap { position: relative; width: 44px; height: 44px; }
-  .ring-svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-  .ring-track { fill: none; stroke: var(--border); stroke-width: 3; }
-  .ring-fill  { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; transition: stroke .5s, stroke-dashoffset 1s linear; }
-  .ring-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--muted); }
-  .ring-fill.urgent { stroke: var(--danger); }
+  #app { height: 100%; display: flex; flex-direction: column; }
+  .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: fade-in .25s var(--vs-ease) both; }
+  @keyframes fade-in { from { opacity: 0; transform: translateY(4px) } }
 
-  .card-actions { display: flex; gap: .4rem; margin-top: .2rem; }
-  .icon-btn { background: none; border: none; padding: 3px 5px; border-radius: 5px; cursor: pointer; font-size: 13px; color: var(--muted); transition: color .12s, background .12s; }
-  .icon-btn:hover { background: var(--border); color: var(--text); }
-  .icon-btn.del:hover { color: var(--danger); }
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 16px;
+    border: 0; border-radius: 16px; font-weight: 600; cursor: pointer; background: var(--vs-fill-2); color: var(--vs-text);
+    transition: background .15s, transform .1s, opacity .15s; white-space: nowrap; }
+  .btn:hover { background: var(--vs-fill-3); }
+  .btn:active { transform: scale(.97); }
+  .btn.primary { background: var(--vs-strong); color: var(--vs-on-strong); }
+  .btn.primary:hover { opacity: .9; }
+  .btn.danger { background: var(--vs-danger); color: #fff; }
+  .btn.large { height: 40px; border-radius: 20px; font-size: 14px; padding: 0 22px; }
+  .btn:disabled { opacity: .4; cursor: default; transform: none; }
+  .btn .i { width: 17px; height: 17px; }
+  .round { width: 32px; height: 32px; flex: none; border: 0; border-radius: 50%; display: grid; place-items: center;
+    cursor: pointer; background: var(--vs-fill-2); color: var(--vs-text); transition: background .15s; }
+  .round:hover { background: var(--vs-fill-3); }
+  .round.small { width: 28px; height: 28px; background: transparent; color: var(--vs-text-2); }
+  .round.small:hover { background: var(--vs-fill-2); color: var(--vs-text); }
+  .round .i { width: 18px; height: 18px; }
+  .link { border: 0; background: none; color: var(--vs-link); cursor: pointer; font-size: 12.5px; padding: 4px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .row:focus-visible {
+    outline: 2px solid var(--vs-link); outline-offset: 1px; }
 
-  .empty { text-align: center; color: var(--muted); padding: 3rem 1.5rem; width: 100%; font-size: 14px; line-height: 1.7; }
+  /* Fields */
+  .field { display: flex; flex-direction: column; gap: 5px; text-align: left; }
+  .field > span { font-size: 12px; font-weight: 600; color: var(--vs-text-2); padding-left: 4px; }
+  .input { width: 100%; height: 36px; padding: 0 12px; border: 0; border-radius: 12px; outline: none;
+    background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); user-select: text; }
+  textarea.input { height: 76px; padding: 9px 12px; resize: none; font-family: var(--vs-mono); font-size: 12px; line-height: 1.45; }
+  .input.mono { font-family: var(--vs-mono); letter-spacing: .04em; }
+  .input::placeholder { color: var(--vs-text-3); }
+  .input.invalid { box-shadow: inset 0 0 0 1.5px var(--vs-danger); }
+  .pw { position: relative; }
+  .pw .input { padding-right: 40px; }
+  .pw .reveal { position: absolute; right: 4px; top: 4px; }
+  .hint { font-size: 12px; color: var(--vs-text-2); min-height: 16px; padding-left: 4px; text-align: left; }
+  .hint.error { color: var(--vs-danger); }
+  .hint.ok { color: var(--vs-success); }
+
+  /* Setup / locked */
+  .center { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 28px 28px 24px; text-align: center; gap: 14px; }
+  .hero { width: 76px; height: 76px; border-radius: 24px; display: grid; place-items: center; color: #fff;
+    background: linear-gradient(145deg, #34c3ff, #0a64d6 55%, #5e5ce6); box-shadow: 0 12px 30px rgba(10, 100, 214, .35); }
+  .hero .i { width: 40px; height: 40px; }
+  .hero.locked { background: linear-gradient(145deg, #8e8e93, #48484a); box-shadow: 0 12px 30px rgba(0, 0, 0, .25); }
+  .center h1 { font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
+  .center .lead { max-width: 360px; color: var(--vs-text-2); font-size: 13px; line-height: 1.5; }
+  .form { width: min(100%, 340px); display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+  .notice { width: min(100%, 360px); display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 12px 14px;
+    border-radius: 14px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); font-size: 12.5px; color: var(--vs-text-2); }
+  .notice .i { color: var(--vs-warning); margin-top: 1px; }
+  .notice b { color: var(--vs-text); font-weight: 600; }
+  .meter { display: flex; gap: 4px; padding: 0 4px; }
+  .meter i { flex: 1; height: 4px; border-radius: 2px; background: var(--vs-track); transition: background .2s; }
+  .meter[data-level="1"] i:nth-child(-n+1) { background: var(--vs-danger); }
+  .meter[data-level="2"] i:nth-child(-n+2) { background: var(--vs-warning); }
+  .meter[data-level="3"] i:nth-child(-n+3) { background: #64d2ff; }
+  .meter[data-level="4"] i:nth-child(-n+4) { background: var(--vs-success); }
+  .shake { animation: shake .4s; }
+  @keyframes shake { 20%, 60% { transform: translateX(-6px) } 40%, 80% { transform: translateX(6px) } }
+
+  /* Main */
+  .toolbar { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px; }
+  .search { flex: 1; min-width: 0; position: relative; }
+  .search .i { position: absolute; left: 10px; top: 8px; width: 16px; height: 16px; color: var(--vs-text-3); }
+  .search .input { height: 32px; border-radius: 16px; padding-left: 32px; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 10px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .row { display: grid; grid-template-columns: 40px 1fr auto auto; align-items: center; gap: 12px; padding: 10px 8px 10px 12px;
+    border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); cursor: pointer;
+    transition: background .15s, transform .1s; outline: none; }
+  .row:hover { background: var(--vs-fill-2); }
+  .row:active { transform: scale(.995); }
+  .row.flash { animation: flash 1.2s var(--vs-ease); }
+  @keyframes flash { 0%, 40% { box-shadow: inset 0 0 0 2px var(--vs-link); } }
+  .avatar { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff;
+    font-size: 17px; font-weight: 700; text-transform: uppercase; }
+  .who { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .who .issuer, .who .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .who .issuer { font-weight: 600; font-size: 13.5px; }
+  .who .label { color: var(--vs-text-2); font-size: 12px; }
+  .codebox { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+  .code { font: 600 24px/1.1 var(--vs-mono); letter-spacing: .06em; font-variant-numeric: tabular-nums; transition: color .2s; }
+  .row.urgent .code { color: var(--vs-danger); }
+  .row.copied .code { color: var(--vs-success); }
+  .next { font-size: 11px; color: var(--vs-text-3); font-variant-numeric: tabular-nums; min-height: 14px; }
+  .side { display: flex; align-items: center; gap: 2px; }
+  .ring { width: 30px; height: 30px; position: relative; flex: none; }
+  .ring svg { width: 30px; height: 30px; transform: rotate(-90deg); }
+  .ring .track { fill: none; stroke: var(--vs-track); stroke-width: 3; }
+  .ring .fill { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; transition: stroke-dashoffset 1s linear, stroke .3s; }
+  .row.urgent .ring .fill { stroke: var(--vs-danger); }
+  .ring .secs { position: absolute; inset: 0; display: grid; place-items: center; font-size: 10px; font-weight: 600;
+    color: var(--vs-text-2); font-variant-numeric: tabular-nums; }
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    padding: 30px; text-align: center; color: var(--vs-text-2); }
+  .empty .bubble { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: var(--vs-fill-2); color: var(--vs-text-2); }
+  .empty .bubble .i { width: 32px; height: 32px; }
+  .empty h2 { font-size: 16px; color: var(--vs-text); }
+  .statusbar { display: flex; align-items: center; gap: 6px; padding: 8px 16px 10px; color: var(--vs-text-3); font-size: 11.5px;
+    border-top: 1px solid var(--vs-separator); }
+  .statusbar .i { width: 14px; height: 14px; color: var(--vs-success); }
+  .statusbar .grow { flex: 1; }
+
+  /* Dialogs, menus, toast */
+  .overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 14px;
+    background: rgba(0, 0, 0, .22); animation: dim .2s both; }
+  @keyframes dim { from { background: transparent } }
+  .dialog { width: min(calc(100vw - 28px), 400px); max-height: calc(100vh - 28px); overflow-y: auto; display: flex; flex-direction: column;
+    gap: 14px; padding: 20px; border-radius: 22px; background: var(--vs-dialog-bg);
+    -webkit-backdrop-filter: blur(40px) saturate(1.6); backdrop-filter: blur(40px) saturate(1.6);
+    box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 24px 60px rgba(0, 0, 0, .35); animation: rise .22s var(--vs-ease) both; user-select: none; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px) scale(.98) } }
+  .dialog h2 { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .dialog p { color: var(--vs-text-2); line-height: 1.5; }
+  .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+  .seg { display: flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--vs-recessed); }
+  .seg button { flex: 1; height: 28px; border: 0; border-radius: 9px; background: none; cursor: pointer; color: var(--vs-text-2);
+    font-weight: 600; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+  .seg button .i { width: 15px; height: 15px; }
+  .seg button[aria-pressed="true"] { background: var(--vs-fill-3); color: var(--vs-text); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .select { height: 32px; padding: 0 8px; border: 0; border-radius: 10px; background: var(--vs-recessed);
+    box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  details summary { cursor: pointer; color: var(--vs-text-2); font-size: 12px; font-weight: 600; padding: 2px 4px; list-style: none; }
+  details summary::before { content: '›'; display: inline-block; width: 12px; transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  details .grid3 { margin-top: 8px; }
+  .preview { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 14px;
+    background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  .preview .code { font-size: 20px; }
+  .preview .who .issuer { font-size: 13px; }
+  .drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 22px 12px;
+    border-radius: 14px; border: 1.5px dashed var(--vs-stroke); color: var(--vs-text-2); text-align: center; cursor: pointer; }
+  .drop.over { border-color: var(--vs-link); background: var(--vs-fill); }
+  .drop .i { width: 28px; height: 28px; }
+  .info { display: flex; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke);
+    color: var(--vs-text-2); font-size: 12.5px; line-height: 1.5; }
+  .info .i { color: var(--vs-success); margin-top: 1px; }
+  .info code { font-family: var(--vs-mono); font-size: 11.5px; color: var(--vs-text); user-select: text; }
+  .menu { position: fixed; z-index: 60; min-width: 180px; padding: 5px; border-radius: 14px; background: var(--vs-menu-bg);
+    -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6);
+    box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 14px 40px rgba(0, 0, 0, .3); animation: rise .15s var(--vs-ease) both; }
+  .menu button { width: 100%; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: 9px;
+    background: none; cursor: pointer; text-align: left; }
+  .menu button:hover, .menu button:focus-visible { background: var(--vs-fill-2); outline: none; }
+  .menu button.danger { color: var(--vs-danger); }
+  .menu hr { border: 0; height: 1px; margin: 4px 8px; background: var(--vs-separator); }
+  .toast { position: fixed; left: 50%; bottom: 46px; z-index: 70; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
+    padding: 8px 16px 8px 12px; border-radius: 999px; background: var(--vs-strong); color: var(--vs-on-strong); font-weight: 600; font-size: 12.5px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .25); animation: toast-in .25s var(--vs-ease) both; pointer-events: none; max-width: calc(100vw - 40px); }
+  .toast .i { width: 16px; height: 16px; flex: none; }
+  .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px) } }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="i-delete" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="M12.65 10A5.99 5.99 0 0 0 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 0 0 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><path d="M3 11h8V3H3v8zm2-6h4v4H5V5zM3 21h8v-8H3v8zm2-6h4v4H5v-4zM13 3v8h8V3h-8zm6 6h-4V5h4v4zm0 10h2v2h-2zm-6-6h2v2h-2zm2 2h2v2h-2zm-2 2h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zm0-4h2v2h-2zm2 2h2v2h-2z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></symbol>
+</svg>
 
-<div class="header">
-  <h1>🔐 TOTP Auth</h1>
-</div>
-
-<div class="add-bar">
-  <input type="text" id="nameInput" placeholder="Account name" autocomplete="off">
-  <input type="text" id="secretInput" placeholder="Base32 secret" autocomplete="off">
-  <button id="addBtn">Add</button>
-</div>
-
-<div class="empty" id="storageWarn" style="display:none;padding:.6rem 1rem;color:var(--danger)">Storage unavailable — open TOTP Auth from the App Manager. Accounts added now are not saved.</div>
-
-<div class="cards" id="cards">
-  <div class="empty" id="emptyState">No accounts yet. Enter a name and base32 secret above.</div>
-</div>
+<div id="app"></div>
 
 <script>
-  // Inlined base32 decoder — avoids a static ES module import that can silently
-  // fail when the SW has no client ready yet, breaking the entire script.
-  function base32ToBytes(base32) {
-    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-    const s = base32.replace(/=+$/, '').toUpperCase();
-    let bits = '';
-    for (const c of s) {
-      const idx = alphabet.indexOf(c);
-      if (idx === -1) throw new Error('Invalid base32 char: ' + c);
-      bits += idx.toString(2).padStart(5, '0');
-    }
-    const bytes = new Uint8Array(Math.floor(bits.length / 8));
-    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
-    return bytes;
-  }
+(() => {
+  'use strict';
 
-  // Secrets live only in this app's own data dir (audit APP-8, decisions D5/D13), read and
-  // written with the platform fs this first-party page gets from ui.iframe. Never in
-  // origin-wide localStorage: older versions kept a copy there (and in a file in the
-  // home folder); both are merged in once and the localStorage copy is deleted.
+  // ── Storage locations ────────────────────────────────────────────────────────────────────
   const DATA_DIR = '/home/user1/.local/share/totp-auth';
-  const STORE_PATH = DATA_DIR + '/accounts.json';
-  const LEGACY_VFS_PATH = '/home/user1/.totp-accounts.json';
-  const LEGACY_LS_KEY = 'totp_entries';
-  const STEP = 30;
-  const CIRC = 2 * Math.PI * 19; // circumference for r=19
+  const VAULT_PATH = DATA_DIR + '/vault.json';
+  const PREFS_PATH = DATA_DIR + '/settings.json';
+  const PLAIN_PATH = DATA_DIR + '/accounts.json';           // 1.x store (plaintext)
+  const LEGACY_VFS_PATH = '/home/user1/.totp-accounts.json'; // older store (plaintext)
+  const LEGACY_LS_KEY = 'totp_entries';                      // oldest store (localStorage)
 
-  let entries = [];
-  const fs = (() => { try { return window.platform.host.getFS(); } catch (_) { return null; } })();
+  const VAULT_FORMAT = 'wos-totp-vault';
+  const KDF_ITERATIONS = 600000;                             // OWASP's figure for PBKDF2-HMAC-SHA-256
+  const MIN_PASSPHRASE = 8;
+  const LOCK_CHOICES = [1, 5, 15, 30];                       // minutes without use
+  const ALGOS = { SHA1: 'SHA-1', SHA256: 'SHA-256', SHA512: 'SHA-512' };
+  const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
-  const validEntries = (list) => (Array.isArray(list) ? list : [])
-    .filter(e => e && typeof e.name === 'string' && typeof e.secret === 'string')
-    .map(e => ({ name: e.name, secret: e.secret }));
+  const platform = window.platform || null;
+  const fs = (() => { try { return platform.host.getFS(); } catch (_) { return null; } })();
+  const app = document.getElementById('app');
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
 
-  function mergeInto(list, extra) {
-    const seen = new Set(list.map(e => e.name + '\u0000' + e.secret));
-    for (const e of validEntries(extra)) {
-      const k = e.name + '\u0000' + e.secret;
-      if (!seen.has(k)) { seen.add(k); list.push(e); }
+  // ── TOTP (RFC 6238 over RFC 4226) ────────────────────────────────────────────────────────
+  const normalizeSecret = (s) => String(s || '').replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase();
+
+  function base32Decode(input) {
+    const s = normalizeSecret(input);
+    if (!s) throw new Error('Enter the setup key.');
+    const out = [];
+    let bits = 0, value = 0;
+    for (const c of s) {
+      const i = B32.indexOf(c);
+      if (i < 0) throw new Error(`"${c}" can't be in a setup key: it uses letters A–Z and digits 2–7.`);
+      value = ((value << 5) | i) & 0xfff;
+      bits += 5;
+      if (bits >= 8) { out.push((value >>> (bits - 8)) & 0xff); bits -= 8; }
     }
-    return list;
+    if (out.length < 5) throw new Error('That setup key is too short.');
+    return new Uint8Array(out);
   }
 
-  function readJson(path) {
-    try { return fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, 'utf8')) : null; } catch (_) { return null; }
+  const importHmac = (bytes, algorithm) =>
+    crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: ALGOS[algorithm] }, false, ['sign']);
+
+  async function hotp(key, counter, digits) {
+    const msg = new ArrayBuffer(8);
+    const view = new DataView(msg);
+    view.setUint32(0, Math.floor(counter / 0x100000000));
+    view.setUint32(4, counter >>> 0);
+    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, msg));
+    const o = mac[mac.length - 1] & 0x0f;
+    const bin = ((mac[o] & 0x7f) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3];
+    return String(bin % 10 ** digits).padStart(digits, '0');
   }
 
-  function readLegacyLocalStorage() {
-    try { const raw = localStorage.getItem(LEGACY_LS_KEY); return raw ? JSON.parse(raw) : null; } catch (_) { return null; }
+  const formatCode = (code) => (code.length === 8 ? `${code.slice(0, 4)} ${code.slice(4)}` : code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code);
+
+  // An account as kept in the vault: { id, issuer, label, secret, digits, period, algorithm, added }.
+  function checkAccount(a) {
+    const issuer = String(a.issuer || '').trim().slice(0, 64);
+    const label = String(a.label || '').trim().slice(0, 128);
+    if (!issuer && !label) throw new Error('Give the account a name.');
+    const secret = normalizeSecret(a.secret);
+    base32Decode(secret);
+    const digits = Number(a.digits || 6), period = Number(a.period || 30);
+    const algorithm = String(a.algorithm || 'SHA1').toUpperCase().replace('-', '');
+    if (![6, 7, 8].includes(digits)) throw new Error('Codes have 6, 7 or 8 digits.');
+    if (!Number.isInteger(period) || period < 10 || period > 120) throw new Error('The period must be 10 to 120 seconds.');
+    if (!ALGOS[algorithm]) throw new Error('The algorithm must be SHA1, SHA256 or SHA512.');
+    return { id: typeof a.id === 'string' && a.id ? a.id : crypto.randomUUID(), issuer, label, secret, digits, period, algorithm, added: Number(a.added) || Date.now() };
   }
 
-  function dropLegacyLocalStorage() {
-    try { localStorage.removeItem(LEGACY_LS_KEY); } catch (_) {}
+  // otpauth://totp/Issuer:account?secret=…&issuer=…&algorithm=…&digits=…&period=…
+  function parseOtpauth(text) {
+    let u;
+    try { u = new URL(String(text).trim()); } catch (_) { throw new Error('That isn\'t an otpauth:// link.'); }
+    if (u.protocol !== 'otpauth:') throw new Error('That isn\'t an otpauth:// link.');
+    const type = (u.host || '').toLowerCase();
+    if (type === 'hotp') throw new Error('Counter-based (HOTP) codes aren\'t supported, only time-based ones.');
+    if (type !== 'totp') throw new Error('That isn\'t a TOTP link.');
+    let path = '';
+    try { path = decodeURIComponent(u.pathname.replace(/^\//, '')); } catch (_) { path = u.pathname.replace(/^\//, ''); }
+    const colon = path.indexOf(':');
+    const p = u.searchParams;
+    return checkAccount({
+      issuer: p.get('issuer') || (colon >= 0 ? path.slice(0, colon) : ''),
+      label: colon >= 0 ? path.slice(colon + 1) : path,
+      secret: p.get('secret') || '',
+      digits: p.get('digits') || 6,
+      period: p.get('period') || 30,
+      algorithm: p.get('algorithm') || 'SHA1',
+    });
   }
 
-  function writeStore() {
-    let cur = '';
-    for (const part of DATA_DIR.split('/').filter(Boolean)) {   // BrowserFS: mkdir one level at a time
-      cur += '/' + part;
-      if (!fs.existsSync(cur)) fs.mkdirSync(cur);
-    }
-    fs.writeFileSync(STORE_PATH, JSON.stringify(entries));
-  }
-
-  function load() {
-    if (!fs) { document.getElementById('storageWarn').style.display = ''; entries = []; return; }
-    const haveStore = fs.existsSync(STORE_PATH);
-    entries = validEntries(haveStore ? readJson(STORE_PATH) : []);
-    let migrated = false;
-    if (!haveStore) { mergeInto(entries, readJson(LEGACY_VFS_PATH)); migrated = true; }   // once
-    const lsEntries = readLegacyLocalStorage();
-    if (lsEntries) { mergeInto(entries, lsEntries); migrated = true; }
-    if (migrated) {
-      try { writeStore(); dropLegacyLocalStorage(); }
-      catch (e) { console.error('[totp-auth] could not write ' + STORE_PATH, e); }
-    }
-  }
-
-  function save() {
-    if (!fs) return;
-    try { writeStore(); } catch (e) { console.error('[totp-auth] could not write ' + STORE_PATH, e); alert('Could not save accounts: ' + e.message); }
-  }
-
-  async function genTOTP(secret) {
-    const secretBytes = base32ToBytes(secret.replace(/\s+/g, '').toUpperCase());
-    const now = Math.floor(Date.now() / 1000);
-    const counter = Math.floor(now / STEP);
-    const buf = new ArrayBuffer(8);
-    new DataView(buf).setUint32(4, counter, false);
-    const key = await crypto.subtle.importKey('raw', secretBytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
-    const hmac = new Uint8Array(await crypto.subtle.sign('HMAC', key, buf));
-    const offset = hmac[hmac.length - 1] & 0xf;
-    const bin = ((hmac[offset] & 0x7f) << 24) | ((hmac[offset+1] & 0xff) << 16) | ((hmac[offset+2] & 0xff) << 8) | (hmac[offset+3] & 0xff);
-    return (bin % 1000000).toString().padStart(6, '0');
-  }
-
-  function timeLeft() {
-    return STEP - (Math.floor(Date.now() / 1000) % STEP);
-  }
-
-  const cardsEl = document.getElementById('cards');
-  const emptyEl = document.getElementById('emptyState');
-
-  async function renderCards() {
-    // remove old cards
-    document.querySelectorAll('.card').forEach(c => c.remove());
-    emptyEl.style.display = entries.length ? 'none' : '';
-
-    for (let i = 0; i < entries.length; i++) {
-      const e = entries[i];
-      let code = '------';
-      try { code = await genTOTP(e.secret); } catch (_) {}
-
-      const card = document.createElement('div');
-      card.className = 'card';
-      card.dataset.idx = i;
-
-      const tl = timeLeft();
-      const frac = tl / STEP;
-      const offset = CIRC * (1 - frac);
-      const urgent = tl <= 5;
-
-      // account names are data: set as text below, never as markup
-      card.innerHTML = `
-        <div class="card-name"></div>
-        <div class="card-code" title="Click to copy"></div>
-        <div class="ring-wrap">
-          <svg class="ring-svg" viewBox="0 0 44 44" width="44" height="44">
-            <circle class="ring-track" cx="22" cy="22" r="19"/>
-            <circle class="ring-fill${urgent ? ' urgent' : ''}" cx="22" cy="22" r="19"
-              stroke-dasharray="${CIRC}"
-              stroke-dashoffset="${offset}"/>
-          </svg>
-          <div class="ring-label">${tl}s</div>
-        </div>
-        <div class="card-actions">
-          <button class="icon-btn copy-btn" title="Copy code">📋</button>
-          <button class="icon-btn del" title="Delete">✕</button>
-        </div>
-      `;
-
-      const nameEl = card.querySelector('.card-name');
-      nameEl.textContent = e.name;
-      nameEl.title = e.name;
-      card.querySelector('.card-code').textContent = code;
-
-      card.querySelector('.card-code').addEventListener('click', () => copyCode(card.querySelector('.card-code'), code));
-      card.querySelector('.copy-btn').addEventListener('click', () => copyCode(card.querySelector('.card-code'), code));
-      card.querySelector('.del').addEventListener('click', () => { entries.splice(i, 1); save(); renderCards(); });
-
-      cardsEl.insertBefore(card, emptyEl);
-    }
-  }
-
-  async function copyCode(el, code) {
-    try { await navigator.clipboard.writeText(code); } catch (_) {}
-    const old = el.textContent;
-    el.textContent = 'Copied!';
-    el.classList.add('copied');
-    setTimeout(() => { el.textContent = old; el.classList.remove('copied'); }, 1500);
-  }
-
-  async function updateCodes() {
-    const now = Math.floor(Date.now() / 1000);
-    const tl = STEP - (now % STEP);
-    const frac = tl / STEP;
-    const offset = CIRC * (1 - frac);
-    const urgent = tl <= 5;
-    const cards = document.querySelectorAll('.card');
-
-    for (let i = 0; i < entries.length; i++) {
-      const card = cards[i];
-      if (!card) continue;
-      let code = '------';
-      try { code = await genTOTP(entries[i].secret); } catch (_) {}
-      const codeEl = card.querySelector('.card-code');
-      if (codeEl && !codeEl.classList.contains('copied')) codeEl.textContent = code;
-      const ring = card.querySelector('.ring-fill');
-      if (ring) {
-        ring.setAttribute('stroke-dashoffset', offset);
-        ring.classList.toggle('urgent', urgent);
-      }
-      const lbl = card.querySelector('.ring-label');
-      if (lbl) lbl.textContent = tl + 's';
-    }
-  }
-
-  document.getElementById('addBtn').addEventListener('click', () => {
-    const name = document.getElementById('nameInput').value.trim();
-    const secret = document.getElementById('secretInput').value.trim();
-    if (!name || !secret) { alert('Please enter both name and secret.'); return; }
-    entries.push({ name, secret });
-    save();
-    document.getElementById('nameInput').value = '';
-    document.getElementById('secretInput').value = '';
-    renderCards();
+  // Pure helpers for tests. Nothing here reaches the vault or a stored key.
+  Object.defineProperty(window, '__totp', {
+    value: Object.freeze({
+      base32Decode,
+      parseOtpauth: (t) => { const a = parseOtpauth(t); return { issuer: a.issuer, label: a.label, digits: a.digits, period: a.period, algorithm: a.algorithm }; },
+      generate: async (secret, { time = Date.now() / 1000, digits = 6, period = 30, algorithm = 'SHA1' } = {}) =>
+        hotp(await importHmac(base32Decode(secret), algorithm), Math.floor(time / period), digits),
+    }),
   });
 
-  (async () => {
-    load();
-    await renderCards();
-    setInterval(updateCodes, 1000);
-  })();
+  // ── The vault ────────────────────────────────────────────────────────────────────────────
+  const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const fromB64 = (s) => { const bin = atob(s); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return u8; };
+  // The header is bound to the ciphertext, so a changed salt or round count fails to decrypt.
+  const aadFor = (v) => enc.encode([v.format, v.version, v.kdf.name, v.kdf.hash, v.kdf.iterations, v.kdf.salt].join('|'));
+
+  function ensureDir() {
+    let cur = '';
+    for (const part of DATA_DIR.split('/').filter(Boolean)) { cur += '/' + part; if (!fs.existsSync(cur)) fs.mkdirSync(cur); }
+  }
+
+  // The vault file, checked. null: there is none. Throws when it is damaged.
+  function readVault() {
+    if (!fs.existsSync(VAULT_PATH)) return null;
+    const raw = fs.readFileSync(VAULT_PATH, 'utf8');
+    let v;
+    try { v = JSON.parse(raw); } catch (_) { throw new Error('The vault file is damaged.'); }
+    const k = v && v.kdf, c = v && v.cipher;
+    const ok = v && v.format === VAULT_FORMAT && v.version === 1 && k && k.name === 'PBKDF2' && k.hash === 'SHA-256'
+      && Number.isInteger(k.iterations) && k.iterations >= 100000 && k.iterations <= 10000000
+      && typeof k.salt === 'string' && c && c.name === 'AES-GCM' && typeof c.iv === 'string' && typeof v.data === 'string';
+    if (!ok) throw new Error('The vault file is damaged.');
+    return { v, raw };
+  }
+
+  async function deriveKey(passphrase, salt, iterations) {
+    const base = await crypto.subtle.importKey('raw', enc.encode(passphrase.normalize('NFKC')), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+
+  async function seal(key, kdf, accounts) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const v = { format: VAULT_FORMAT, version: 1, kdf, cipher: { name: 'AES-GCM', iv: toB64(iv) }, data: '' };
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aadFor(v) }, key, enc.encode(JSON.stringify({ accounts })));
+    v.data = toB64(new Uint8Array(ct));
+    return v;
+  }
+
+  // The accounts in a vault. Throws on a wrong key or a changed file.
+  async function unseal(key, v) {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(v.cipher.iv), additionalData: aadFor(v) }, key, fromB64(v.data));
+    const data = JSON.parse(dec.decode(plain));
+    return (Array.isArray(data.accounts) ? data.accounts : []).map((a) => { try { return checkAccount(a); } catch (_) { return null; } }).filter(Boolean);
+  }
+
+  const writeVault = (v) => { ensureDir(); fs.writeFileSync(VAULT_PATH, JSON.stringify(v)); };
+
+  // Accounts saved in plaintext by older versions: { accounts, sources }.
+  function findPlaintext() {
+    const sources = [];
+    const accounts = [];
+    const add = (list, source) => {
+      if (!Array.isArray(list)) return;
+      let n = 0;
+      for (const e of list) {
+        if (!e || typeof e.secret !== 'string') continue;
+        try {
+          const a = checkAccount({ issuer: e.issuer != null ? e.issuer : e.name, label: e.label || '', secret: e.secret, digits: e.digits, period: e.period, algorithm: e.algorithm });
+          if (!accounts.some((x) => sameAccount(x, a))) { accounts.push(a); n++; }
+        } catch (_) {}
+      }
+      sources.push({ source, n });
+    };
+    // A file that can't be read or parsed is left alone (undefined): never deleted unread.
+    const readJson = (p) => { try { return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : undefined; } catch (_) { return undefined; } };
+    const plain = readJson(PLAIN_PATH); if (plain !== undefined) add(plain, PLAIN_PATH);
+    const legacy = readJson(LEGACY_VFS_PATH); if (legacy !== undefined) add(legacy, LEGACY_VFS_PATH);
+    let ls;
+    try { const raw = localStorage.getItem(LEGACY_LS_KEY); if (raw != null) ls = JSON.parse(raw); } catch (_) { ls = undefined; }
+    if (ls !== undefined) add(ls, 'localStorage');
+    return { accounts, sources };
+  }
+
+  // After the vault holds them: delete the plaintext copies.
+  function dropPlaintext(sources) {
+    for (const { source } of sources) {
+      if (source === 'localStorage') { try { localStorage.removeItem(LEGACY_LS_KEY); } catch (_) {} }
+      else { try { fs.unlinkSync(source); } catch (e) { console.error('[totp-auth] could not delete ' + source, e); } }
+    }
+  }
+
+  const sameAccount = (a, b) => a.secret === b.secret && a.issuer === b.issuer && a.label === b.label;
+
+  function readPrefs() {
+    try { const p = JSON.parse(fs.readFileSync(PREFS_PATH, 'utf8')); return { lockMinutes: LOCK_CHOICES.includes(p.lockMinutes) ? p.lockMinutes : 5 }; }
+    catch (_) { return { lockMinutes: 5 }; }
+  }
+  const writePrefs = (p) => { try { ensureDir(); fs.writeFileSync(PREFS_PATH, JSON.stringify(p)); } catch (_) {} };
+
+  // ── Session state (closure only) ─────────────────────────────────────────────────────────
+  // key: the vault's AES key. accounts: { id, issuer, label, digits, period, algorithm, hmac } —
+  // the secret itself is not kept.
+  const session = { key: null, kdf: null, raw: '', accounts: [], lastUse: Date.now(), failures: 0, retryAt: 0 };
+  let prefs = { lockMinutes: 5 };
+  let rows = new Map();
+  let ticker = 0;
+
+  async function adopt(key, kdf, v, accounts) {
+    const list = [];
+    for (const a of accounts) {
+      list.push({ id: a.id, issuer: a.issuer, label: a.label, digits: a.digits, period: a.period, algorithm: a.algorithm,
+        hmac: await importHmac(base32Decode(a.secret), a.algorithm), cache: null });
+    }
+    session.key = key;
+    session.kdf = kdf;
+    session.raw = JSON.stringify(v);
+    session.accounts = list;
+    session.lastUse = Date.now();
+  }
+
+  // Rewrites the vault: decrypts what is on disk, lets `change` edit the account list, encrypts it
+  // with a fresh IV. Secrets exist in plaintext only during this call.
+  async function commit(change) {
+    const file = readVault();
+    if (!file) throw new Error('The vault file is gone.');
+    let accounts;
+    try { accounts = await unseal(session.key, file.v); }
+    catch (_) { lock('The vault was changed elsewhere (a new passphrase?). Unlock it again.'); throw new Error('locked'); }
+    const next = change(accounts) || accounts;
+    const v = await seal(session.key, file.v.kdf, next);
+    writeVault(v);
+    await adopt(session.key, file.v.kdf, v, next);
+  }
+
+  // Picks up a change another window made.
+  async function refreshFromDisk() {
+    if (!session.key) return;
+    let file;
+    try { file = readVault(); } catch (_) { return; }
+    if (!file || JSON.stringify(file.v) === session.raw) return;
+    try { await adopt(session.key, file.v.kdf, file.v, await unseal(session.key, file.v)); renderMain(); }
+    catch (_) { lock('The vault was changed elsewhere (a new passphrase?). Unlock it again.'); }
+  }
+
+  function lock(reason) {
+    session.key = null;
+    session.kdf = null;
+    session.raw = '';
+    session.accounts = [];
+    rows = new Map();
+    closeOverlays();
+    renderLocked(reason);
+  }
+
+  // ── Little DOM helpers ───────────────────────────────────────────────────────────────────
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const c of children.flat()) if (c != null && c !== false) el.append(c);
+    return el;
+  }
+  function icon(name, cls) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'i' + (cls ? ' ' + cls : ''));
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '#i-' + name);
+    svg.append(use);
+    return svg;
+  }
+  const show = (screen) => { app.replaceChildren(screen); };
+
+  function passwordField({ label, id, autocomplete, placeholder }) {
+    const input = h('input', { class: 'input', type: 'password', id, autocomplete, placeholder, spellcheck: 'false' });
+    const reveal = h('button', { type: 'button', class: 'round small reveal', 'aria-label': 'Show passphrase', title: 'Show passphrase',
+      onclick: () => { const on = input.type === 'password'; input.type = on ? 'text' : 'password'; reveal.setAttribute('aria-pressed', String(on)); } }, icon('eye'));
+    return { el: h('label', { class: 'field' }, h('span', { text: label }), h('div', { class: 'pw' }, input, reveal)), input };
+  }
+
+  // 0–4, from length and the kinds of characters used.
+  function strength(p) {
+    if (!p) return 0;
+    if (p.length < MIN_PASSPHRASE) return 1;
+    const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(p)).length;
+    const score = (p.length >= 12) + (p.length >= 16) + (kinds >= 2) + (kinds >= 3);
+    return Math.max(1, Math.min(4, score));
+  }
+  const STRENGTH_TEXT = ['', `At least ${MIN_PASSPHRASE} characters`, 'Fair: a longer one is safer', 'Good', 'Strong'];
+
+  let toastTimer = 0;
+  function toast(text, iconName = 'check') {
+    document.querySelector('.toast')?.remove();
+    const t = h('div', { class: 'toast', role: 'status' }, icon(iconName), h('span', { text }));
+    document.body.append(t);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.remove(), 1800);
+  }
+
+  // Dialogs and menus. Escape or a click outside closes the top one.
+  const overlays = [];
+  function closeOverlays() { while (overlays.length) overlays.pop().remove(); }
+  function openDialog({ title, iconName, body, actions, label }) {
+    const dialog = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': label || title },
+      h('h2', null, iconName ? icon(iconName) : null, title), body);
+    const overlay = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === overlay) close(); } }, dialog);
+    const close = () => { const i = overlays.indexOf(overlay); if (i >= 0) overlays.splice(i, 1); overlay.remove(); };
+    overlay.__close = close;
+    if (actions) dialog.append(h('div', { class: 'actions' }, actions(close)));
+    document.body.append(overlay);
+    overlays.push(overlay);
+    setTimeout(() => (dialog.querySelector('input, textarea, select') || dialog.querySelector('.btn.primary, .btn.danger') || dialog).focus?.(), 30);
+    return { close, dialog };
+  }
+  function openMenu(anchor, items) {
+    const menu = h('div', { class: 'menu', role: 'menu' });
+    const backdrop = h('div', { class: 'overlay', style: 'background:transparent;animation:none', onmousedown: (e) => { if (e.target === backdrop) close(); } }, menu);
+    const close = () => { const i = overlays.indexOf(backdrop); if (i >= 0) overlays.splice(i, 1); backdrop.remove(); };
+    backdrop.__close = close;
+    for (const it of items) {
+      if (it === '-') { menu.append(h('hr')); continue; }
+      menu.append(h('button', { type: 'button', role: 'menuitem', class: it.danger ? 'danger' : '', onclick: () => { close(); it.run(); } }, icon(it.icon), it.label));
+    }
+    document.body.append(backdrop);
+    overlays.push(backdrop);
+    const r = anchor.getBoundingClientRect();
+    const mw = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + 'px';
+    menu.style.top = (r.bottom + 6 + mh > innerHeight - 8 ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + 'px';
+    menu.querySelector('button')?.focus();
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && overlays.length) { e.preventDefault(); overlays[overlays.length - 1].__close(); return; }
+    // "/" searches, as in most list apps.
+    if (e.key === '/' && !overlays.length && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) {
+      const s = document.getElementById('search');
+      if (s) { e.preventDefault(); s.focus(); }
+    }
+  });
+
+  function confirmDialog({ title, text, ok, danger = true, iconName }) {
+    return new Promise((resolve) => {
+      openDialog({
+        title, iconName, body: h('p', { text }),
+        actions: (close) => [
+          h('button', { type: 'button', class: 'btn', onclick: () => { close(); resolve(false); } }, 'Cancel'),
+          h('button', { type: 'button', class: 'btn ' + (danger ? 'danger' : 'primary'), onclick: () => { close(); resolve(true); } }, ok),
+        ],
+      });
+    });
+  }
+
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+    const ta = h('textarea', { style: 'position:fixed;opacity:0;top:0;left:0' });
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+    return ok;
+  }
+
+  // ── Screens ──────────────────────────────────────────────────────────────────────────────
+  function renderUnavailable() {
+    show(h('section', { class: 'screen', id: 'screen-unavailable' },
+      h('div', { class: 'center' },
+        h('div', { class: 'hero locked' }, icon('warning')),
+        h('h1', { text: 'Storage unavailable' }),
+        h('p', { class: 'lead', text: 'Open TOTP Authenticator from App Manager or the app drawer. Opened like this, it can\'t read or save accounts.' }))));
+  }
+
+  function renderBroken(message) {
+    show(h('section', { class: 'screen', id: 'screen-broken' },
+      h('div', { class: 'center' },
+        h('div', { class: 'hero locked' }, icon('warning')),
+        h('h1', { text: 'The vault can\'t be read' }),
+        h('p', { class: 'lead', text: message + ' Your accounts can\'t be recovered from it. You can erase it and start again.' }),
+        h('button', { type: 'button', class: 'btn danger', onclick: eraseVault }, icon('delete'), 'Erase Vault…'))));
+  }
+
+  // First run: choose a passphrase. Accounts from older, unencrypted versions are taken in.
+  function renderSetup() {
+    const found = findPlaintext();
+    const n = found.accounts.length;
+    const pass = passwordField({ label: 'Passphrase', id: 'setup-pass', autocomplete: 'new-password', placeholder: `At least ${MIN_PASSPHRASE} characters` });
+    const again = passwordField({ label: 'Repeat passphrase', id: 'setup-again', autocomplete: 'new-password' });
+    const meter = h('div', { class: 'meter', 'data-level': '0', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'));
+    const hint = h('div', { class: 'hint', id: 'setup-hint', 'aria-live': 'polite' });
+    const submit = h('button', { type: 'submit', class: 'btn primary large', id: 'setup-submit', disabled: true }, icon('lock'), n ? `Encrypt ${n} Account${n === 1 ? '' : 's'}` : 'Create Vault');
+    const update = () => {
+      const level = strength(pass.input.value);
+      meter.dataset.level = String(level);
+      const match = again.input.value && again.input.value === pass.input.value;
+      hint.className = 'hint' + (again.input.value && !match ? ' error' : '');
+      hint.textContent = again.input.value && !match ? 'The passphrases don\'t match.' : STRENGTH_TEXT[level];
+      submit.disabled = pass.input.value.length < MIN_PASSPHRASE || !match;
+    };
+    pass.input.addEventListener('input', update);
+    again.input.addEventListener('input', update);
+
+    const form = h('form', { class: 'form', onsubmit: async (e) => {
+      e.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      submit.textContent = 'Encrypting…';
+      try {
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const kdf = { name: 'PBKDF2', hash: 'SHA-256', iterations: KDF_ITERATIONS, salt: toB64(salt) };
+        const key = await deriveKey(pass.input.value, salt, KDF_ITERATIONS);
+        const v = await seal(key, kdf, found.accounts);
+        writeVault(v);
+        const back = readVault();                              // read back before the plaintext goes
+        const check = await unseal(key, back.v);
+        if (check.length !== found.accounts.length) throw new Error('The vault didn\'t read back.');
+        dropPlaintext(found.sources);
+        await adopt(key, kdf, back.v, check);
+        renderMain();
+        toast(n ? `${n} account${n === 1 ? '' : 's'} encrypted` : 'Vault created', 'shield');
+      } catch (err) {
+        console.error('[totp-auth] setup failed', err);
+        hint.className = 'hint error';
+        hint.textContent = 'Couldn\'t save the vault: ' + (err && err.message || err);
+        submit.disabled = false;
+        submit.replaceChildren(icon('lock'), 'Try Again');
+      }
+    } }, pass.el, meter, again.el, hint, submit);
+
+    show(h('section', { class: 'screen', id: 'screen-setup' },
+      h('div', { class: 'center' },
+        h('div', { class: 'hero' }, icon('shield')),
+        h('h1', { text: 'Protect your codes' }),
+        h('p', { class: 'lead', text: 'Choose a passphrase. Your accounts are encrypted with it, and you\'ll need it to see your codes. It can\'t be recovered, so keep it somewhere safe.' }),
+        n ? h('div', { class: 'notice', id: 'setup-migrate' }, icon('warning'),
+          h('div', null, h('b', { text: `${n} account${n === 1 ? ' is' : 's are'} stored unencrypted` }),
+            ` by an older version, where other apps can read ${n === 1 ? 'it' : 'them'}. ${n === 1 ? 'It' : 'They'}'ll be encrypted with this passphrase and the unencrypted cop${found.sources.length === 1 ? 'y' : 'ies'} deleted.`)) : null,
+        form)));
+    pass.input.focus();
+  }
+
+  function renderLocked(reason) {
+    const pass = passwordField({ label: 'Passphrase', id: 'unlock-pass', autocomplete: 'current-password' });
+    const hint = h('div', { class: 'hint', id: 'unlock-hint', 'aria-live': 'polite', text: reason || '' });
+    const submit = h('button', { type: 'submit', class: 'btn primary large', id: 'unlock-submit' }, 'Unlock');
+    const form = h('form', { class: 'form', onsubmit: async (e) => {
+      e.preventDefault();
+      const wait = Math.ceil((session.retryAt - Date.now()) / 1000);
+      if (wait > 0) { hint.className = 'hint error'; hint.textContent = `Try again in ${wait} s.`; return; }
+      if (!pass.input.value) return;
+      submit.disabled = true;
+      submit.textContent = 'Unlocking…';
+      let file;
+      try { file = readVault(); } catch (err) { renderBroken(err.message); return; }
+      if (!file) { renderSetup(); return; }
+      try {
+        const key = await deriveKey(pass.input.value, fromB64(file.v.kdf.salt), file.v.kdf.iterations);
+        let accounts;
+        try { accounts = await unseal(key, file.v); } catch (_) { throw new Error('wrong'); }
+        session.failures = 0;
+        await adopt(key, file.v.kdf, file.v, accounts);
+        await absorbPlaintext();
+        renderMain();
+      } catch (err) {
+        session.failures++;
+        if (session.failures >= 3) session.retryAt = Date.now() + Math.min(30, 2 ** (session.failures - 3)) * 1000;
+        hint.className = 'hint error';
+        hint.textContent = err.message === 'wrong' ? 'That passphrase isn\'t right.' : 'Couldn\'t unlock: ' + err.message;
+        form.classList.remove('shake'); void form.offsetWidth; form.classList.add('shake');
+        submit.disabled = false;
+        submit.textContent = 'Unlock';
+        pass.input.select();
+      }
+    } }, pass.el, hint, submit);
+
+    show(h('section', { class: 'screen', id: 'screen-locked' },
+      h('div', { class: 'center' },
+        h('div', { class: 'hero locked' }, icon('lock')),
+        h('h1', { text: 'Authenticator is locked' }),
+        h('p', { class: 'lead', text: 'Enter your passphrase to see your codes.' }),
+        form,
+        h('button', { type: 'button', class: 'link', id: 'forgot', onclick: eraseVault }, 'Forgot your passphrase?'))));
+    pass.input.focus();
+  }
+
+  // Plaintext that appeared after the vault was made (an older copy of the app saved it): take
+  // it in and delete it.
+  async function absorbPlaintext() {
+    const found = findPlaintext();
+    if (!found.sources.length) return;
+    if (found.accounts.length) {
+      let added = 0;
+      await commit((list) => { for (const a of found.accounts) if (!list.some((x) => sameAccount(x, a))) { list.push(a); added++; } return list; });
+      if (added) toast(`${added} unencrypted account${added === 1 ? '' : 's'} moved into the vault`, 'shield');
+    }
+    dropPlaintext(found.sources);
+  }
+
+  function eraseVault() {
+    const input = h('input', { class: 'input', id: 'erase-confirm', placeholder: 'ERASE', autocomplete: 'off', spellcheck: 'false' });
+    openDialog({
+      title: 'Erase the vault?', iconName: 'warning',
+      body: [
+        h('p', { text: 'There\'s no way to recover a forgotten passphrase. Erasing deletes every account in this app. Before you do, make sure you can still sign in to those services (backup codes or another device).' }),
+        h('label', { class: 'field' }, h('span', { text: 'Type ERASE to confirm' }), input),
+      ],
+      actions: (close) => {
+        const ok = h('button', { type: 'button', class: 'btn danger', id: 'erase-ok', disabled: true, onclick: () => {
+          try { fs.unlinkSync(VAULT_PATH); } catch (_) {}
+          close();
+          session.failures = 0; session.retryAt = 0;
+          renderSetup();
+          toast('Vault erased', 'delete');
+        } }, 'Erase Everything');
+        input.addEventListener('input', () => { ok.disabled = input.value.trim() !== 'ERASE'; });
+        return [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), ok];
+      },
+    });
+  }
+
+  // ── Main screen ──────────────────────────────────────────────────────────────────────────
+  let query = '';
+
+  function avatarColor(s) {
+    let x = 0;
+    for (const ch of s) x = (x * 31 + ch.codePointAt(0)) >>> 0;
+    const hue = x % 360;
+    return `linear-gradient(145deg, hsl(${hue} 72% 58%), hsl(${(hue + 30) % 360} 70% 44%))`;
+  }
+
+  function renderMain() {
+    const search = h('input', { class: 'input', type: 'search', id: 'search', placeholder: 'Search', 'aria-label': 'Search accounts', value: query, autocomplete: 'off', spellcheck: 'false' });
+    search.value = query;
+    search.addEventListener('input', () => { query = search.value; renderList(); });
+    const list = h('div', { class: 'list', id: 'list', role: 'list' });
+    const status = h('span', { id: 'status' });
+    const more = h('button', { type: 'button', class: 'round', id: 'more', 'aria-label': 'More', title: 'More', onclick: () => openMenu(more, [
+      { icon: 'key', label: 'Change Passphrase…', run: changePassphrase },
+      { icon: 'timer', label: 'Security & Auto-Lock…', run: securityDialog },
+    ]) }, icon('more'));
+    show(h('section', { class: 'screen', id: 'screen-main' },
+      h('header', { class: 'toolbar' },
+        h('div', { class: 'search' }, icon('search'), search),
+        h('button', { type: 'button', class: 'btn primary', id: 'add', onclick: () => addDialog() }, icon('add'), 'Add'),
+        more,
+        h('button', { type: 'button', class: 'round', id: 'lock', 'aria-label': 'Lock', title: 'Lock', onclick: () => lock('') }, icon('lock'))),
+      list,
+      h('footer', { class: 'statusbar' }, icon('shield'), status, h('span', { class: 'grow' }),
+        h('span', { id: 'autolock', text: `Locks after ${prefs.lockMinutes} min without use` }))));
+    renderList();
+  }
+
+  function renderList() {
+    const list = document.getElementById('list');
+    if (!list) return;
+    rows = new Map();
+    list.replaceChildren();
+    const q = query.trim().toLowerCase();
+    const shown = session.accounts.filter((a) => !q || a.issuer.toLowerCase().includes(q) || a.label.toLowerCase().includes(q));
+    const status = document.getElementById('status');
+    if (status) status.textContent = `Encrypted · ${session.accounts.length} account${session.accounts.length === 1 ? '' : 's'}`;
+    if (!session.accounts.length) {
+      list.append(h('div', { class: 'empty', id: 'empty' },
+        h('div', { class: 'bubble' }, icon('key')),
+        h('h2', { text: 'No accounts yet' }),
+        h('p', { text: 'When a site shows you a QR code or setup key for two-factor sign-in, add it here.' }),
+        h('button', { type: 'button', class: 'btn primary', onclick: () => addDialog() }, icon('add'), 'Add Account')));
+      return;
+    }
+    if (!shown.length) {
+      list.append(h('div', { class: 'empty', id: 'empty' }, h('div', { class: 'bubble' }, icon('search')), h('h2', { text: 'No matches' }),
+        h('p', { text: 'No account matches the search.' })));
+      return;
+    }
+    for (const a of shown) {
+      const name = a.issuer || a.label;
+      const code = h('div', { class: 'code', text: '––– –––' });
+      const next = h('div', { class: 'next' });
+      const fill = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      fill.setAttribute('class', 'fill'); fill.setAttribute('cx', '15'); fill.setAttribute('cy', '15'); fill.setAttribute('r', '12');
+      const CIRC = 2 * Math.PI * 12;
+      fill.setAttribute('stroke-dasharray', String(CIRC));
+      const track = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      track.setAttribute('class', 'track'); track.setAttribute('cx', '15'); track.setAttribute('cy', '15'); track.setAttribute('r', '12');
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 30 30'); svg.append(track, fill);
+      const secs = h('div', { class: 'secs' });
+      const moreBtn = h('button', { type: 'button', class: 'round small row-more', 'aria-label': `More for ${name}`, title: 'More',
+        onclick: (e) => { e.stopPropagation(); openMenu(moreBtn, [
+          { icon: 'copy', label: 'Copy Code', run: () => copyRow(a) },
+          { icon: 'edit', label: 'Edit…', run: () => editDialog(a) },
+          '-',
+          { icon: 'delete', label: 'Delete…', danger: true, run: () => deleteAccount(a) },
+        ]); } }, icon('more'));
+      const row = h('div', { class: 'row', role: 'listitem', tabindex: '0', 'data-id': a.id, title: 'Click to copy the code',
+        onclick: () => copyRow(a),
+        onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copyRow(a); } } },
+        h('div', { class: 'avatar', style: `background:${avatarColor(name)}`, text: (name.trim()[0] || '#') }),
+        h('div', { class: 'who' }, h('div', { class: 'issuer', text: name }), a.issuer && a.label ? h('div', { class: 'label', text: a.label }) : null),
+        h('div', { class: 'codebox' }, code, next),
+        h('div', { class: 'side' }, h('div', { class: 'ring', title: 'Seconds left' }, svg, secs), moreBtn));
+      list.append(row);
+      rows.set(a.id, { row, code, next, fill, secs, CIRC });
+    }
+    tick();
+  }
+
+  async function codesFor(a, now) {
+    const counter = Math.floor(now / a.period);
+    if (!a.cache || a.cache.counter !== counter) {
+      a.cache = { counter, code: await hotp(a.hmac, counter, a.digits), next: await hotp(a.hmac, counter + 1, a.digits) };
+    }
+    return a.cache;
+  }
+
+  async function tick() {
+    if (!session.key) return;
+    if (Date.now() - session.lastUse > prefs.lockMinutes * 60000) { lock(`Locked after ${prefs.lockMinutes} minute${prefs.lockMinutes === 1 ? '' : 's'} without use.`); return; }
+    const now = Date.now() / 1000;
+    for (const a of session.accounts) {
+      const r = rows.get(a.id);
+      if (!r) continue;
+      const left = a.period - Math.floor(now % a.period);
+      const urgent = left <= 5;
+      let c;
+      try { c = await codesFor(a, now); } catch (_) { continue; }
+      if (!r.row.classList.contains('copied')) r.code.textContent = formatCode(c.code);
+      r.next.textContent = urgent ? 'Next ' + formatCode(c.next) : '';
+      r.secs.textContent = String(left);
+      r.fill.setAttribute('stroke-dashoffset', String(r.CIRC * (1 - left / a.period)));
+      r.row.classList.toggle('urgent', urgent);
+    }
+  }
+
+  async function copyRow(a) {
+    const r = rows.get(a.id);
+    if (!r) return;
+    let c;
+    try { c = await codesFor(a, Date.now() / 1000); } catch (_) { return; }
+    const ok = await copyText(c.code);
+    toast(ok ? `Copied the code for ${a.issuer || a.label}` : 'Couldn\'t copy the code', ok ? 'copy' : 'warning');
+    r.row.classList.add('copied');
+    setTimeout(() => r.row.classList.remove('copied'), 900);
+  }
+
+  async function deleteAccount(a) {
+    const name = a.issuer + (a.issuer && a.label ? ` (${a.label})` : a.label);
+    const yes = await confirmDialog({
+      title: `Delete ${a.issuer || a.label}?`, iconName: 'delete', ok: 'Delete',
+      text: `${name} will be removed from this app. If two-factor sign-in is still on for it, make sure you have another way to get codes first.`,
+    });
+    if (!yes) return;
+    try { await commit((list) => list.filter((x) => x.id !== a.id)); renderList(); toast('Account deleted', 'delete'); }
+    catch (err) { if (err.message !== 'locked') toast('Couldn\'t save: ' + err.message, 'warning'); }
+  }
+
+  function editDialog(a) {
+    const issuer = h('input', { class: 'input', id: 'edit-issuer', value: a.issuer, maxlength: '64', autocomplete: 'off' });
+    const label = h('input', { class: 'input', id: 'edit-label', value: a.label, maxlength: '128', autocomplete: 'off' });
+    issuer.value = a.issuer; label.value = a.label;
+    const hint = h('div', { class: 'hint' });
+    openDialog({
+      title: 'Edit Account', iconName: 'edit',
+      body: [h('label', { class: 'field' }, h('span', { text: 'Service' }), issuer), h('label', { class: 'field' }, h('span', { text: 'Account' }), label), hint],
+      actions: (close) => [
+        h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'),
+        h('button', { type: 'button', class: 'btn primary', id: 'edit-save', onclick: async () => {
+          if (!issuer.value.trim() && !label.value.trim()) { hint.className = 'hint error'; hint.textContent = 'Give the account a name.'; return; }
+          try {
+            await commit((list) => list.map((x) => (x.id === a.id ? { ...x, issuer: issuer.value.trim().slice(0, 64), label: label.value.trim().slice(0, 128) } : x)));
+            close(); renderList(); toast('Saved');
+          } catch (err) { if (err.message !== 'locked') { hint.className = 'hint error'; hint.textContent = 'Couldn\'t save: ' + err.message; } }
+        } }, 'Save'),
+      ],
+    });
+  }
+
+  // Add: a setup key, an otpauth:// link, or a QR code image (where the browser can read one).
+  function addDialog() {
+    const canScan = 'BarcodeDetector' in window;
+    let mode = 'key';
+    const issuer = h('input', { class: 'input', id: 'add-issuer', placeholder: 'e.g. GitHub', maxlength: '64', autocomplete: 'off' });
+    const label = h('input', { class: 'input', id: 'add-label', placeholder: 'e.g. you@example.com', maxlength: '128', autocomplete: 'off' });
+    const secret = h('input', { class: 'input mono', id: 'add-secret', placeholder: 'JBSW Y3DP EHPK 3PXP', autocomplete: 'off', spellcheck: 'false' });
+    const digits = h('select', { class: 'select', id: 'add-digits', 'aria-label': 'Digits' }, h('option', { value: '6' }, '6 digits'), h('option', { value: '7' }, '7 digits'), h('option', { value: '8' }, '8 digits'));
+    const period = h('select', { class: 'select', id: 'add-period', 'aria-label': 'Period' }, h('option', { value: '30' }, '30 seconds'), h('option', { value: '60' }, '60 seconds'));
+    const algorithm = h('select', { class: 'select', id: 'add-algorithm', 'aria-label': 'Algorithm' }, h('option', { value: 'SHA1' }, 'SHA-1'), h('option', { value: 'SHA256' }, 'SHA-256'), h('option', { value: 'SHA512' }, 'SHA-512'));
+    const advanced = h('details', { id: 'add-advanced' }, h('summary', { text: 'Advanced' }), h('div', { class: 'grid3' }, digits, period, algorithm));
+    const link = h('textarea', { class: 'input', id: 'add-link', placeholder: 'otpauth://totp/Example:you@example.com?secret=…&issuer=Example', spellcheck: 'false' });
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true });
+    const drop = h('div', { class: 'drop', id: 'add-drop', tabindex: '0', role: 'button', onclick: () => file.click(),
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } },
+      icon('image'), h('div', null, h('b', { text: 'Choose an image of the QR code' })), h('div', { class: 'hint', text: 'or drop or paste one here' }));
+    const hint = h('div', { class: 'hint', id: 'add-hint', 'aria-live': 'polite' });
+    const preview = h('div', { class: 'preview', id: 'add-preview', hidden: true });
+
+    const keyPane = h('div', { class: 'field-group', style: 'display:flex;flex-direction:column;gap:10px' },
+      h('label', { class: 'field' }, h('span', { text: 'Service' }), issuer),
+      h('label', { class: 'field' }, h('span', { text: 'Account (optional)' }), label),
+      h('label', { class: 'field' }, h('span', { text: 'Setup key' }), secret),
+      advanced);
+    const linkPane = h('label', { class: 'field', hidden: true }, h('span', { text: 'otpauth:// link' }), link);
+    const scanPane = h('div', { hidden: true }, drop, file);
+
+    let current = null; // the checked account, ready to add
+    const fromFields = () => checkAccount({ issuer: issuer.value, label: label.value, secret: secret.value, digits: digits.value, period: period.value, algorithm: algorithm.value });
+    let seq = 0;
+    const validate = async () => {
+      const mine = ++seq;
+      current = null;
+      secret.classList.remove('invalid');
+      link.classList.remove('invalid');
+      try {
+        if (mode === 'key') {
+          if (!secret.value.trim() && !issuer.value.trim()) { hint.className = 'hint'; hint.textContent = ''; preview.hidden = true; addBtn.disabled = true; return; }
+          current = fromFields();
+        } else if (mode === 'link') {
+          if (!link.value.trim()) { hint.className = 'hint'; hint.textContent = ''; preview.hidden = true; addBtn.disabled = true; return; }
+          current = parseOtpauth(link.value);
+        } else {
+          addBtn.disabled = !current; return;
+        }
+      } catch (err) {
+        if (mine !== seq) return;
+        hint.className = 'hint error';
+        hint.textContent = err.message;
+        (mode === 'link' ? link : secret).classList.add('invalid');
+        preview.hidden = true;
+        addBtn.disabled = true;
+        return;
+      }
+      await showPreview(current, mine);
+    };
+    const showPreview = async (acct, mine) => {
+      const code = await hotp(await importHmac(base32Decode(acct.secret), acct.algorithm), Math.floor(Date.now() / 1000 / acct.period), acct.digits);
+      if (mine !== seq) return;
+      const name = acct.issuer || acct.label;
+      preview.replaceChildren(
+        h('div', { class: 'who' }, h('div', { class: 'issuer', text: name }), acct.issuer && acct.label ? h('div', { class: 'label', text: acct.label }) : null),
+        h('div', { class: 'code', text: formatCode(code) }));
+      preview.hidden = false;
+      const dup = session.accounts.some((x) => x.issuer === acct.issuer && x.label === acct.label);
+      hint.className = 'hint' + (dup ? ' error' : ' ok');
+      hint.textContent = dup ? 'You already have an account with this name. Adding it again keeps both.' : 'This is the code right now. It should match the one the site asks for.';
+      addBtn.disabled = false;
+    };
+    for (const el of [issuer, label, secret, link]) el.addEventListener('input', validate);
+    for (const el of [digits, period, algorithm]) el.addEventListener('change', validate);
+
+    const scan = async (blob) => {
+      current = null;
+      preview.hidden = true;
+      try {
+        const bitmap = await createImageBitmap(blob);
+        const codes = await new window.BarcodeDetector({ formats: ['qr_code'] }).detect(bitmap);
+        const text = codes.map((c) => c.rawValue).find((t) => /^otpauth:/i.test(t));
+        if (!text) throw new Error(codes.length ? 'That QR code isn\'t a two-factor setup code.' : 'No QR code found in that image.');
+        current = parseOtpauth(text);
+        await showPreview(current, ++seq);
+      } catch (err) {
+        hint.className = 'hint error';
+        hint.textContent = err.message || 'Couldn\'t read that image.';
+        addBtn.disabled = true;
+      }
+    };
+    file.addEventListener('change', () => { if (file.files[0]) scan(file.files[0]); file.value = ''; });
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('image/')); if (f) scan(f); });
+    const onPaste = (e) => {
+      if (mode !== 'scan') return;
+      const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
+      if (item) { e.preventDefault(); scan(item.getAsFile()); }
+    };
+    document.addEventListener('paste', onPaste);
+
+    const tabs = [['key', 'key', 'Setup Key'], ['link', 'link', 'Link'], ...(canScan ? [['scan', 'qr', 'QR Image']] : [])];
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'How to add' });
+    const setMode = (m) => {
+      mode = m;
+      for (const b of seg.children) b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+      keyPane.hidden = m !== 'key'; linkPane.hidden = m !== 'link'; scanPane.hidden = m !== 'scan';
+      hint.className = 'hint'; hint.textContent = ''; preview.hidden = true; current = null; addBtn.disabled = true;
+      validate();
+      setTimeout(() => (m === 'key' ? issuer : m === 'link' ? link : drop).focus(), 0);
+    };
+    for (const [m, ic, text] of tabs) seg.append(h('button', { type: 'button', 'data-mode': m, 'aria-pressed': String(m === mode), onclick: () => setMode(m) }, icon(ic), text));
+
+    let addBtn;
+    const { close } = openDialog({
+      title: 'Add Account', iconName: 'add', label: 'Add Account',
+      body: [seg, keyPane, linkPane, scanPane, preview, hint],
+      actions: (close) => {
+        addBtn = h('button', { type: 'button', class: 'btn primary', id: 'add-submit', disabled: true, onclick: async () => {
+          if (!current) return;
+          const acct = { ...current, id: crypto.randomUUID(), added: Date.now() };
+          addBtn.disabled = true;
+          try {
+            await commit((list) => list.concat([acct]));
+            done();
+            query = '';
+            const s = document.getElementById('search'); if (s) s.value = '';
+            renderList();
+            const r = rows.get(acct.id);
+            if (r) { r.row.scrollIntoView({ block: 'nearest' }); r.row.classList.add('flash'); }
+            toast(`Added ${acct.issuer || acct.label}`);
+          } catch (err) { if (err.message !== 'locked') { hint.className = 'hint error'; hint.textContent = 'Couldn\'t save: ' + err.message; addBtn.disabled = false; } }
+        } }, 'Add');
+        return [h('button', { type: 'button', class: 'btn', onclick: () => done() }, 'Cancel'), addBtn];
+      },
+    });
+    const done = () => { document.removeEventListener('paste', onPaste); close(); };
+    const overlay = overlays[overlays.length - 1];
+    const plainClose = overlay.__close;
+    overlay.__close = () => { document.removeEventListener('paste', onPaste); plainClose(); };
+    for (const el of [issuer, label, secret]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !addBtn.disabled) addBtn.click(); });
+    setTimeout(() => issuer.focus(), 30);
+  }
+
+  function changePassphrase() {
+    const cur = passwordField({ label: 'Current passphrase', id: 'cp-current', autocomplete: 'current-password' });
+    const next = passwordField({ label: 'New passphrase', id: 'cp-new', autocomplete: 'new-password', placeholder: `At least ${MIN_PASSPHRASE} characters` });
+    const again = passwordField({ label: 'Repeat new passphrase', id: 'cp-again', autocomplete: 'new-password' });
+    const meter = h('div', { class: 'meter', 'data-level': '0', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'));
+    const hint = h('div', { class: 'hint', id: 'cp-hint', 'aria-live': 'polite' });
+    let ok;
+    const update = () => {
+      const level = strength(next.input.value);
+      meter.dataset.level = String(level);
+      const match = again.input.value && again.input.value === next.input.value;
+      hint.className = 'hint' + (again.input.value && !match ? ' error' : '');
+      hint.textContent = again.input.value && !match ? 'The new passphrases don\'t match.' : STRENGTH_TEXT[level];
+      ok.disabled = !cur.input.value || next.input.value.length < MIN_PASSPHRASE || !match;
+    };
+    openDialog({
+      title: 'Change Passphrase', iconName: 'key',
+      body: [cur.el, next.el, meter, again.el, hint],
+      actions: (close) => {
+        ok = h('button', { type: 'button', class: 'btn primary', id: 'cp-save', disabled: true, onclick: async () => {
+          ok.disabled = true;
+          ok.textContent = 'Encrypting…';
+          try {
+            const file = readVault();
+            const oldKey = await deriveKey(cur.input.value, fromB64(file.v.kdf.salt), file.v.kdf.iterations);
+            let accounts;
+            try { accounts = await unseal(oldKey, file.v); } catch (_) { throw new Error('The current passphrase isn\'t right.'); }
+            const salt = crypto.getRandomValues(new Uint8Array(16));
+            const kdf = { name: 'PBKDF2', hash: 'SHA-256', iterations: KDF_ITERATIONS, salt: toB64(salt) };
+            const key = await deriveKey(next.input.value, salt, KDF_ITERATIONS);
+            const v = await seal(key, kdf, accounts);
+            writeVault(v);
+            await adopt(key, kdf, v, accounts);
+            close();
+            renderList();
+            toast('Passphrase changed', 'key');
+          } catch (err) {
+            ok.textContent = 'Change';
+            update();
+            hint.className = 'hint error';
+            hint.textContent = err.message;
+          }
+        } }, 'Change');
+        for (const f of [cur, next, again]) f.input.addEventListener('input', update);
+        return [h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel'), ok];
+      },
+    });
+  }
+
+  function securityDialog() {
+    const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Lock after', id: 'autolock-choice' });
+    const paint = () => { for (const b of seg.children) b.setAttribute('aria-pressed', String(Number(b.dataset.min) === prefs.lockMinutes)); };
+    for (const m of LOCK_CHOICES) {
+      seg.append(h('button', { type: 'button', 'data-min': String(m), onclick: () => {
+        prefs = { ...prefs, lockMinutes: m };
+        writePrefs(prefs);
+        paint();
+        const al = document.getElementById('autolock');
+        if (al) al.textContent = `Locks after ${m} min without use`;
+      } }, `${m} min`));
+    }
+    paint();
+    openDialog({
+      title: 'Security', iconName: 'shield',
+      body: [
+        h('div', { class: 'info' }, icon('shield'), h('div', null,
+          'Your accounts are encrypted with AES-256-GCM. The key comes from your passphrase (PBKDF2-SHA-256, ',
+          KDF_ITERATIONS.toLocaleString('en-US'), ' rounds) and is never saved. Other apps can only read the encrypted file ',
+          h('code', { text: '~/.local/share/totp-auth/vault.json' }), '.')),
+        h('div', { class: 'field' }, h('span', { text: 'Lock after this long without use' }), seg),
+      ],
+      actions: (close) => [h('button', { type: 'button', class: 'btn primary', onclick: close }, 'Done')],
+    });
+  }
+
+  // ── Start ────────────────────────────────────────────────────────────────────────────────
+  function followAppearance() {
+    try {
+      const props = platform.getService('props');
+      if (props && typeof props.setWindowMaterial === 'function') props.setWindowMaterial('glass');
+      if (props && typeof props.setBoundingClientRect === 'function' && typeof props.getBoundingClientRect === 'function') {
+        const r = props.getBoundingClientRect();
+        const top = window.top || window;
+        const width = Math.min(520, top.innerWidth - 16), height = Math.min(640, top.innerHeight - 16);
+        props.setBoundingClientRect({ left: Math.max(8, Math.min(r.left, top.innerWidth - width - 8)), top: Math.max(8, Math.min(r.top, top.innerHeight - height - 8)), width, height });
+      }
+    } catch (_) {}
+    try {
+      document.documentElement.setAttribute('data-appearance', platform.host.getAppearance() || 'dark');
+      const sub = platform.host.appearance$.subscribe((a) => document.documentElement.setAttribute('data-appearance', a));
+      window.addEventListener('pagehide', () => sub.unsubscribe());
+    } catch (_) {}
+  }
+
+  for (const t of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(t, () => { session.lastUse = Date.now(); }, true);
+  window.addEventListener('focus', () => { refreshFromDisk(); });
+  window.addEventListener('pagehide', () => { clearInterval(ticker); session.key = null; session.accounts = []; });
+
+  if (!fs) { renderUnavailable(); return; }
+  followAppearance();
+  prefs = readPrefs();
+  let file = null;
+  try { file = readVault(); } catch (err) { renderBroken(err.message); return; }
+  if (file) renderLocked(''); else renderSetup();
+  ticker = setInterval(tick, 1000);
+})();
 </script>
 </body>
 </html>

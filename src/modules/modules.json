@@ -22,13 +22,6 @@
         },
         "preload": true
     },
-    "008-core.vs-code": {
-        "url": "/vscode.bundle.js",
-        "metadata": {
-            "version": "0.0.1"
-        },
-        "preload": false
-    },
     "004-ui.game-of-life": {
         "url": "/game-of-life.bundle.js",
         "metadata": {

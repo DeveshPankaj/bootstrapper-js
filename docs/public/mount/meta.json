@@ -815,13 +815,6 @@
     "when": "background"
   },
   {
-    "path": "/etc/settings/19-apps.js",
-    "file": "/etc/settings/19-apps.js",
-    "force_reload": true,
-    "sha256": "f356d8f97158d968b5ae3f059dfbf2429aadeda5f4d69da9473630066e0c3755",
-    "when": "background"
-  },
-  {
     "path": "/etc/widgets/rss.js",
     "file": "/etc/widgets/rss.js",
     "force_reload": true,
@@ -937,7 +930,7 @@
     "path": "/opt/apps/settings/main.html",
     "file": "/opt/apps/settings/main.html",
     "force_reload": true,
-    "sha256": "295941175e50a1c37541ea92b544e5c20ec4e2275725d8d013c5b435101ef34c",
+    "sha256": "aed8121d4cd05ba4e377b23d448f954b8ffc7a7e4b44bb8493533101c89e5a25",
     "when": "boot"
   },
   {
@@ -951,7 +944,7 @@
     "path": "/opt/apps/file-explorer/main.js",
     "file": "/opt/apps/file-explorer/main.js",
     "force_reload": true,
-    "sha256": "caaed967bd1e662eac7205eac04ecc69d049f7cd048016a3885e6005b84ff6bb",
+    "sha256": "4480a1f59de1ba863fb06c008143b3482c0c05f2754a35e04583729f7acb283a",
     "when": "boot"
   },
   {
@@ -1213,28 +1206,28 @@
     "path": "/opt/desktop/manager.js",
     "file": "/opt/desktop/manager.js",
     "force_reload": true,
-    "sha256": "89c0471236919f76542eab7227bbb3cea1fc35eb315fccebcca7d0f3e4183d00",
+    "sha256": "31fbe55178cb13433d3196836dee0e2779353d9a021fdadbbbfd07e3e7ebb25f",
     "when": "background"
   },
   {
     "path": "/opt/desktop/windows-tiles.js",
     "file": "/opt/desktop/windows-tiles.js",
     "force_reload": true,
-    "sha256": "7d4e4c3f8185eaf0c7135cb6377e7a27ecfdc8b4c40b9f3e1387fb152666f812",
+    "sha256": "98f1c03db7fe18b9b3045ac50a0ed6c9dea5965fe38d7ab9a933d8e22f6b7a85",
     "when": "background"
   },
   {
     "path": "/opt/desktop/scifi.js",
     "file": "/opt/desktop/scifi.js",
     "force_reload": true,
-    "sha256": "8e537508ba47f58f0269e5d00893c7c706a028c9bf22bb29d84d4023782df1cd",
+    "sha256": "1d2495d1e04992a64b20a69bcb8f5432588628a33a31170db3d37d21d23605bb",
     "when": "background"
   },
   {
     "path": "/opt/desktop/interactive.js",
     "file": "/opt/desktop/interactive.js",
     "force_reload": true,
-    "sha256": "190cd356fa1f78434ce7df089ab2bdf46cd5133ea494c943951f3cd48594e1cb",
+    "sha256": "f48cbbcb42da2152b564bad79c71a11c637aec450687aec5a3e2401bb5985854",
     "when": "background"
   },
   {

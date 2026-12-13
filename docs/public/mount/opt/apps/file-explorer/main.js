@@ -189,23 +189,7 @@ const fmtBytes = (n) => {
 };
 // ──────────────────────────────────────────────────────────────────────────
 
-// Settings > Apps > Default File Explorer. The 'explorer' command belongs to
-// this file — the command registry refuses a different owner (audit KRN-10) —
-// so the alternative explorer can't take the name over; instead this command
-// hands the call to it. Only first-party explorers qualify, never whatever
-// command a (writable) preferences file names.
-const ALT_EXPLORERS = new Set(['explorer-sifi']);
-const preferredExplorer = () => {
-  try {
-    const name = JSON.parse(fs.readFileSync('/user-preferences.json', 'utf8') || '{}').default_explorer;
-    return ALT_EXPLORERS.has(name) ? platform.host.getCommand(name) || null : null;
-  } catch (_) { return null; }
-};
-
 const run = (...args) => {
-  const alt = preferredExplorer();
-  if (alt) return alt.exec(...args);
-
   const [body, props, dir = DESKTOP_PATH] = args;
 
   // Called with no args (e.g. from a keybinding or Spotlight) — route through
@@ -1243,11 +1227,17 @@ const App = (props) => {
       actions.push({ id: 'copy_file', title: 'Copy', run: call('copy-file', path) });
       actions.push({ id: 'cut_file', title: 'Cut', run: call('cut-file', path) });
       actions.push({ id: 'props_file', title: 'Properties', run: call('show-properties', path) });
-      actions.push({ id: 'divider_open_with', divider: true });
+      // Edit (Notepad), Open (Browser) and Run in Python are already above: don't list them again.
+      const offered = new Set(['ui.notepad', 'ui.iframe']);
+      if (ctxExt === 'py') offered.add('ui.python');
       const openWithApps = platform.host.getCommandsForExtension ? platform.host.getCommandsForExtension(ctxExt) : [];
-      const openWithChildren = openWithApps.map(app => ({ id: `ow_${app.name}`, title: app.title, run: openIn(app.name, path) }));
-      openWithChildren.push({ id: 'ow_browser', title: 'Browser', run: openIn('ui.iframe', path) });
-      actions.push({ id: 'open_with', title: 'Open with', children: openWithChildren });
+      const openWithChildren = openWithApps
+        .filter(app => !offered.has(app.name))
+        .map(app => ({ id: `ow_${app.name}`, title: app.title, run: openIn(app.name, path) }));
+      if (openWithChildren.length) {
+        actions.push({ id: 'divider_open_with', divider: true });
+        actions.push({ id: 'open_with', title: 'Open with', children: openWithChildren });
+      }
     } else {
       actions.push({ id: 'open_file', title: 'Open in explorer', run: openIn('explorer', path) });
       actions.push({ id: 'delete_file', title: 'Delete', run: fsService('rmdir', path) });

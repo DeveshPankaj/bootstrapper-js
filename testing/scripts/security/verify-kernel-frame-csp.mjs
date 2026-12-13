@@ -7,7 +7,7 @@
 //    about:blank / srcdoc frames;
 //  - smoke test: desktop, dock, Files, Terminal, Settings, Notepad, WebRTC, Remote Machines, Task
 //    manager, Image viewer, SQLite (sql.js + wasm from cdnjs into an inheriting about:blank frame),
-//    snake-game open with no CSP violation.
+//    snake-lstm open with no CSP violation.
 // Run: node testing/scripts/security/verify-kernel-frame-csp.mjs   (OS dev server on :8080)
 import { launch, bootOS, addFrame, check, finish, sleep, pollFor, startServer, OS_URL } from './verify-kernel-lib.mjs';
 
@@ -133,12 +133,12 @@ try {
     const after = await pollFor(async () => { const n = await page.evaluate(() => document.querySelectorAll('.window').length); return n > before ? n : null; }, 15000);
     check(`smoke: ${label} opens a window`, !err && !!after, err || { before, after });
   }
-  await page.evaluate(() => window.platform.host.callCommand('ui.snake-game'));
+  await page.evaluate(() => window.platform.host.callCommand('ui.snake-lstm'));
   const snake = await pollFor(async () => {
-    for (const f of page.frames()) if (f.url().includes('/opt/apps/snake-game/main.html') && await f.evaluate(() => !!window.AppSDK).catch(() => false)) return true;
+    for (const f of page.frames()) if (f.url().includes('/opt/apps/snake-lstm/main.html') && await f.evaluate(() => !!window.AppSDK).catch(() => false)) return true;
     return null;
   }, 15000);
-  check('smoke: snake-game (sandboxAppIframe) loads', !!snake);
+  check('smoke: snake-lstm (sandboxAppIframe) loads', !!snake);
   const terminalOk = await pollFor(async () => {
     for (const f of page.frames()) if (f.url().includes('/opt/apps/terminal/main.html') && await f.evaluate(() => !!(window.__terminalApp && window.Terminal)).catch(() => false)) return true;
     return null;

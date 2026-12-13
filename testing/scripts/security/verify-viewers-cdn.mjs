@@ -25,8 +25,8 @@ import { launch, bootReady, OS_URL, check, finish, sleep, pollFor, openApp, inst
 
 const ROOT = path.resolve(new URL('../../../docs/public/mount/', import.meta.url).pathname);
 const VENDOR = path.resolve(new URL('../../../docs/public/vendor/', import.meta.url).pathname);
-const NOT_MINE = new Set(['file-explorer', 'explorer-sifi', 'pkg-manager', 'app-drawer', 'app-launcher', 'spotlight', 'bookmarks', 'terminal', 'task-manager',
-  'webrtc', 'remote-machines', 'distributed-compute', 'distributed-kv', 'wamp-client', 'youtube-player', 'speed-test', 'vscode-online']);
+const NOT_MINE = new Set(['file-explorer', 'pkg-manager', 'app-drawer', 'spotlight', 'bookmarks', 'terminal', 'task-manager',
+  'webrtc', 'remote-machines', 'distributed-compute', 'distributed-kv', 'wamp-client', 'youtube-player']);
 
 const walk = (dir) => fsNode.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
   const p = path.join(dir, e.name);
@@ -127,8 +127,6 @@ check(`static: dynamic script loaders carry a matching SRI (${DYNAMIC.length} lo
 // ── browser: static pages load their libraries with SRI enforced ────────────────────
 const PAGES = [
   ['opt/apps/notebook/notebook.html', ['CodeMirror', 'marked', 'DOMPurify']],
-  ['opt/apps/analyze/main.html', ['math']],
-  ['opt/apps/anova/main.html', ['math', 'jspdf']],
   ['opt/apps/cpp-ide/main.html', ['CodeMirror', 'JSCPP']],
   ['opt/apps/alpine-wasm/main.html', ['Terminal', 'FitAddon']],
   ['opt/apps/nn-ide/nn-ide.html', ['LiteGraph']],
@@ -139,7 +137,6 @@ const PAGES = [
   ['opt/apps/screen-reader/main.html', ['Tesseract']],
   ['opt/apps/trainboard/board.html', ['Chart']],
   ['opt/apps/ts-ide/main.html', ['CodeMirror', 'ts']],
-  ['opt/apps/webgl-demo/main.html', ['Stats']],
   ['home/user1/projects/Snake-LSTM.html', ['tf', 'Chart']],
   ['home/user1/projects/Snake-QLearning.html', ['tf', 'Chart']],
   ['home/user1/projects/WebGL.html', ['Stats']],

@@ -15,9 +15,8 @@ await page.reload({ waitUntil: 'networkidle' });
 await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(3000);
 
-// Check all 7 commands are registered
-const cmds = ['ui.model-builder', 'ui.trainboard', 'ui.nn-ide',
-               'ui.snake-game', 'ui.snake-lstm', 'ui.snake-qlearning', 'ui.snake-cnn3d'];
+// Check all 4 commands are registered
+const cmds = ['ui.model-builder', 'ui.trainboard', 'ui.nn-ide', 'ui.snake-lstm'];
 for (const cmd of cmds) {
   const found = await page.evaluate((c) => {
     return !!window.platform.host.getCommand(c);
@@ -72,10 +71,10 @@ const result = await page.evaluate(async () => {
 
 console.log('\nModel-builder VFS injection test:', JSON.stringify(result, null, 2));
 
-// Open snake-game
-await page.evaluate(() => window.platform.host.callCommand('ui.snake-game'));
+// Open snake-lstm
+await page.evaluate(() => window.platform.host.callCommand('ui.snake-lstm'));
 await page.waitForTimeout(2000);
-await page.screenshot({ path: `${SHOT}/vfs-test-snake-game.png` });
+await page.screenshot({ path: `${SHOT}/vfs-test-snake-lstm.png` });
 
 const snakeResult = await page.evaluate(async () => {
   const allFrames = [];
@@ -86,14 +85,14 @@ const snakeResult = await page.evaluate(async () => {
   for (const f of allFrames) {
     try {
       const win = f.contentWindow;
-      if (!win || !(f.src || '').includes('snake-game')) continue;
+      if (!win || !(f.src || '').includes('snake-lstm')) continue;
       const hasSDK = typeof win.AppSDK !== 'undefined';
       const bodyText = win.document.body ? win.document.body.innerText.slice(0, 80) : '';
       return { hasSDK, bodyText: bodyText.trim(), src: f.src };
     } catch (e) { return { error: e.message }; }
   }
-  return { reason: 'snake-game iframe not found' };
+  return { reason: 'snake-lstm iframe not found' };
 });
-console.log('\nSnake-game test:', JSON.stringify(snakeResult));
+console.log('\nSnake-LSTM test:', JSON.stringify(snakeResult));
 
 await browser.close();

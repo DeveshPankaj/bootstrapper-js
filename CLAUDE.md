@@ -317,6 +317,34 @@ direct user editing (`force_reload: true`); files under `/home/user1` and `/etc/
 - `.content-area` needs `min-height: 0; min-width: 0; overflow: hidden` — grid items
   default to `min-height: auto`, which lets intrinsic content size override `1fr`
   track sizing otherwise.
+- **Desktop icon area.** `.content-area > .desktop` is `height: 100%`, plus bottom padding
+  of `--vfs-dock-height` while a dock is drawn over the desktop (`vfs-dock-active` without
+  `vfs-dock-occupy`). The dock stays pinned while no window is open, and its frame takes
+  clicks across the whole bottom strip.
+  - Desktop variants (`/opt/desktop/*.js`) size their icon box `height: 100%` with
+    `box-sizing: border-box`. Icons wrap into columns, and past the edge the box scrolls
+    (sideways for columns, with the wheel too), never `overflow: hidden`.
+  - Before this, the wrapper had no height: icons ran off screen in one column.
+  - Use a column-flow grid, not a column-wrap flexbox, for a box that must be only as wide as
+    its columns: Chrome doesn't widen a `width: min-content` column-wrap flexbox for its
+    extra columns.
+  - Test: `test-desktop-overflow.mjs`.
+- **Desktop files and actions.**
+  - **Refresh:** each variant reads the folder through `useDesktopFiles`: at once on `vfs:changed`, and every
+    2 s for changes nobody announces (Terminal, an app's save). It re-renders only when the listing
+    differs. The compiled fallback reads the folder in render, and re-renders on the same triggers.
+  - **Delete:** an icon's Delete (`deleteDesktopEntry`) sends folders to the root `fs` service's `'rmdir'`
+    (recursive) and files to `'rm'`. `'rm'` is unlink, which left folders in place without an error. A
+    failure shows a notification.
+  - **Announcing:** the service dispatches `vfs:changed` for each path it removes, so Files' deletes update
+    the desktop too.
+  - **Right-click:** the desktop background menu ignores a right-click that's already `defaultPrevented`.
+    Only the default variant stops propagation, and the desktop menu used to replace the others' file
+    menu.
+  - Test: `test-desktop-delete.mjs`.
+- **Open with** (desktop file menu, Files' `main.js`) lists the apps that declare the file's type
+  (`getCommandsForExtension`), minus those already in the menu: Notepad is Edit, the Browser
+  (`ui.iframe`) is Open, and in Files, Python is "Run in Python" for `.py`. Without any app left, the group is left out.
 - Settings UI: "Layout" page (`/etc/settings/05-layout.js`), lists layouts from
   `/etc/wm/layouts.json`, calls `platform.host.callCommand('set-layout', id)`.
 
@@ -450,8 +478,9 @@ compiled TS are kept separate):
   `./desktop`.
 - `src/apps/file-explorer/desktop.tsx` exports the `ListDirComponent` used for **desktop
   icons** (rendered by `LayoutShell` in `src/core/layout/index.tsx`) — a third, distinct
-  usage. Its `.desktop-icons` class must stay `height: 100%` (not `100vh`) to avoid
-  overflowing the grid's `content-area` track.
+  usage. It's only the fallback for an unknown desktop variant or one that fails to load.
+  Its `.desktop-icons` class must stay `height: 100%` (not `100vh`) to avoid
+  overflowing the grid's `content-area` track (see "Desktop icon area" above).
 
 ### File-type icons
 
@@ -548,7 +577,7 @@ WebRTC invite/answer links). Two halves:
 - `ui.iframe` only treats `/`-prefixed strings as vfs paths, so apps needing `?query` params pass an absolute
   `origin/(sw)/...?x=y` URL (the SW ignores the search part).
 - **Query links** (`?app=<cmd>&args=<base64 JSON [strings]>`, `?apps=`; `launchFromQuery` in `src/remote.ts`,
-  ~4 s after boot). The rules:
+  ~4 s after boot, and not before the background bundles are in). The rules:
   - Args reach the app only with `deepLink: true`.
   - Without the opt-in, a single vfs path for `ui.iframe` (or for the file's own viewer) opens the file like
     a double-click: viewer from `getViewerCommand`, never run.
@@ -588,7 +617,7 @@ Since a lazy backend can't block, it announces finished listings/downloads with
 when the change is in it, is it, or is its parent. Any future async-backed mount can use the same event.
 Details: `documentation/apps/remote-machines.md`.
 
-## Bookmarks, YouTube Player, Notebook, Vector Store, Dev Utils, Task Manager, Spreadsheet and Remote Machines (registry apps)
+## Bookmarks, YouTube Player, Notebook, Vector Store, Dev Utils, Task Manager, Spreadsheet, Remote Machines, Alpine WASM, Webamp and TOTP Authenticator (registry apps)
 
 - **Bookmarks** (`opt/apps/bookmarks/main.js`). The store is `/home/user1/bookmarks.json`
   (version 2: `groups` plus `bookmarks`); the old bare array still loads. A bookmark has a web `url`
@@ -689,6 +718,41 @@ Details: `documentation/apps/remote-machines.md`.
     scrolls beneath it, so a translucent sticky header shows rows through it. Put headers above the
     scroller instead (`.grid-head`).
   - **Gotcha (any glass page):** dialogs and menus fade in. Wait about 300 ms before screenshotting one.
+- **Alpine WASM** (`opt/apps/alpine-wasm/main.html`, v86 in a sandboxed frame; details in
+  `documentation/apps/alpine-wasm.md`). The guest is Buildroot Linux (no Node.js, no network) or KolibriOS.
+  - `images/v86_all.js` is copy.sh's minified **site** build: V86 options use minified names (`uf` = uart1/COM2,
+    `Xm` / `Ym` = disable keyboard / mouse, `mn` = wasm_fn, `hc` = bzimage, `ea` = fda), and `emulator.Ia()` is
+    destroy. Its site code throws on `load`, so the page stops that event before the script loads.
+  - The page is loaded from `/public/mount/...`, not `/(sw)/` (a sandboxed frame's SW request would hang).
+  - Tests: `test-alpine-wasm.mjs`; `window.__alpine` exposes `state`, `mode`, `responder` and the xterm.
+- **Webamp** (registry id `wamp-client`, kept from its old wrong name "WAMP Client"; command `webamp`;
+  `opt/apps/wamp-client/main.js`). The vendored, SRI-checked Webamp 2.2.0 (NET-12) draws its windows on the
+  desktop document, so the command closes its OS window at once. `window.webamp` is the instance.
+  - vfs audio plays as Blobs from `fs.readFileSync`: `webamp(body, props, ...paths)` (Files › Open with passes
+    a path; `fileExtensions` lists the audio types), and Play › From Files… in Webamp's menu (a picker drawn on
+    the desktop). Folders give their own files in name order, then their subfolders'.
+  - **Gotcha:** Webamp treats a cancelled `filePicker` like an empty pick and empties the playlist, so a
+    cancel never settles its promise.
+  - **Gotcha:** Files starts drags with `effectAllowed = "move"`, and Webamp's drop handling asks for "link",
+    which the browser refuses. A capture listener on the desktop window takes vfs drags over `#webamp` first.
+  - Webamp centers its windows in the node given to `renderWhenReady`; a detached node puts them at the
+    top-left corner, so it gets an invisible box over `.content-area` (`#webamp-anchor`).
+  - Test: `test-webamp.mjs` (a real mouse drag from Files; Playwright drags into the top document work).
+- **TOTP Authenticator** (`opt/apps/totp-auth/main.html`, a `ui.iframe` page; details in
+  `documentation/apps/totp-auth.md`). Accounts live only in `~/.local/share/totp-auth/vault.json`:
+  AES-256-GCM, key from the passphrase via PBKDF2-SHA-256 (600,000 rounds), header bound as additional data.
+  - Unlocked, it keeps only non-extractable HMAC keys; secrets are decrypted only while the vault is
+    rewritten (`commit`). It locks when idle (1/5/15/30 min) and on Lock.
+  - Plaintext from older versions (`accounts.json`, `~/.totp-accounts.json`, localStorage `totp_entries`) is
+    encrypted on first run or the next unlock, then deleted. Never add a localStorage write
+    (`test-static.mjs` checks).
+  - `window.__totp` has only pure helpers (`generate`, `parseOtpauth`, `base32Decode`) for tests. Keep vault
+    state in the closure.
+  - Icons are inline SVG: the page loads nothing from other origins.
+  - **Gotcha (tests):** the dock can still be peeking over the window's bottom right after it opens, so a
+    forced click there lands on the dock. Submit forms with Enter.
+  - Tests: `test-totp-auth.mjs` (RFC 6238 vectors; opens the vault independently),
+    `security/verify-viewers-totp.mjs` (APP-8).
 
 ## Desktop context menu (`/etc/contextmenu.json`, Settings › Context Menu)
 

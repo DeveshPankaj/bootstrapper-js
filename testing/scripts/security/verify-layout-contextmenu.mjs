@@ -26,6 +26,8 @@ for (const f of OWNED) {
 check('static: no interpolated execCommand / cmd strings in layout files', offenders.length === 0, offenders.join(', ') || 'none');
 
 const EVIL = "x'),(top.__pwnedCtx=1),('.txt";
+// A type with an "Open with" app (Markdown): a .txt file's only app is Notepad, which is Edit.
+const EVIL_MD = "m'),(top.__pwnedCtx=2),('.md";
 const browser = await launch();
 try {
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -50,7 +52,7 @@ try {
   };
 
   // Plant files on the desktop (/home/user1) and remount the desktop so it re-reads the folder.
-  await writeVfs(page, { [`/home/user1/${EVIL}`]: 'hello', '/home/user1/del-me.txt': 'bye' });
+  await writeVfs(page, { [`/home/user1/${EVIL}`]: 'hello', [`/home/user1/${EVIL_MD}`]: '# hello', '/home/user1/del-me.txt': 'bye' });
   await page.evaluate(() => window.platform.host.callCommand('open-vfs-desktop', 'none'));
   await page.waitForTimeout(400);
   await page.evaluate(() => window.platform.host.callCommand('open-vfs-desktop', 'default'));
@@ -60,7 +62,10 @@ try {
   // ── Edit on a hostile file name: opens Notepad on that exact path, runs nothing
   await rightClickIcon("x'),");
   const fileMenu = await menuButtons();
-  check('file menu has Edit/Open/Delete + Open with', !!fileMenu && ['Edit', 'Open', 'Delete', 'Browser'].every((t) => fileMenu.includes(t)), JSON.stringify(fileMenu));
+  check('file menu has Edit/Open/Delete', !!fileMenu && ['Edit', 'Open', 'Delete'].every((t) => fileMenu.includes(t)), JSON.stringify(fileMenu));
+  // Edit is Notepad and Open is the Browser: Open with doesn't list them again.
+  check('file menu lists no app twice', !!fileMenu && !fileMenu.some((t) => t === 'Notepad' || t === 'Browser' || t.includes('about.html')), JSON.stringify(fileMenu));
+  check('file menu has no VS Code entry (the app is gone)', !!fileMenu && !fileMenu.some((t) => /vs ?code/i.test(t)), JSON.stringify(fileMenu));
   await clickMenu('Edit');
   let wins = await windows();
   const pwned1 = await page.evaluate(() => window.top.__pwnedCtx);
@@ -70,10 +75,11 @@ try {
   await page.waitForTimeout(400);
 
   // ── "Open with" child (rendered by the layout, not the item template)
-  await rightClickIcon("x'),");
+  await rightClickIcon("m'),");
   const childCount = await page.locator('.contextmenu button.ctx-child-btn').count();
   check('Open with group children rendered', childCount > 0, `${childCount} children`);
   const childTitle = await page.locator('.contextmenu button.ctx-child-btn').first().textContent();
+  check('Open with offers Markdown for a .md file', childTitle.trim() === 'Markdown', childTitle);
   await page.locator('.contextmenu button.ctx-child-btn').first().click({ force: true });
   await page.waitForTimeout(1500);
   wins = await windows();

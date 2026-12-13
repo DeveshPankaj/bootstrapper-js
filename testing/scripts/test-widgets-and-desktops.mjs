@@ -6,7 +6,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', err => console.log('PAGEERROR:', err.message));
 page.on('console', msg => { if (msg.type() === 'error') console.log('CONSOLE ERROR:', msg.text()); });
 
-await page.goto('http://localhost:8080');
+await page.goto(process.env.BASE_URL || 'http://localhost:8080');
 await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(2000);
 await page.reload({ waitUntil: 'networkidle' });

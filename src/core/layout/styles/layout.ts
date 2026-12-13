@@ -29,6 +29,18 @@ export const layoutCss = (grid: { columns: string, rows: string, areas: string }
         min-width: 0;
         overflow: hidden;
     }
+    /* The desktop icon area (DESKTOP_CONTAINER_CLASS) is exactly the visible desktop, so a
+       variant's height: 100% wraps its icons into columns instead of running off screen. */
+    .content-area > .desktop {
+        height: 100%;
+        box-sizing: border-box;
+    }
+    /* A dock drawn over the desktop is pinned while no window is open, and its frame takes
+       clicks across the whole bottom strip: keep icons above it. (When it occupies space,
+       .layout-default is already padded.) */
+    body.vfs-dock-active:not(.vfs-dock-occupy) .content-area > .desktop {
+        padding-bottom: var(--vfs-dock-height, 0px);
+    }
     .right-nav {
         grid-area: right-nav;
     }

@@ -1,7 +1,7 @@
 // Verifies TODO 1A.9 (audit KRN-6, WIN-10 — service-worker side): the AppSDK bootstrap that
 // src/sw.ts injects into /(sw)/opt/apps/**.html accepts `wos:sdk-init` only from its parent
 // window, isn't hijacked by a nested child frame racing in first, and isn't consumed by
-// unrelated messages; real sandboxAppIframe apps (snake-game) still get a working AppSDK.
+// unrelated messages; real sandboxAppIframe apps (snake-lstm) still get a working AppSDK.
 // Run: node testing/scripts/security/verify-kernel-sdk-init.mjs   (OS dev server on :8080)
 import { launch, bootOS, addFrame, check, finish, sleep, pollFor } from './verify-kernel-lib.mjs';
 
@@ -110,19 +110,19 @@ try {
   check('child frames never received a call', s2['kh-child-opaque'].length === 0 && s2['kh-child-same'].length === 0, s2);
 
   // ── A real sandboxAppIframe app (port posted by the layout bundle's realm) still works ──
-  await page.evaluate(() => window.platform.host.callCommand('ui.snake-game'));
+  await page.evaluate(() => window.platform.host.callCommand('ui.snake-lstm'));
   const snake = await pollFor(async () => {
     for (const f of page.frames()) {
-      if (!f.url().includes('/(sw)/opt/apps/snake-game/main.html')) continue;
+      if (!f.url().includes('/(sw)/opt/apps/snake-lstm/main.html')) continue;
       if (await f.evaluate(() => !!window.AppSDK).catch(() => false)) return f;
     }
     return null;
   }, 20000);
   const snakeSdk = snake ? await snake.evaluate(() => Promise.race([
-    window.AppSDK.exists('/opt/apps/snake-game').then((r) => 'resolved: ' + r, (e) => 'rejected: ' + e.message),
+    window.AppSDK.exists('/opt/apps/snake-lstm').then((r) => 'resolved: ' + r, (e) => 'rejected: ' + e.message),
     new Promise((r) => setTimeout(() => r('timeout'), 5000)),
-  ])) : 'snake-game frame not found';
-  check('snake-game (sandboxAppIframe) AppSDK call resolves', snakeSdk === 'resolved: true', snakeSdk);
+  ])) : 'snake-lstm frame not found';
+  check('snake-lstm (sandboxAppIframe) AppSDK call resolves', snakeSdk === 'resolved: true', snakeSdk);
 } finally {
   await browser.close();
 }

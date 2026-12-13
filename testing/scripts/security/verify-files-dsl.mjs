@@ -1,12 +1,12 @@
 // 1D.1 (audit KRN-3, APP-1, BOOT-2; decisions.md D9/D10) — no file name, app name or path
-// reaches DSL source in the file-explorer, explorer-sifi, app-drawer, spotlight or pkg-manager:
+// reaches DSL source in the file-explorer, app-drawer, spotlight or pkg-manager:
 // every menu entry / launch passes values (Host.openWindow / callCommand / runFile).
 //
 // Hostile names break out of a '…'-quoted DSL string: before the fix, Edit / Open with / Copy /
 // Delete N items / Open-with-file / Spotlight "install" on such a name ran `top.__pwnedDsl = N`.
 // Also covers: the explorer "Run" item (runFile, confirm naming the file; cancelled → nothing
-// runs), double-click on a script only opens it, the default-explorer preference
-// (explorer → explorer-sifi hand-off, arbitrary commands ignored), app-drawer "Open with file…",
+// runs), double-click on a script only opens it, a stale default-explorer preference is
+// ignored, app-drawer "Open with file…",
 // Spotlight's not-installed entry, pkg-manager "Open".
 //
 // Run: node testing/scripts/security/verify-files-dsl.mjs   (dev server on :8080)
@@ -20,6 +20,7 @@ const DIR = '/home/user1/dsltest';
 const H1 = "x'),top.__pwnedDsl=1,('.txt";
 const H2 = 'y"),top.__pwnedDsl=2,("b.txt';
 const H3 = "d'),top.__pwnedDsl=3,('.txt";
+const HMD = 'm"),top.__pwnedDsl=9,("notes.md'; // a type with an Open with app (Markdown)
 const SUB = "sub')+(top.__pwnedDsl=4)+('";
 const RENAMED = "renamed'),top.__pwnedDsl=7,('.txt";
 const SCRIPT = 'script.js';
@@ -51,8 +52,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const openExplorer = async (cmd = 'explorer', dir = DIR, marker = SCRIPT) => {
   await closeAllWindows(page);
   await page.evaluate(({ c, d }) => window.platform.host.openWindow(c, d), { c: cmd, d: dir });
-  const sel = cmd === 'explorer-sifi' ? '.sifi-explorer' : '.file-explorer';
-  return findFrame(page, `${sel} .file-name:text-is(${JSON.stringify(marker)})`);
+  return findFrame(page, `.file-explorer .file-name:text-is(${JSON.stringify(marker)})`);
 };
 const rightClick = async (frame, name) => {
   await fileItem(frame, name).click({ button: 'right', force: true });
@@ -78,7 +78,7 @@ try {
   await installSpies(page);
   await vfs.rm(page, DIR);
   await writeVfs(page, {
-    [`${DIR}/${H1}`]: 'one', [`${DIR}/${H2}`]: 'two', [`${DIR}/${H3}`]: 'three', [`${DIR}/plain.txt`]: 'plain',
+    [`${DIR}/${H1}`]: 'one', [`${DIR}/${H2}`]: 'two', [`${DIR}/${H3}`]: 'three', [`${DIR}/plain.txt`]: 'plain', [`${DIR}/${HMD}`]: '# notes',
     [`${DIR}/${SCRIPT}`]: 'window.top.__ranScript = (window.top.__ranScript || 0) + 1;',
     [`${DIR}/${RUNNER}`]: 'top.__ranRun = $args;',
     [`${DIR}/${SUB}/keep.txt`]: 'k',
@@ -90,7 +90,10 @@ try {
   check('explorer: window opens on the test folder', !!fx);
   await rightClick(fx, H1);
   const titles = await menuTitles(page);
-  check('explorer: file menu entries present', ['Edit', 'Open', 'Download', 'Delete', 'Rename', 'Compare with…', 'Compress to ZIP', 'Copy', 'Cut', 'Properties', 'Browser'].every((t) => titles.includes(t)), JSON.stringify(titles));
+  check('explorer: file menu entries present', ['Edit', 'Open', 'Download', 'Delete', 'Rename', 'Compare with…', 'Compress to ZIP', 'Copy', 'Cut', 'Properties'].every((t) => titles.includes(t)), JSON.stringify(titles));
+  // Edit is Notepad and Open is the Browser: Open with doesn't list them again. VS Code is gone.
+  check('explorer: Open with lists no app twice', !titles.some((t) => t === 'Notepad' || t === 'Browser' || t.includes('about.html')), JSON.stringify(titles));
+  check('explorer: no VS Code entry', !titles.some((t) => /vs ?code/i.test(t)), JSON.stringify(titles));
   check('explorer: no Run entry for a .txt file', !titles.includes('Run'));
   await closeMenu(page);
 
@@ -98,8 +101,8 @@ try {
   check('explorer Edit: openWindow(ui.notepad, exact path)', same(r.open, ['ui.notepad', `${DIR}/${H1}`]), JSON.stringify(r.open));
   r = await menuAction('explorer', H2, 'Compare with…');
   check('explorer Compare with…: openWindow(ui.diff, path, "")', same(r.open, ['ui.diff', `${DIR}/${H2}`, '']), JSON.stringify(r.open));
-  r = await menuAction('explorer', H2, 'Browser');
-  check('explorer Open with › Browser (group child): openWindow(ui.iframe, path)', same(r.open, ['ui.iframe', `${DIR}/${H2}`]), JSON.stringify(r));
+  r = await menuAction('explorer', HMD, 'Markdown');
+  check('explorer Open with › Markdown (group child): openWindow(ui.markdown, path)', same(r.open, ['ui.markdown', `${DIR}/${HMD}`]), JSON.stringify(r));
   r = await menuAction('explorer', H2, 'Open');
   check('explorer Open: openWindow(ui.iframe, path)', same(r.open, ['ui.iframe', `${DIR}/${H2}`]), JSON.stringify(r.open));
   check('explorer Edit/Compare/Open with/Open: no code ran', (await pwned()) === undefined);
@@ -194,43 +197,14 @@ try {
   check('explorer folder "Open in explorer": openWindow(explorer, path)', same(r.open, ['explorer', `${DIR}/${SUB}`]), JSON.stringify(r.open));
   check('explorer: the folder opens in a second window', !!(await findFrame(page, '.file-explorer .file-name:text-is("keep.txt")')));
 
-  // ── explorer-sifi (a registry app: load it the way the package loader does) ──────────────
-  await installApp(page, 'explorer-sifi');
-  check('explorer-sifi: registers its command', await page.evaluate(() => !!window.platform.host.getCommand('explorer-sifi')));
-  check('explorer-sifi: window opens on the test folder', !!(await openExplorer('explorer-sifi')));
-  r = await menuAction('explorer-sifi', H2, 'Edit');
-  check('explorer-sifi Edit: openWindow(ui.notepad, exact path)', same(r.open, ['ui.notepad', `${DIR}/${H2}`]), JSON.stringify(r.open));
-  r = await menuAction('explorer-sifi', H2, 'Text Editor');
-  check('explorer-sifi Open with › Text Editor: openWindow(ui.notepad, path)', same(r.open, ['ui.notepad', `${DIR}/${H2}`]), JSON.stringify(r.open));
-  r = await menuAction('explorer-sifi', SUB, 'Open');
-  check('explorer-sifi folder Open: openWindow(explorer-sifi, path)', same(r.open, ['explorer-sifi', `${DIR}/${SUB}`]), JSON.stringify(r.open));
-  fx = await openExplorer('explorer-sifi');
-  await rightClick(fx, H2);
-  await clickMenu(page, 'Copy');
-  await backgroundClick(fx);
-  const sbg = await menuTitles(page);
-  check('explorer-sifi background menu: Paste / New Folder / New File', ['Paste', 'New Folder', 'New File'].every((t) => sbg.includes(t)), JSON.stringify(sbg));
-  await closeMenu(page);
-  dialogs.clear();
-  dialogs.answer({ accept: false });
-  r = await menuAction('explorer-sifi', SCRIPT, 'Run');
-  check('explorer-sifi Run: confirmation names the file, cancel → not run', r.clicked
-    && dialogs.log.some((d) => d.type === 'confirm' && d.message.includes(`${DIR}/${SCRIPT}`)) && (await ran()) === 1, JSON.stringify(dialogs.log));
-  check('explorer-sifi: no code ran', (await pwned()) === undefined);
-
-  // Default-explorer preference: 'explorer' hands off to explorer-sifi (no re-registration);
-  // any other command named in the (writable) preferences file is ignored.
+  // A default-explorer preference (left by the retired Settings › Apps page, or written by any
+  // app: the file is writable) never routes 'explorer' anywhere else.
   const prefsBefore = await page.evaluate(() => { try { return window.fs.readFileSync('/user-preferences.json', 'utf8'); } catch (_) { return null; } });
-  const setPref = (v) => page.evaluate((v) => {
+  await page.evaluate(() => {
     let p = {};
     try { p = JSON.parse(window.fs.readFileSync('/user-preferences.json', 'utf8') || '{}'); } catch (_) {}
-    window.fs.writeFileSync('/user-preferences.json', JSON.stringify({ ...p, default_explorer: v }));
-  }, v);
-  await setPref('explorer-sifi');
-  await closeAllWindows(page);
-  await page.evaluate((d) => window.platform.host.openWindow('explorer', d), DIR);
-  check('default explorer = Minimal: "explorer" opens the explorer-sifi UI', !!(await findFrame(page, `.sifi-explorer .file-name:text-is("${SCRIPT}")`)));
-  await setPref('ui.terminal');
+    window.fs.writeFileSync('/user-preferences.json', JSON.stringify({ ...p, default_explorer: 'ui.terminal' }));
+  });
   await closeAllWindows(page);
   await page.evaluate((d) => window.platform.host.openWindow('explorer', d), DIR);
   check('default explorer = arbitrary command: ignored, standard explorer opens', !!(await findFrame(page, `.file-explorer .file-name:text-is("${SCRIPT}")`)));
@@ -241,9 +215,9 @@ try {
   await resetSpies(page);
   await page.evaluate(() => window.platform.host.callCommand('ui.app-drawer'));
   await sleep(500);
-  await page.locator('#__app-drawer-root__ input.ad-search').fill('Edit (about');
+  await page.locator('#__app-drawer-root__ input.ad-search').fill('Notepad');
   await sleep(300);
-  await page.locator('#__app-drawer-root__').getByText('Edit (about.html)', { exact: true }).first().click({ button: 'right', force: true });
+  await page.locator('#__app-drawer-root__').getByText('Notepad', { exact: true }).first().click({ button: 'right', force: true });
   await sleep(200);
   // The entry is <div><span>folder_open</span>Open with file…</div>: click it by its label.
   await page.evaluate(() => [...document.querySelectorAll('#__app-drawer-root__ div')]
@@ -276,18 +250,18 @@ try {
   // ── pkg-manager: "Open" on an installed app → openWindow(commandName) ─────────────────────
   // (App Launcher: the Image Viewer throws when opened without a file — its own, pre-existing bug.)
   await resetSpies(page);
-  await page.evaluate(() => window.platform.host.openWindow('ui.pkg-manager', 'App Launcher'));
+  await page.evaluate(() => window.platform.host.openWindow('ui.pkg-manager', 'Task Manager'));
   const pm = await findFrame(page, '.pkg-root .pkg-nav-item:has-text("Installed")');
   await pm.locator('.pkg-nav-item', { hasText: 'Installed' }).click({ force: true });
-  const pm2 = await findFrame(page, '.pkg-list-row:has-text("App Launcher")');
-  await pm2.locator('.pkg-list-row', { hasText: 'App Launcher' }).locator('button', { hasText: 'Open' }).click({ force: true });
+  const pm2 = await findFrame(page, '.pkg-list-row:has-text("Task Manager")');
+  await pm2.locator('.pkg-list-row', { hasText: 'Task Manager' }).locator('button', { hasText: 'Open' }).click({ force: true });
   await sleep(500);
-  check('pkg-manager Open: openWindow(ui.app-launcher)', (await spies()).openWindow.some((c) => c[0] === 'ui.app-launcher' && c.length === 1), JSON.stringify((await spies()).openWindow));
+  check('pkg-manager Open: openWindow(ui.task-manager)', (await spies()).openWindow.some((c) => c[0] === 'ui.task-manager' && c.length === 1), JSON.stringify((await spies()).openWindow));
   await closeAllWindows(page);
 
   // ── no-arg launches (keybindings, launchers): run() → openWindow(own command) ────────────
   await installApp(page, 'bookmarks');
-  for (const name of ['explorer', 'explorer-sifi', 'ui.pkg-manager', 'ui.task-manager', 'ui.app-launcher', 'ui.bookmarks']) {
+  for (const name of ['explorer', 'ui.pkg-manager', 'ui.task-manager', 'ui.bookmarks']) {
     await closeAllWindows(page);
     await resetSpies(page);
     await page.evaluate((n) => window.platform.host.callCommand(n), name);

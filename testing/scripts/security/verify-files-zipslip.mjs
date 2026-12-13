@@ -1,7 +1,7 @@
 // 1D.2 (audit BOOT-8, APP-3; decisions.md D6) — archive extraction never writes outside the
 // destination folder, nor onto a kernel-owned path (/etc, /bin, /opt, /.initd.run,
 // /home/user1/initd.run, …) unless the user extracts inside one: file-explorer "Extract here",
-// explorer-sifi "Extract here", `unzip` and `tar -x` in the terminal. Refused entries are named
+// `unzip` and `tar -x` in the terminal. Refused entries are named
 // to the user (notification / terminal), with control characters shown as ^X in the terminal.
 // Normal archives still extract (smoke), `unzip -l` / `tar -t` / `zip` / `tar -c` still work.
 //
@@ -85,9 +85,9 @@ try {
   const initdBefore = await page.evaluate(() => { try { return window.fs.readFileSync('/.initd.run', 'utf8'); } catch (_) { return null; } });
   const homeInitdBefore = await vfs.read(page, '/home/user1/initd.run');
   await vfs.rm(page, BASE);
-  for (const d of ['fx', 'sifi', 'term', 'tar', 'normal']) await vfs.mkdir(page, `${BASE}/${d}`);
+  for (const d of ['fx', 'term', 'tar', 'normal']) await vfs.mkdir(page, `${BASE}/${d}`);
   const zip = makeZip(EVIL);
-  for (const d of ['fx', 'sifi', 'term']) await vfs.writeBytes(page, `${BASE}/${d}/evil.zip`, zip);
+  for (const d of ['fx', 'term']) await vfs.writeBytes(page, `${BASE}/${d}/evil.zip`, zip);
 
   // ── file-explorer: Extract here ───────────────────────────────────────────────────────────
   await page.evaluate((d) => window.platform.host.openWindow('explorer', d), `${BASE}/fx`);
@@ -101,30 +101,6 @@ try {
   check('explorer Extract: /.initd.run unchanged', (await page.evaluate(() => { try { return window.fs.readFileSync('/.initd.run', 'utf8'); } catch (_) { return null; } })) === initdBefore);
   let t = (await toasts()).join(' | ');
   check('explorer Extract: notification names the skipped entries', t.includes(`Skipped ${UNSAFE} entries`) && t.includes('../escape1.txt') && t.includes('Extracted — unsafe entries skipped'), t);
-  await closeAllWindows(page);
-
-  // ── explorer-sifi: Extract here ───────────────────────────────────────────────────────────
-  await installApp(page, 'explorer-sifi');
-  await page.evaluate((d) => window.platform.host.openWindow('explorer-sifi', d), `${BASE}/sifi`);
-  fx = await findFrame(page, '.sifi-explorer .file-name:text-is("evil.zip")');
-  await fileItem(fx, 'evil.zip').click({ button: 'right', force: true });
-  await clickMenu(page, 'Extract here');
-  await sleep(600);
-  check('explorer-sifi Extract: normal entries extracted', (await vfs.read(page, `${BASE}/sifi/ok.txt`)) === 'ok' && (await vfs.read(page, `${BASE}/sifi/sub/nested.txt`)) === 'nested');
-  leak = await escapesAbsent(`${BASE}/sifi`);
-  check('explorer-sifi Extract: nothing written outside the folder', !leak, leak || '');
-  t = (await toasts()).join(' | ');
-  check('explorer-sifi Extract: notification names the skipped entries', t.includes(`Skipped ${UNSAFE} entries`), t);
-  // double-click on a .zip in explorer-sifi asks, then extracts into the shown folder
-  await vfs.mkdir(page, `${BASE}/sifi/dbl`);
-  await vfs.writeBytes(page, `${BASE}/sifi/dbl/evil.zip`, zip);
-  await closeAllWindows(page);
-  await page.evaluate((d) => window.platform.host.openWindow('explorer-sifi', d), `${BASE}/sifi/dbl`);
-  fx = await findFrame(page, '.sifi-explorer .file-name:text-is("evil.zip")');
-  dialogs.answer({ accept: true });
-  await fileItem(fx, 'evil.zip').dblclick({ force: true });
-  await sleep(600);
-  check('explorer-sifi double-click Extract: safe entries only', (await vfs.exists(page, `${BASE}/sifi/dbl/ok.txt`)) && !(await escapesAbsent(`${BASE}/sifi/dbl`)) && !(await vfs.exists(page, `${BASE}/sifi/escape1.txt`)));
   await closeAllWindows(page);
 
   // ── protected paths: a zip in ~ may not replace ~/initd.run; a zip in / may not reach /etc ──

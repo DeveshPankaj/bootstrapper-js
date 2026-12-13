@@ -43,7 +43,6 @@ module.exports = (env = {}, argv = {}) => ({
     layout: "./src/core/layout/",
     sw: "./src/sw.ts",
     iframe: "./src/core/iframe/",
-    vscode: "./src/apps/vs-code/",
     notepad: "./src/apps/notepad/",
     "game-of-life": "./src/apps/game-of-life/",
     "file-explorer": "./src/apps/file-explorer/",

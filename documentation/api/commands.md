@@ -357,12 +357,6 @@ Bookmarks manager for browser-style bookmarks stored in the VFS.
 
 Source: VFS app (bookmarks.js)
 
-### `ui.app-launcher(body, props)`
-
-All-apps launcher grid — shows all registered UI commands with their icons and titles.
-
-Source: VFS app (app-launcher.js)
-
 ### `ui.imageviewer(body, props, path?)`
 
 Image viewer. Opens an image file from the VFS.
@@ -374,12 +368,6 @@ Source: VFS app (imageviewer.js)
 XML parser and tree viewer.
 
 Source: `src/apps/xml-parser/index.tsx`
-
-### `ui.vs-code(body, props)`
-
-VS Code-style editor (Monaco-based or similar).
-
-Source: `src/apps/vs-code/index.tsx`
 
 ### `ui.game-of-life(body, props)`
 
@@ -393,8 +381,10 @@ Lists all currently registered commands with their names, icons, and titles.
 
 Source: `src/modules/index.tsx`
 
-### `ui.wamp(body, props)`
+### `webamp(body, props, ...paths)`
 
-WAMP (WebSocket Application Messaging Protocol) client.
+Webamp, a Winamp-style music player drawn on the desktop (its OS window closes at once). With no
+path it opens with the demo playlist; with vfs audio files or folders it plays them. Declares the
+audio extensions, so Files lists it under Open with.
 
-Source: VFS app (`/opt/apps/wamp-client/main.js`)
+Source: VFS app (`/opt/apps/wamp-client/main.js`, registry id `wamp-client`)

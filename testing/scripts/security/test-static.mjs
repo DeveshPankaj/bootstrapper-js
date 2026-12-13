@@ -173,8 +173,8 @@ for (const [id, file, names] of SINKS) {
 
 // ── APP-11 / NET-12: CDN code pinned + SRI ──────────────────────────────────
 {
-  const OTHER_OWNERS = new Set(['file-explorer', 'explorer-sifi', 'pkg-manager', 'app-drawer', 'app-launcher', 'spotlight', 'bookmarks', 'terminal', 'task-manager',
-    'webrtc', 'remote-machines', 'distributed-compute', 'distributed-kv', 'wamp-client', 'youtube-player', 'speed-test', 'vscode-online']);
+  const OTHER_OWNERS = new Set(['file-explorer', 'pkg-manager', 'app-drawer', 'spotlight', 'bookmarks', 'terminal', 'task-manager',
+    'webrtc', 'remote-machines', 'distributed-compute', 'distributed-kv', 'wamp-client', 'youtube-player']);
   const exact = (u) => /@\d+\.\d+\.\d+([-+][\w.]+)?(\/|$)/.test(u) || /\/\d+\.\d+\.\d+\//.test(u) || /[?&]v=\d+\.\d+\.\d+/.test(u);
   const viewers = [], others = [];
   const htmls = [...walk(APPS, /\.html?$/), join(ROOT, 'docs/public/index.html'), join(ROOT, 'docs/404.html'), ...walk(join(ROOT, 'docs/public/mount/home'), /\.html?$/)];
@@ -228,9 +228,9 @@ for (const [id, file, names] of SINKS) {
   const hits = [];
   for (const f of files) {
     const src = read(f); if (!src) continue;
-    // D13: cross-origin http(s) embeds (Browser app for foreign URLs, YouTube, fast.com, code-server)
+    // D13: cross-origin http(s) embeds (Browser app for foreign URLs, YouTube)
     // legitimately keep allow-same-origin — their origin differs from the OS.
-    if (/opt\/apps\/(youtube-player|speed-test|vscode-online)\//.test(f)) continue;
+    if (/opt\/apps\/youtube-player\//.test(f)) continue;
     for (const m of src.matchAll(/['"`]([^'"`\n]*allow-same-origin[^'"`\n]*)['"`]/g)) {
       if (!/allow-scripts/.test(m[1])) continue;
       if (/src\/core\/iframe\/index\.tsx$/.test(f) && (/EXTERNAL_SANDBOX\s*=/.test(src.slice(m.index - 40, m.index)) || /cross[- ]?origin|CROSS_ORIGIN|foreign|EXTERNAL_SANDBOX|external/i.test(src.slice(Math.max(0, m.index - 600), m.index)))) continue;

@@ -34,7 +34,7 @@ export const launchRealistic = (args = []) => chromium.launch({
 // set is checked by testing/scripts/test-default-apps.mjs, which doesn't use this.
 export const LEGACY_TEST_APPS = [
   'sqlite-browser', 'nn-ide', 'wamp-client', 'sqlite-charts', 'colleps', 'trainboard', 'model-builder',
-  'snake-game', 'snake-lstm', 'snake-qlearning', 'snake-cnn3d', 'app-launcher', 'task-manager',
+  'snake-lstm', 'task-manager',
   'vector-store', 'ai-dom-lens', 'webrtc', 'remote-machines', 'youtube-player', 'distributed-compute', 'distributed-kv',
 ];
 

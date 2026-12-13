@@ -41,17 +41,17 @@ isolated iframes/windows.
   and mount a local folder from your computer (see below).
 - **Terminal (xterm.js)** – tabbed terminal with a built-in shell.
 - **Notepad** – simple text/code editor (CodeMirror based).
-- **VS Code** – embedded VS Code-like editor experience.
 - **Markdown viewer** – renders `.md` files.
 - **Task Manager** – view and kill running app processes.
 - **XML parser** – parse and inspect XML documents.
 - **Game of Life** – Conway's Game of Life demo app.
-- **Webamp** – embedded Winamp-style media player.
+- **Webamp** – Winamp-style music player; plays audio files from Files (Open with, drag and drop).
 - **Remote Machines** – machines reached over SSH through a bridge on your computer: saved
   connections, terminals on the machine or inside its LXD containers, and a file browser that copies
   to and from the virtual FS (see `documentation/apps/remote-machines.md`). It offers the bridge
   (`bridge.mjs`, one file for Node.js 20+) for download on first use.
-- **WAMP / FS / TOTP / WebRTC tools** – small utility apps under `/opt/apps`.
+- **TOTP Authenticator** – two-factor codes, kept in a passphrase-encrypted vault that locks itself when idle.
+- **FS / WebRTC tools** – small utility apps under `/opt/apps`.
 
 ## Development
 

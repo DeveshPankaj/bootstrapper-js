@@ -453,6 +453,11 @@ boot via `src/modules/modules.json:60`; `![a](x"onerror="top.pwned=1)` fires on 
 - **Root cause**: no private per-app storage (the registry says "Stores secrets locally in the VFS").
 - **Fix**: [quick] store only under `/home/user1/.local/share/totp-auth/`, drop localStorage, escape names, optional passphrase encryption (PBKDF2 + AES-GCM). [runtime] broker-enforced private data dir. Note: `save()` calls localStorage outside its try block — it will throw in an opaque origin.
 - **Test**: another app reading the store is denied.
+- **Update (2026-12-13)**: the optional encryption is done. Accounts live only in
+  `~/.local/share/totp-auth/vault.json`, encrypted with the user's passphrase (PBKDF2-SHA-256, 600,000 rounds,
+  then AES-256-GCM). Other readers of the vfs see only ciphertext, and the plaintext stores of older versions are
+  deleted after migration. See `documentation/apps/totp-auth.md`. The broker-enforced private data dir is still
+  the phase-2 item.
 
 ### APP-9: Bookmark clicks give external sites `window.opener` → unauthenticated IPC
 - **Severity**: High · **Attacker**: A4 (extends KRN-1)

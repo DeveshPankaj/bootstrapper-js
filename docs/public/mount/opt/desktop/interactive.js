@@ -31,6 +31,26 @@ const readDir = () => {
         }))
     } catch (_) { return [] }
 }
+// Re-reads the desktop folder when it changes: at once when a change is announced
+// ('vfs:changed' on the top window, e.g. a Delete here or in Files), and every 2 s for
+// changes nobody announces (Terminal, an app saving to the desktop). It re-renders only
+// when the listing differs.
+const sameListing = (a, b) => a.length === b.length && a.every((f, i) => f.name === b[i].name && f.type === b[i].type)
+const touchesDesktop = (p) => typeof p !== 'string' || p === DESKTOP_DIR ||
+    p.slice(0, p.lastIndexOf('/')) === DESKTOP_DIR || DESKTOP_DIR.startsWith(p === '/' ? '/' : p + '/')
+const useDesktopFiles = () => {
+    const [files, setFiles] = React.useState(readDir)
+    React.useEffect(() => {
+        const refresh = () => setFiles(prev => { const next = readDir(); return sameListing(prev, next) ? prev : next })
+        const onChanged = (e) => { if (touchesDesktop(e && e.detail && e.detail.path)) refresh() }
+        const top = window.top
+        top.addEventListener('vfs:changed', onChanged)
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') refresh() }, 2000)
+        return () => { top.removeEventListener('vfs:changed', onChanged); clearInterval(timer) }
+    }, [])
+    return files
+}
+
 const readOrder = () => { try { return JSON.parse(platform.host.getFS().readFileSync(ORDER_PATH, 'utf-8')) } catch { return [] } }
 const saveOrder = (names) => { try { platform.host.getFS().writeFileSync(ORDER_PATH, JSON.stringify(names)) } catch (_) {} }
 const readSettings = () => { try { return JSON.parse(platform.host.getFS().readFileSync(SETTINGS_PATH, 'utf-8')) } catch { return {} } }
@@ -44,7 +64,7 @@ const notify = () => listeners.forEach(cb => cb())
 const RADIUS = 110
 
 const InteractiveIcons = ({ onOpen, onContextMenu }) => {
-    const [files, setFiles] = React.useState(readDir)
+    const files = useDesktopFiles()
     const [order, setOrder] = React.useState(readOrder)
     const [selected, setSelected] = React.useState(null)
     const [ripples, setRipples] = React.useState([])
@@ -121,6 +141,7 @@ const InteractiveIcons = ({ onOpen, onContextMenu }) => {
         className: 'ix-grid',
         onMouseMove: onGridMouseMove,
         onMouseLeave: onGridMouseLeave,
+        onWheel: scrollSideways,
     },
         sorted.map(file => React.createElement('div', {
             key: file.path,
@@ -147,6 +168,13 @@ const InteractiveIcons = ({ onOpen, onContextMenu }) => {
     )
 }
 
+// The icon columns only scroll sideways, so a plain (vertical) mouse wheel scrolls them.
+const scrollSideways = (e) => {
+    const el = e.currentTarget
+    if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+    el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1)
+}
+
 const CSS = `
 @font-face {
   font-family: 'Material Symbols Outlined';
@@ -156,7 +184,9 @@ const CSS = `
 .material-symbols-outlined { font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal; line-height: 1; -webkit-font-smoothing: antialiased; }
 .ix-grid {
   display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start;
-  gap: 18px 10px; padding: 16px; height: 100%; overflow: hidden;
+  gap: 18px 10px; padding: 16px; height: 100%; box-sizing: border-box;
+  /* Columns past the right edge scroll sideways instead of being cut off. */
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
 }
 .ix-icon {
   width: 74px; display: flex; flex-direction: column; align-items: center; gap: 5px;

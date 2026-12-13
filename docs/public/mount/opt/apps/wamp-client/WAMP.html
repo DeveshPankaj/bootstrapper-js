@@ -3,6 +3,6 @@
 <script>
   const cmd = platform.host.getCommand('webamp');
   if (cmd) cmd.exec();
-  else console.warn('[webamp] the webamp command is not registered (is the WAMP Client package installed?)');
+  else console.warn('[webamp] the webamp command is not registered (is Webamp installed?)');
   try { platform.getService('props').close(); } catch (_) {}
 </script>

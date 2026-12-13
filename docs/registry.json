@@ -16,25 +16,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/file-explorer/main.js",
-          "sha256": "caaed967bd1e662eac7205eac04ecc69d049f7cd048016a3885e6005b84ff6bb"
-        }
-      ],
-      "main": "main.js"
-    },
-    {
-      "id": "explorer-sifi",
-      "name": "Files (Minimal)",
-      "description": "A clean, minimal file explorer with warm-beige accents and a resizable tree sidebar.",
-      "version": "1.0.0",
-      "icon": "folder_open",
-      "category": "Files",
-      "author": "bootstrapper-js",
-      "commandName": "explorer-sifi",
-      "files": [
-        {
-          "dest": "main.js",
-          "src": "/public/mount/opt/apps/explorer-sifi/main.js",
-          "sha256": "f5c843ca8f2b7b25cc21bee4285dda1cd06e7421d6e715f3ca44fdf758520814"
+          "sha256": "4480a1f59de1ba863fb06c008143b3482c0c05f2754a35e04583729f7acb283a"
         }
       ],
       "main": "main.js"
@@ -88,7 +70,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/settings/main.html",
-          "sha256": "295941175e50a1c37541ea92b544e5c20ec4e2275725d8d013c5b435101ef34c"
+          "sha256": "aed8121d4cd05ba4e377b23d448f954b8ffc7a7e4b44bb8493533101c89e5a25"
         }
       ],
       "main": "main.html"
@@ -107,24 +89,6 @@
           "dest": "main.js",
           "src": "/public/mount/opt/apps/app-drawer/main.js",
           "sha256": "664f73b11323768d8ef8117ff4fa4be210386fc6c01112b73feaefa9da25519c"
-        }
-      ],
-      "main": "main.js"
-    },
-    {
-      "id": "app-launcher",
-      "name": "App Launcher",
-      "description": "Compact app launcher overlay for quickly opening registered apps and commands.",
-      "version": "1.0.0",
-      "icon": "rocket_launch",
-      "category": "System",
-      "author": "bootstrapper-js",
-      "commandName": "ui.app-launcher",
-      "files": [
-        {
-          "dest": "main.js",
-          "src": "/public/mount/opt/apps/app-launcher/main.js",
-          "sha256": "5a7481c42677d17ec9284e4c27a623a924fd19f314fb8c9549b57bd2a86d1fd3"
         }
       ],
       "main": "main.js"
@@ -588,23 +552,23 @@
     },
     {
       "id": "wamp-client",
-      "name": "WAMP Client",
-      "description": "WebSocket Application Messaging Protocol client for real-time pub/sub and RPC.",
-      "version": "1.0.1",
-      "icon": "settings_ethernet",
-      "category": "Web",
+      "name": "Webamp",
+      "description": "Winamp-style music player with skins, a playlist and an equalizer. Plays audio files and folders from Files: Open with, drag and drop, or Play \u203a From Files\u2026 in its menu.",
+      "version": "1.1.0",
+      "icon": "music_note",
+      "category": "Media",
       "author": "bootstrapper-js",
       "commandName": "webamp",
       "files": [
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/wamp-client/main.js",
-          "sha256": "3bd9f071853fe0278246151ed5efcfe77ee0bb1694ddb947f49312f28a3879d0"
+          "sha256": "61512cdee98279114df49fa99aec58faa5a09a9b8870e5ab23716e15474a7cfe"
         },
         {
           "dest": "WAMP.html",
           "src": "/public/mount/opt/apps/wamp-client/WAMP.html",
-          "sha256": "f2bc5e56d760e9375147feafd43a6bb8d763b2632e465cc6ba47235d55fb6d41"
+          "sha256": "3a24b35961fb60406fbd019dedec307b8f1b39eaf11ab481b18e3d6c70741f8d"
         }
       ],
       "main": "main.js"
@@ -792,16 +756,16 @@
     {
       "id": "totp-auth",
       "name": "TOTP Authenticator",
-      "description": "Time-based one-time password (TOTP/2FA) authenticator. Stores secrets locally in the VFS.",
-      "version": "1.0.0",
-      "icon": "lock",
+      "description": "Two-factor sign-in codes (TOTP). Accounts are kept in a vault encrypted with your passphrase (AES-256-GCM), which locks itself when idle. Add accounts from a setup key, an otpauth:// link or a QR code image.",
+      "version": "2.0.0",
+      "icon": "verified_user",
       "category": "Tools",
       "author": "bootstrapper-js",
       "files": [
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/totp-auth/main.html",
-          "sha256": "ca03463b44e6240547402cf44c062e21ac3965b56aab5fb149331202ef7a193d"
+          "sha256": "654f04267fe5a7b94d4f14c6c226d5bcd2bdd9bfc6e8efe0cd1ba19bbf4310da"
         }
       ],
       "main": "main.html"
@@ -822,29 +786,6 @@
         }
       ],
       "main": "main.html"
-    },
-    {
-      "id": "snake-game",
-      "name": "Snake",
-      "description": "Classic Snake game built with canvas. Use arrow keys to play.",
-      "version": "1.0.0",
-      "icon": "sports_esports",
-      "category": "Games",
-      "author": "bootstrapper-js",
-      "commandName": "ui.snake-game",
-      "files": [
-        {
-          "dest": "main.js",
-          "src": "/public/mount/opt/apps/snake-game/main.js",
-          "sha256": "47c2be53f0722d1f0badf801f72aaa7a45a50b8c9e9f92bc8e41a294276ddd8b"
-        },
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/snake-game/main.html",
-          "sha256": "e4e0becdf689df18ccbace556bc7ec3d43402a9b159123dc77c4558c173d4f2f"
-        }
-      ],
-      "main": "main.js"
     },
     {
       "id": "snake-lstm",
@@ -870,162 +811,6 @@
       "main": "main.js"
     },
     {
-      "id": "snake-qlearning",
-      "name": "Snake AI (Q-Learning)",
-      "description": "Snake game with a Q-Learning reinforcement learning agent trained in the browser.",
-      "version": "1.0.0",
-      "icon": "model_training",
-      "category": "AI",
-      "author": "bootstrapper-js",
-      "commandName": "ui.snake-qlearning",
-      "files": [
-        {
-          "dest": "main.js",
-          "src": "/public/mount/opt/apps/snake-qlearning/main.js",
-          "sha256": "31c1b6e9fbbdc1d194f48d534c1d05e7fe598a92c0ca2df134157bba0a07f61f"
-        },
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/snake-qlearning/main.html",
-          "sha256": "c54d0af237cf7328cf28ee3049b7116affa7f1f29a82211d5daa3d50dd885b89"
-        }
-      ],
-      "main": "main.js"
-    },
-    {
-      "id": "snake-cnn3d",
-      "name": "Snake AI (Conv3D)",
-      "description": "Snake game with a 3D convolutional neural network agent that trains entirely in the browser.",
-      "version": "1.0.0",
-      "icon": "view_in_ar",
-      "category": "AI",
-      "author": "bootstrapper-js",
-      "commandName": "ui.snake-cnn3d",
-      "files": [
-        {
-          "dest": "main.js",
-          "src": "/public/mount/opt/apps/snake-cnn3d/main.js",
-          "sha256": "a63667ad18df21d5b3c548f6fe9c50e04bf7263dedffc8de52e5c15cb6ac1cda"
-        },
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/snake-cnn3d/main.html",
-          "sha256": "396042097013ffa16b756a0ab820d9fcdc65d678ce99015fd2a83b3f923aff91"
-        }
-      ],
-      "main": "main.js"
-    },
-    {
-      "id": "webgl-demo",
-      "name": "WebGL Demo",
-      "description": "Interactive WebGL 3D graphics demo running entirely in the browser.",
-      "version": "1.0.0",
-      "icon": "view_in_ar",
-      "category": "Demos",
-      "author": "bootstrapper-js",
-      "files": [
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/webgl-demo/main.html",
-          "sha256": "b485c414710ec6d7cbeed7112332e88db18e94083c534cb21eee6f0b33cee912"
-        }
-      ],
-      "main": "main.html"
-    },
-    {
-      "id": "webgl-earth",
-      "name": "WebGL Earth",
-      "description": "Rotating 3D Earth globe rendered with WebGL.",
-      "version": "1.0.0",
-      "icon": "public",
-      "category": "Demos",
-      "author": "bootstrapper-js",
-      "files": [
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/webgl-earth/main.html",
-          "sha256": "f235309335385a701443bcde719410d9e8ea31dbf582201e692e6cb130c0caef"
-        }
-      ],
-      "main": "main.html"
-    },
-    {
-      "id": "threejs-demo",
-      "name": "Three.js Demo",
-      "description": "Interactive 3D scene built with Three.js.",
-      "version": "1.0.0",
-      "icon": "deployed_code",
-      "category": "Demos",
-      "author": "bootstrapper-js",
-      "files": [
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/threejs-demo/main.html",
-          "sha256": "128621f6bc58dfd100a867a0f9543ab49a83326ed45e18da1479d06bb712b093"
-        }
-      ],
-      "main": "main.html"
-    },
-    {
-      "id": "threejs-flow",
-      "name": "Flow Simulation",
-      "description": "Particle flow simulation using Three.js and custom shaders.",
-      "version": "1.0.0",
-      "icon": "blur_on",
-      "category": "Demos",
-      "author": "bootstrapper-js",
-      "files": [
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/threejs-flow/main.html",
-          "sha256": "bbb931e6922b5078d571f3d38974a5d56693001aacc0d536d862f73db84efe1a"
-        }
-      ],
-      "main": "main.html"
-    },
-    {
-      "id": "glsl-shader",
-      "name": "GLSL Shader",
-      "description": "Interactive GLSL fragment and vertex shader playground with Three.js and OrbitControls.",
-      "version": "1.0.0",
-      "icon": "gradient",
-      "category": "Demos",
-      "author": "bootstrapper-js",
-      "files": [
-        {
-          "dest": "index.html",
-          "src": "/public/mount/opt/apps/glsl-shader/index.html",
-          "sha256": "9602822c7b02123b29b73d208254b8ae2b0d71a3f0dcd477d03b01d30d18fbdb"
-        },
-        {
-          "dest": "index.js",
-          "src": "/public/mount/opt/apps/glsl-shader/index.js",
-          "sha256": "065924e25b166c2fd51312db6c8d5469d9e5cb230e8d27efe2940b5feecf7057"
-        },
-        {
-          "dest": "fragmentShader.js",
-          "src": "/public/mount/opt/apps/glsl-shader/fragmentShader.js",
-          "sha256": "4f25b312248e5d13957258a84bfc74b52f9cb25eb162a4df44ed8827e090189c"
-        },
-        {
-          "dest": "vertexShader.js",
-          "src": "/public/mount/opt/apps/glsl-shader/vertexShader.js",
-          "sha256": "718358fdfd1851c117ff4c5341259d4dd90795078a8a05e012c4ab777b41096b"
-        },
-        {
-          "dest": "lib/jsm/controls/OrbitControls.js",
-          "src": "/public/mount/opt/apps/glsl-shader/lib/jsm/controls/OrbitControls.js",
-          "sha256": "d55e266db18f537b5ff7ee8f5e195e05f987476018e36a026c43ca5b5ce6d324"
-        },
-        {
-          "dest": "lib/three.module.js",
-          "src": "/public/mount/opt/apps/glsl-shader/lib/three.module.js",
-          "sha256": "469ce895f36c00107b02b7cced23c0e800ff3811d21dc08b95a900a4d6a4ae44"
-        }
-      ],
-      "main": "index.html"
-    },
-    {
       "id": "implicit-function-visualizer",
       "name": "Implicit Function Visualizer",
       "description": "Plot implicit equations in 2 or 3 variables: F(x, y) = c as a surface over the XY plane with its level curve, or F(x, y, z) = c as an isosurface with a slice explorer and hover probe.",
@@ -1049,57 +834,6 @@
       "main": "main.js"
     },
     {
-      "id": "vscode-online",
-      "name": "VS Code",
-      "description": "VS Code editor running in the browser via Microsoft's web build.",
-      "version": "1.0.0",
-      "icon": "code",
-      "category": "Editors",
-      "author": "bootstrapper-js",
-      "files": [
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/vscode-online/main.html",
-          "sha256": "ba7c126f1847de329b9da055b5bfaed96ed179f4fbad107a8a42ae08e8b43c78"
-        }
-      ],
-      "main": "main.html"
-    },
-    {
-      "id": "analyze",
-      "name": "Analyzer",
-      "description": "Data analysis tool for exploring and visualizing datasets.",
-      "version": "1.0.0",
-      "icon": "analytics",
-      "category": "Tools",
-      "author": "bootstrapper-js",
-      "files": [
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/analyze/main.html",
-          "sha256": "8966e0ca9f414094305f96141f1335960fa6dbf44baca6b1919eefb15e07f13b"
-        }
-      ],
-      "main": "main.html"
-    },
-    {
-      "id": "anova",
-      "name": "ANOVA",
-      "description": "Analysis of Variance (ANOVA) statistical testing tool.",
-      "version": "1.0.0",
-      "icon": "bar_chart",
-      "category": "Tools",
-      "author": "bootstrapper-js",
-      "files": [
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/anova/main.html",
-          "sha256": "8a3cddbc4ad55598ebd192e57f6f705ac6b6957da91443770f59b54439ab47e1"
-        }
-      ],
-      "main": "main.html"
-    },
-    {
       "id": "screen-reader",
       "name": "Screen Reader",
       "description": "Accessibility screen reader demo and testing tool.",
@@ -1112,23 +846,6 @@
           "dest": "main.html",
           "src": "/public/mount/opt/apps/screen-reader/main.html",
           "sha256": "78facac71fa67d960b393d9622adbb25dbdd0dfc4add37c3a67f4e3b536334c1"
-        }
-      ],
-      "main": "main.html"
-    },
-    {
-      "id": "speed-test",
-      "name": "Speed Test",
-      "description": "Network speed test \u2014 measure download and upload throughput directly in the browser.",
-      "version": "1.0.0",
-      "icon": "speed",
-      "category": "Tools",
-      "author": "bootstrapper-js",
-      "files": [
-        {
-          "dest": "main.html",
-          "src": "/public/mount/opt/apps/speed-test/main.html",
-          "sha256": "81e93c88b79bd3e334f78ca0d37556e3c0fd5ef0ab0309df265b425db5a7bcf8"
         }
       ],
       "main": "main.html"
@@ -1315,8 +1032,8 @@
     {
       "id": "alpine-wasm",
       "name": "Alpine WASM",
-      "description": "Run Linux in WebAssembly: v86 x86 emulator with xterm.js terminal, IPC bridge via serial1, and Node.js support inside the VM.",
-      "version": "1.0.0",
+      "description": "Boot Linux (Buildroot) or KolibriOS in an x86 PC emulated in WebAssembly (v86), with a terminal and a serial bridge for talking to programs in the VM.",
+      "version": "2.0.0",
       "icon": "terminal",
       "category": "Dev",
       "author": "bootstrapper-js",
@@ -1325,12 +1042,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/alpine-wasm/main.js",
-          "sha256": "48e6832d706485ea8b001e58dc59ef68b4dc759047a59c2d25b8315bfa542243"
+          "sha256": "fd1319e1530025febce61a828efdea85097801188bacfd2977d121ea7f62c3a4"
         },
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/alpine-wasm/main.html",
-          "sha256": "0234f141e683f564d2633ad4a611961828c6511efcfcb90994e75ae84308904a"
+          "sha256": "497286c7b8c66402359dfae4ebca13ed4b8b1fb0d72a3227d9d1eb75210eda87"
         }
       ],
       "main": "main.js"

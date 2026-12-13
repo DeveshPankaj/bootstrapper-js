@@ -71,6 +71,8 @@ const modulesMap = new Map<
 >();
 
 const isLoadedOnceRef = {current: false}
+// Settles once the background bundles have registered their commands (the query launcher waits on it).
+let backgroundModulesLoaded: Promise<unknown> = Promise.resolve()
 // Bundles marked `preload` (src/modules/modules.json) are what the landing page needs and
 // load first; the rest load in the background once the landing page is on screen
 // (small spinner, bottom-right). Until they're in, openWindow waits for a command one of
@@ -104,6 +106,7 @@ const loadModules = async (modules: { [name: string]: Module }) => {
       announce.forEach((a) => a());
     }, 'loading apps'));
     setModulesPending(background.then(() => setModulesPending(null)));
+    backgroundModulesLoaded = background.catch(() => undefined);
   }
 };
 
@@ -332,8 +335,9 @@ const launchFromQueryParams = () => {
     }
   } catch (e) { console.error('[query-launch] failed:', e) }
 }
-// Run after initd.run and widget/settings scripts have had time to register commands.
-setTimeout(launchFromQueryParams, 4000);
+// Run after initd.run and widget/settings scripts have had time to register commands, and after
+// the background bundles (Notepad and the other compiled apps) have registered theirs.
+setTimeout(() => { backgroundModulesLoaded.then(launchFromQueryParams) }, 4000);
 
 // Persistent notification history backing the notification-center widget
 // (/etc/widgets/notifications.js) — every `notify` call below also appends an
@@ -492,19 +496,10 @@ platform.host.registerCommand('ui.settings', (body: any, props: any, initialSect
 //    'explorer' always resolves.
 // 2. Called with no args (e.g. from a keybinding or Spotlight) — routes through
 //    open-window so the window manager sets up body/props correctly.
-// Explorers the "Default File Explorer" preference may name. /user-preferences.json
-// is writable by any app, so the preference must not route every folder open to
-// an arbitrary command (audit KRN-10 follow-up from TODO 1D).
-const ALTERNATE_EXPLORERS: ReadonlySet<string> = new Set(['explorer-sifi'])
+// There is one file explorer. A `default_explorer` left in /user-preferences.json by the
+// retired Settings › Apps choice is ignored (that file is writable by any app, so it must
+// never route folder opens to another command: audit KRN-10).
 platform.host.registerCommand('explorer', (...args: unknown[]) => {
-    // Respect Settings > Apps > Default File Explorer preference
-    try {
-        const prefs = JSON.parse(host.getFS().readFileSync('/user-preferences.json', 'utf-8') as string)
-        if (prefs.default_explorer && ALTERNATE_EXPLORERS.has(prefs.default_explorer)) {
-            const alt = platform.host.getCommand(prefs.default_explorer)
-            if (alt) { alt.exec(...args); return }
-        }
-    } catch (_) {}
     if (!args.length || args[0] == null) {
         platform.host.openWindow('explorer')
         return
@@ -514,15 +509,20 @@ platform.host.registerCommand('explorer', (...args: unknown[]) => {
 }, { icon: 'folder', title: 'Files', fallback: true })
 
 
+// `service('root', 'fs')('rm' | 'rmdir', ...paths)`: 'rm' unlinks files (it can't remove a
+// folder), 'rmdir' removes folders with their contents. Each removal is announced as
+// 'vfs:changed', so the desktop and open Files windows update at once.
 platform.register('fs', (cmd: string, ...args: string[]) => {
-  console.log(cmd, args);
   //@ts-ignore
   const _fs = (window as any).fs as VFS;
+  const announce = (path: string) =>
+    (window.top ?? window).dispatchEvent(new CustomEvent('vfs:changed', { detail: { path } }))
   switch(cmd) {
     case "rm":
       for(let filePath of args) {
         if(_fs.existsSync(filePath)){
           _fs.unlinkSync(filePath)
+          announce(filePath)
         }
       }
       break;
@@ -530,6 +530,7 @@ platform.register('fs', (cmd: string, ...args: string[]) => {
       for(let filePath of args) {
         if(_fs.existsSync(filePath)){
           removeRecursive(_fs, filePath)
+          announce(filePath)
         }
       }
   }

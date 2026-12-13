@@ -85,7 +85,7 @@ try {
     check('desktop icons load through the service worker', icons.length > 0 && icons.every(Boolean), JSON.stringify(icons));
     check('first visit runs once (no service-worker reload)', navigations === 1, `main-frame navigations: ${navigations}`);
 
-    const notInstalled = requests.filter(u => /\/public\/mount\/opt\/apps\/(ts-ide|glsl-shader|notebook|dashboard|totp-auth|robot-sim|webrtc|task-manager|snake-game|distributed-compute)\//.test(u));
+    const notInstalled = requests.filter(u => /\/public\/mount\/opt\/apps\/(ts-ide|model-builder|notebook|dashboard|totp-auth|robot-sim|webrtc|task-manager|snake-lstm|distributed-compute)\//.test(u));
     check('apps that are not installed are not downloaded', notInstalled.length === 0, notInstalled.slice(0, 3).join(', '));
 
     // ── Repeat visit ──

@@ -121,11 +121,10 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
 - [ ] 2.7 Invariant tests I1–I8 with an attacker-app fixture
 
 ## Phase 3 — Migrate apps to the sandbox (in waves)  [ ]
-- [ ] Wave 1 — pilots already on `AppSDK`: snake-game, snake-lstm, snake-qlearning, snake-cnn3d, trainboard, cpp-ide
-- [ ] Wave 2 — CDN-only demos: analyze, anova, threejs-demo, threejs-flow, webgl-demo, webgl-earth, glsl-shader, speed-test
+- [ ] Wave 1 — pilots already on `AppSDK`: snake-lstm, trainboard, cpp-ide
 - [ ] Wave 3 — viewers: csv-viewer, diff-viewer, image-viewer, graph-editor, mermaid-viewer, markdown-reader, totp-auth, screen-reader, bookmarks, dev-utils, docks
-- [ ] Wave 4 — medium: audio-player, colleps, python-repl, python-demo, todo-python, dashboard, notebook, sqlite-browser, sqlite-charts, spotlight, app-drawer, app-launcher, task-manager, ai-dom-lens, alpine-wasm, ts-ide, vector-store, robot-sim, fs-inspector, youtube-player, vscode-online, wamp-client, distributed-kv
-- [ ] Wave 5 — large: file-explorer (+ compiled copy), explorer-sifi, pkg-manager, settings (+ `/etc/settings` sections), terminal (+ `/bin/*.run` in the terminal realm), nn-ide, model-builder, webrtc, remote-machines, distributed-compute; compiled notepad, markdown, xml-parser, game-of-life, vs-code
+- [ ] Wave 4 — medium: audio-player, colleps, python-repl, python-demo, todo-python, dashboard, notebook, sqlite-browser, sqlite-charts, spotlight, app-drawer, task-manager, ai-dom-lens, alpine-wasm, ts-ide, vector-store, robot-sim, fs-inspector, youtube-player, wamp-client, distributed-kv
+- [ ] Wave 5 — large: file-explorer (+ compiled copy), pkg-manager, settings (+ `/etc/settings` sections), terminal (+ `/bin/*.run` in the terminal realm), nn-ide, model-builder, webrtc, remote-machines, distributed-compute; compiled notepad, markdown, xml-parser, game-of-life, vs-code
 - [ ] Headless — cron jobs, widgets, initd user hooks, systemd units
 
 ## Phase 4 — Remove legacy paths  [ ]
@@ -245,6 +244,115 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
     (with "Edit This Menu"), instead of DSL strings. Existing copies are left alone.
     `security/verify-layout-contextmenu.mjs` now plants its own DSL entry to check that DSL still runs.
   - **Test:** `test-context-menu-editor.mjs` (70 checks, in `run-regressions.mjs`).
+- **2026-12-13** — Alpine WASM 2.0.0 (registry app `alpine-wasm`, command `ui.alpine-wasm`), new UI. Details:
+  `documentation/apps/alpine-wasm.md`.
+  - **Look:** a glass window (980×680) in light and dark, with a light and a dark terminal palette. The toolbar has
+    a Linux / KolibriOS switch, Terminal (or Screen) / Bridge / About views, a status pill and Restart.
+  - **Booting:** a progress card (downloaded MB and a bar) instead of one terminal line per chunk. Errors say what
+    failed and offer Try again. Downloads and the compiled emulator are kept for the window's lifetime, so a restart
+    or a switch back boots in about 2 seconds.
+  - **Linux:** the terminal opens on a one-line banner and the prompt. The image's lines about a `/mnt` share and
+    networking (copy.sh's setup, neither exists here) are held back; if no prompt comes, the whole log shows.
+  - **KolibriOS:** the screen is scaled to fit the window, in a rounded frame.
+  - **Switching or restarting** a VM the user typed or clicked in asks first (in-app dialog).
+  - **Bridge:** a message view for `/dev/ttyS1` (VM lines on the left, yours on the right, JSON indented, unread
+    badge). *Start responder* types a short loop into the terminal that runs each line you send as a command and
+    sends back its output and exit code; quick-command chips and Up / Down history.
+  - **About:** what the VM really is (Buildroot 2020.05, Linux 5.6, BusyBox, vi, Lua, 128 MB, no network), the two
+    serial ports, things to try and credits. The old "Install Node.js (apk)" button and text are gone (this image has
+    no Node.js or apk).
+  - **Fixed:**
+    - Status stayed on "Booting Linux…": the ready check didn't know the `~% ` prompt.
+    - The bridge never worked: v86 only adds COM2 when asked (`uf: true`).
+    - Every load threw "Cannot set properties of null (setting 'onclick')" from copy.sh's site code inside
+      `v86_all.js`; the page now stops that code's `load` handler.
+    - Switching OS left the old VM's keyboard and mouse handlers attached; it is now destroyed.
+  - **Test:** `test-alpine-wasm.mjs` (42 checks, in `run-regressions.mjs`). `debug-alpine-wasm-states.mjs` screenshots
+    the download, error and empty states; `debug-alpine-wasm-guest.mjs` lists what the guest has.
+- **2026-12-13** — Registry cleanup: 14 apps removed (58 → 44).
+  - **Removed:** threejs-demo, threejs-flow, webgl-demo, webgl-earth, glsl-shader, speed-test, analyze, anova,
+    app-launcher, snake-game, snake-qlearning, snake-cnn3d, vscode-online and explorer-sifi. Their entries and folders
+    are gone. Profiles that already installed one keep it until it is uninstalled in App Manager.
+  - **Kept:** snake-lstm (the one Snake app), the Python apps, screen-reader and model-builder.
+  - **One file explorer:** Settings › Apps (`19-apps.js`, the default-explorer choice) is retired (`RETIRED_SECTIONS`).
+    The `explorer` fallback in `src/remote.ts` and Files' `run()` no longer hand folders to another command; a
+    `default_explorer` left in `/user-preferences.json` is ignored.
+  - **Tests:** the security tests that used snake-game now use snake-lstm (also an AppSDK sandbox app). The
+    explorer-sifi, speed-test, vscode, analyze, anova and webgl-demo checks are gone, and `verify-files-dsl.mjs`
+    checks that a stale `default_explorer` is ignored. `test-explorer-sifi.mjs` and `dbg-sifi.mjs` are deleted.
+  - **Query links:** `?app=` now waits for the background bundles as well as the 4 s delay. On a slow machine
+    `?app=ui.notepad` fired before Notepad's bundle had registered and opened nothing (KRN-2 info check).
+- **2026-12-13** — Webamp 1.1.0 (registry id `wamp-client`, command `webamp`). It was listed as "WAMP Client, a
+  WebSocket pub/sub client"; it is now "Webamp" in Media.
+  - **vfs audio:** Files › Open with › Webamp (it declares the audio extensions), a drag from Files (main
+    window: play now; playlist: add to the end), and Play › From Files… in Webamp's menu: a glass picker with a
+    path bar, Home / Music / Mounted, multi-select and Play Folder. Files are read into Blobs; a remote file still
+    downloading is skipped with a notification.
+  - **Fixed:** the player opened at the top-left corner of the screen; it now opens centered on the desktop.
+  - **Test:** `test-webamp.mjs` (35 checks, in `run-regressions.mjs`).
+- **2026-12-13** — TOTP Authenticator 2.0.0 (registry app `totp-auth`): encrypted vault and a new UI. Details:
+  `documentation/apps/totp-auth.md`.
+  - **Security:** the 2FA secrets were plaintext JSON in `~/.local/share/totp-auth/accounts.json` (and the old
+    `~/.totp-accounts.json` was kept). Any app, the terminal or a peer the home folder was shared with could read
+    them. They are now in `vault.json`, encrypted with the user's passphrase (PBKDF2-SHA-256 600,000 rounds →
+    AES-256-GCM). Unlocked, only non-extractable HMAC keys stay in memory. It auto-locks when idle, and wrong
+    passphrases are throttled. All three plaintext stores are encrypted on first run and then deleted.
+  - **UI:** glass window in light and dark:
+    - first-run setup (strength meter, the accounts it will encrypt), a locked screen, a searchable list
+      (copy on click, countdown ring, next code in the last 5 s, edit, delete with a confirm);
+    - Add by setup key (live code preview, digits, period, algorithm), otpauth:// link or QR image;
+    - change passphrase, auto-lock time, and erase when the passphrase is forgotten.
+  - **New:** SHA-256 / SHA-512, 7–8 digit and 60 s accounts (1.x did SHA-1, 6 digits, 30 s only). **Fixed:** codes
+    after 2106 (only the counter's low 32 bits were set).
+  - **Tests:** `test-totp-auth.mjs` (52 checks, in `run-regressions.mjs`, RFC 6238 vectors);
+    `security/verify-viewers-totp.mjs` rewritten for the vault (25 checks).
+- **2026-12-13** — Fixed: with many files on the desktop, icons ran off screen and couldn't be reached
+  (57 of 65 at 1280×720).
+  - **Cause:** the desktop wrapper had no height, so the variants' `height: 100%` resolved to nothing. Icons
+    formed one column (default, scifi, interactive), or the tiles grid grew past the screen where it couldn't
+    scroll.
+  - **Fix:**
+    - `.desktop` now fills the content area and keeps clear of a dock drawn over it (pinned while no window
+      is open, it takes clicks across the bottom strip).
+    - The default variant and the compiled fallback are column-flow grids (a column-wrap flexbox with
+      `width: min-content` doesn't widen for its extra columns).
+    - Past the edge, the columns scroll sideways, and the mouse wheel scrolls them.
+  - **Tests:** `test-desktop-overflow.mjs` (69 checks: every variant plus the fallback, at 1280×720 and
+    900×600). The seven older `test-desktop-*`, widget and toolbar scripts now take `BASE_URL`. Three of them
+    test features that are gone (the `canvas` WM, "Add Desktop", `/home/user1/settings.html`) and fail.
+- **2026-12-13** — Fixed: Delete on a desktop folder did nothing, with no message.
+  - **Causes:**
+    - The desktop's Delete always called the fs service's `'rm'` (unlink), which left folders in place without
+      an error.
+    - No desktop variant ever re-read its folder, so even a deleted file kept its icon until a reload.
+    - In the tiles, scifi and interactive variants and the compiled fallback, the right-click also reached the
+      desktop background, whose menu replaced the file menu, so Delete wasn't reachable there.
+  - **Fix:**
+    - Folders go to `'rmdir'` (recursive), the way Files does it. A failed delete shows a notification.
+    - The fs service announces each removal as `vfs:changed`.
+    - The variants re-read the folder on that event and every 2 s.
+    - The background menu skips a right-click that's already handled.
+  - **Test:** `test-desktop-delete.mjs` (46 checks): file, empty folder and folder with files in every variant
+    and the fallback; Files' delete; a failure message; a file name with markup.
+- **2026-12-13** — File menus without duplicates.
+  - **Name:** Notepad was registered as "Edit (about.html)", a name left over from the first commit. Open with and
+    App Drawer showed that name. It's "Notepad" now.
+  - **Open with** on the desktop and in Files no longer repeats a top-level item: Notepad (Edit), Browser (Open,
+    listed twice for `.html`), and Python for `.py` in Files ("Run in Python").
+  - **Tests:** `verify-layout-contextmenu.mjs` and `verify-files-dsl.mjs` check this.
+- **2026-12-13** — Removed the compiled VS Code app (`ui.vs-code`).
+  - **What it was:** it embedded a code-server at `code-public.pankajdevesh.com`, and as an app for every file type
+    it was in every "Open with" list.
+  - **Removed:**
+    - `src/apps/vs-code/`, its webpack entry, `008-core.vs-code` in `src/modules/modules.json`, and
+      `docs/vscode.bundle.js` (+ `.map`, `.LICENSE.txt`);
+    - its dock icon, the docs entry, the README line, and `home/user1/projects/VSCode.html` (not in meta.json,
+      so never delivered).
+  - **Kept:** the retired desktop-menu entry, so older `/etc/contextmenu.json` copies still lose it.
+  - **Tests:** `verify-layout-contextmenu.mjs` and `verify-files-dsl.mjs` test "Open with" through Markdown, on a
+    hostile `.md` file name, and check that no VS Code entry is left.
+  - **Open:** `src/modules/modules.ts` still lets localStorage `__BOOTSTRAP_MODULES__` replace the bundle list.
+    Nothing writes it, but a one-time script write would persist across boots (same class as BOOT-5).
 
 ---
 

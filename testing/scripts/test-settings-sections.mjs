@@ -58,6 +58,7 @@ try {
         const stale = "platform.getService('settings').registerSection('14-theme-builder', (c) => { c.textContent = 'stale' }, { title: 'Theme Builder' })";
         window.fs.writeFileSync('/etc/settings/14-theme-builder.js', stale);
         window.fs.writeFileSync('/etc/settings/99-example.js', stale.replace(/14-theme-builder/g, '99-example').replace('Theme Builder', 'Example'));
+        window.fs.writeFileSync('/etc/settings/19-apps.js', stale.replace(/14-theme-builder/g, '19-apps').replace('Theme Builder', 'Apps'));
     });
 
     const rounds = [];
@@ -71,7 +72,8 @@ try {
     check('each section appears once', new Set(first).size === first.length, first.join(', '));
     check('reopening Settings adds no sections', rounds.every(r => JSON.stringify(r) === JSON.stringify(first)), rounds.map(r => r.length).join(' → '));
     check('retired sections are gone (even with old files in the vfs)', !first.includes('Theme Builder') && !first.includes('Example'), first.join(', '));
-    check('the usual sections are there', ['Wallpaper', 'Window Manager', 'Managers', 'Apps', 'Startup Apps'].every(l => first.includes(l)));
+    check('the usual sections are there', ['Wallpaper', 'Window Manager', 'Managers', 'Startup Apps'].every(l => first.includes(l)));
+    check('the retired Apps page (default explorer) is gone', !first.includes('Apps'), first.join(', '));
 
     const managers = await show(f, 'Managers');
     check('Managers has a page title', /^Managers/.test(managers.trim()), managers.slice(0, 60));
@@ -104,9 +106,6 @@ try {
 
     const startup = await show(f, 'Startup Apps');
     check('Startup Apps lists installed apps only', /Audio Player/.test(startup) && !/Task Manager|Bookmarks/.test(startup), startup.slice(0, 200));
-
-    const apps = await show(f, 'Apps');
-    check('Apps page renders', /Default File Explorer/i.test(apps), apps.slice(0, 80));
 
     check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 } catch (err) {

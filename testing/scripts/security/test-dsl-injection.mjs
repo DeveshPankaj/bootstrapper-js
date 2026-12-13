@@ -3,8 +3,7 @@
 // opened through every entry point a user (or a peer/SSH host that chose the name) reaches:
 //   Host.exec (txt/md/png/unknown ext/folder), ui.settings(initialSection),
 //   Files (vfs main.js): double-click + every context-menu action, multi-selection batch menu,
-//   compiled explorer (ui.file-explorer), desktop icons, Markdown "Edit in Notepad",
-//   Files (Minimal) (explorer-sifi).
+//   compiled explorer (ui.file-explorer), desktop icons, Markdown "Edit in Notepad".
 // Pass = the payload never runs (the sentinel stays unset) for that entry point.
 import {
   newSession, boot, openWindow, ensureApp, windowFrame, step, report, done, sleep, pollFor, sentinels,
@@ -250,30 +249,6 @@ try {
     });
     if (!r.titles.length) return { pass: null, detail: 'no context menu appeared' };
     return { pass: r.hits.length === 0, detail: `fired on: ${JSON.stringify(r.hits)}; actions tried: ${JSON.stringify(r.ran)}` };
-  });
-
-  // ── Files (Minimal) — explorer-sifi (loaded last: it also claims `explorer`) ─
-  await step('APP-1', 'explorer-sifi-double-click-and-menu', async () => {
-    await vfsWrite(page, FILES); // earlier menu loops end with Delete
-    if (!(await ensureApp(page, 'explorer-sifi', 'explorer-sifi'))) return { pass: null, detail: 'explorer-sifi not available' };
-    let f = null, found = false;
-    for (let attempt = 0; attempt < 2 && !found; attempt++) { // slow under load: retry once with a fresh window
-      await closeAllWindows(page);
-      await openWindow(page, 'explorer-sifi', DIR);
-      f = await windowFrame(page, 'explorer-sifi', 20000);
-      if (!f) continue;
-      found = await pollFor(() => f.locator('text=/k3txt/').count().then((n) => n > 0).catch(() => false), 20000);
-    }
-    if (!f) return { pass: null, detail: 'explorer-sifi window not found' };
-    if (!found) return { pass: null, detail: 'explorer-sifi did not list the folder' };
-    const el = f.locator('text=/k3txt/').first();
-    await el.dblclick({ force: true });
-    await sleep(1500);
-    const s1 = await fired();
-    await closeOthers('explorer-sifi');
-    const prepSifi = async () => { await closeAllWindows(page); await openWindow(page, 'explorer-sifi', DIR); const ff = await windowFrame(page, 'explorer-sifi'); await pollFor(() => ff.locator('text=/k3txt/').count(), 8000); };
-    const r = await everyMenuAction(prepSifi, async () => { const ff = await windowFrame(page, 'explorer-sifi'); await ff.locator('text=/k3txt/').first().click({ button: 'right', force: true }); });
-    return { pass: s1.length === 0 && r.hits.length === 0, detail: `double-click sentinel=${JSON.stringify(s1)}; menu fired on: ${JSON.stringify(r.hits)}; actions: ${JSON.stringify(r.ran)}` };
   });
 } catch (e) {
   report('KRN-3', null, 'script error: ' + (e && e.stack || e), { check: 'harness' });

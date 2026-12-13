@@ -37,7 +37,7 @@ export const APP_TMP_ROOT = '/tmp'
 
 // TrainBoard's shared cross-app metrics log: any app writes {run,step,metric,value}
 // rows to log.jsonl there so TrainBoard can chart them (nn-ide, model-builder,
-// snake-cnn3d, snake-qlearning, snake-lstm, robot-sim). Every app may read and
+// snake-lstm, robot-sim). Every app may read and
 // write it — the one deliberate exception to "own data dir only".
 export const SHARED_APP_DATA: readonly string[] = Object.freeze([`${APP_DATA_ROOT}/trainboard`])
 
@@ -49,7 +49,7 @@ const CROSS_APP_READS: Readonly<Record<string, readonly string[]>> = Object.free
 
 // A window's namespace id is its command name. First-party apps install to
 // /opt/apps/<app-id> and register `ui.<app-id>`, and both names appear in their
-// data paths (snake-game keeps ~/.local/share/snake-game, ts-ide keeps
+// data paths (youtube-player keeps ~/.local/share/youtube-player, ts-ide keeps
 // ~/.local/share/ui.ts-ide), so `ui.<app-id>` owns the dirs of both names.
 export const ownIdsOf = (id: string): string[] => {
     if (!isValidAppId(id)) return []

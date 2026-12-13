@@ -1,6 +1,5 @@
-// Static checks for the Phase 1D files (TODO 1D): file-explorer, explorer-sifi,
-// pkg-manager, app-drawer, app-launcher, spotlight, bookmarks, terminal, task-manager and
-// /bin/*.run (except webrtc.run).
+// Static checks for the Phase 1D files (TODO 1D): file-explorer, pkg-manager, app-drawer,
+// spotlight, bookmarks, terminal, task-manager and /bin/*.run (except webrtc.run).
 //
 //  1. Syntax: every script parses with the same Babel presets the OS uses at runtime
 //     (Host.execString for .js, Host.execCommand's async wrapper for .run, the terminal's
@@ -21,7 +20,7 @@ const MOUNT = join(ROOT, 'docs', 'public', 'mount');
 const require = createRequire(import.meta.url);
 const Babel = require(join(ROOT, 'src', 'shared', 'babel.js'));
 
-const APPS = ['file-explorer', 'explorer-sifi', 'pkg-manager', 'app-drawer', 'app-launcher', 'spotlight', 'bookmarks', 'terminal', 'task-manager'];
+const APPS = ['file-explorer', 'pkg-manager', 'app-drawer', 'spotlight', 'bookmarks', 'terminal', 'task-manager'];
 const walk = (dir) => readdirSync(dir).flatMap((n) => {
   const p = join(dir, n);
   return statSync(p).isDirectory() ? walk(p) : [p];

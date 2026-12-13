@@ -72,6 +72,26 @@ const readDir = () => {
     } catch (_) { return [] }
 }
 
+// Re-reads the desktop folder when it changes: at once when a change is announced
+// ('vfs:changed' on the top window, e.g. a Delete here or in Files), and every 2 s for
+// changes nobody announces (Terminal, an app saving to the desktop). It re-renders only
+// when the listing differs.
+const sameListing = (a, b) => a.length === b.length && a.every((f, i) => f.name === b[i].name && f.type === b[i].type)
+const touchesDesktop = (p) => typeof p !== 'string' || p === DESKTOP_DIR ||
+    p.slice(0, p.lastIndexOf('/')) === DESKTOP_DIR || DESKTOP_DIR.startsWith(p === '/' ? '/' : p + '/')
+const useDesktopFiles = () => {
+    const [files, setFiles] = React.useState(readDir)
+    React.useEffect(() => {
+        const refresh = () => setFiles(prev => { const next = readDir(); return sameListing(prev, next) ? prev : next })
+        const onChanged = (e) => { if (touchesDesktop(e && e.detail && e.detail.path)) refresh() }
+        const top = window.top
+        top.addEventListener('vfs:changed', onChanged)
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') refresh() }, 2000)
+        return () => { top.removeEventListener('vfs:changed', onChanged); clearInterval(timer) }
+    }, [])
+    return files
+}
+
 const ORDER_PATH = `${DESKTOP_DIR}/.desktop-order.json`
 
 const readOrder = () => {
@@ -82,8 +102,15 @@ const saveOrder = (names) => {
     try { platform.host.getFS().writeFileSync(ORDER_PATH, JSON.stringify(names)) } catch {}
 }
 
+// The icon columns only scroll sideways, so a plain (vertical) mouse wheel scrolls them.
+const scrollSideways = (e) => {
+    const el = e.currentTarget
+    if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+    el.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 16 : 1)
+}
+
 const DesktopIcons = ({ onOpen, onContextMenu }) => {
-    const [files, setFiles] = React.useState(readDir)
+    const files = useDesktopFiles()
     const [selected, setSelected] = React.useState(null)
     const [order, setOrder] = React.useState(readOrder)
     const [dragOver, setDragOver] = React.useState(null)
@@ -131,6 +158,7 @@ const DesktopIcons = ({ onOpen, onContextMenu }) => {
         onClick: (e) => {
             if (e.target.classList.contains('vfs-desktop-icons')) setSelected(null)
         },
+        onWheel: scrollSideways,
     },
         sortedFiles.map(file =>
             React.createElement('div', {
@@ -164,19 +192,30 @@ const DesktopIcons = ({ onOpen, onContextMenu }) => {
 }
 
 const DESKTOP_CSS = `
+/* Icons fill columns top to bottom within the desktop's height (the layout sizes it to
+   the visible desktop, above a dock drawn over it), then the next column. A grid, since a
+   column-wrap flexbox doesn't widen for its extra columns and they were clipped. Past the
+   right edge the icons scroll sideways (wheel, trackpad or scrollbar). */
 .vfs-desktop-icons {
-    display: flex;
-    flex-direction: column;
-    flex-wrap: wrap;
-    align-content: flex-start;
-    gap: 0.5rem;
+    box-sizing: border-box;
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(auto-fill, 88px);
+    grid-auto-columns: 80px;
+    gap: 4px 0;
+    justify-items: center;
+    align-items: start;
     padding: 0.75rem;
-    width: min-content;
-    max-height: 100%;
-    overflow: hidden;
+    width: max-content;
+    max-width: 100%;
+    height: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
     pointer-events: auto;
 }
 .vfs-desktop-icon {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     align-items: center;

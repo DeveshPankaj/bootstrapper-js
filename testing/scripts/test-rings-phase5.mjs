@@ -63,12 +63,12 @@ console.log('Settings opened:', settingsOpen ? 'OK' : 'MISSING');
 
 await page.screenshot({ path: `${SHOT}/rings-phase5-final.png` });
 
-// ── 5. snake-game also gets ProxyFS ──────────────────────────────────────────
-await page.evaluate(() => window.platform.host.callCommand('ui.snake-game'));
+// ── 5. snake-lstm also gets ProxyFS ──────────────────────────────────────────
+await page.evaluate(() => window.platform.host.callCommand('ui.snake-lstm'));
 await page.waitForTimeout(1500);
 
 const snakeSDK = await page.evaluate(async () => {
-  // snake-game is inside the layout iframe — collect iframes recursively
+  // snake-lstm is inside the layout iframe — collect iframes recursively
   const allFrames = [];
   const collect = (doc) => {
     try {
@@ -81,7 +81,7 @@ const snakeSDK = await page.evaluate(async () => {
   collect(document);
 
   for (const f of allFrames) {
-    if (!(f.src || '').includes('snake-game')) continue;
+    if (!(f.src || '').includes('snake-lstm')) continue;
     try {
       const win = f.contentWindow;
       const hasSDK = typeof win?.AppSDK !== 'undefined';
@@ -94,15 +94,15 @@ const snakeSDK = await page.evaluate(async () => {
       return { hasSDK, vfsOk };
     } catch (e) { return { error: String(e) }; }
   }
-  // Also check via process.list — if snake-game process exists, the AppSDK was injected
+  // Also check via process.list — if snake-lstm process exists, the AppSDK was injected
   try {
     const procs = window.platform.host.callCommand('process.list');
-    const hasProc = procs.some(p => p.name === 'ui.snake-game');
+    const hasProc = procs.some(p => p.name === 'ui.snake-lstm');
     return { notFoundInDom: true, processExists: hasProc };
   } catch (_) {}
   return { notFound: true };
 });
-console.log('snake-game AppSDK:', JSON.stringify(snakeSDK));
+console.log('snake-lstm AppSDK:', JSON.stringify(snakeSDK));
 
 // ── 6. LayoutManager singleton initialised ────────────────────────────────────
 // We can only check via host since LayoutManager isn't exposed on window.

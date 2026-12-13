@@ -10,8 +10,9 @@ const b64 = (v) => Buffer.from(JSON.stringify(v)).toString('base64');
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
 
-// The launcher fires 4 s after the remote bundle loads; poll for the expected state.
-const pollFor = async (page, fn, arg, ms = 15000) => {
+// The launcher fires 4 s after the remote bundle loads, and not before the background bundles
+// are in; poll for the expected state.
+const pollFor = async (page, fn, arg, ms = 30000) => {
   const end = Date.now() + ms; let v;
   while (Date.now() < end) { v = await page.evaluate(fn, arg).catch(() => null); if (v) return v; await page.waitForTimeout(500); }
   return v;
@@ -81,7 +82,11 @@ try {
   // 5. A deepLink: true command still receives its link argument (WebRTC's ?signal=).
   {
     const context = await browser.newContext();
-    const page = await bootOS(context, { url: `${OS_URL}/?app=ui.webrtc&args=${encodeURIComponent(b64(['wrtc1.verifyhost']))}` });
+    // Install WebRTC first and let it reach IndexedDB, then open the link: the launcher waits for
+    // the background bundles, which can be after a same-boot test install would land.
+    const page = await bootOS(context);
+    await page.evaluate(() => window.fs.whenFlushed?.());
+    await page.goto(`${OS_URL}/?app=ui.webrtc&args=${encodeURIComponent(b64(['wrtc1.verifyhost']))}`, { waitUntil: 'load' });
     const src = await pollFor(page, () => {
       const f = [...document.querySelectorAll('.window[data-name="ui.webrtc"] iframe')];
       for (const w of f) { try { const inner = w.contentDocument?.querySelector('iframe'); if (inner?.src?.includes('signal=wrtc1.verifyhost')) return inner.src; } catch (_) {} }

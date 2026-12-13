@@ -80,8 +80,8 @@ if (modelBuilderFrames.length > 0) {
   console.log('4. AppSDK: skipped');
 }
 
-// ── 5. snake-game also sandboxed ─────────────────────────────────────────────
-await page.evaluate(() => window.platform.host.callCommand('ui.snake-game'));
+// ── 5. snake-lstm also sandboxed ─────────────────────────────────────────────
+await page.evaluate(() => window.platform.host.callCommand('ui.snake-lstm'));
 await page.waitForTimeout(2000);
 const snakeCheck = await page.evaluate(() => {
   const collect = (doc) => {
@@ -95,11 +95,11 @@ const snakeCheck = await page.evaluate(() => {
     return frames;
   };
   for (const f of collect(document)) {
-    if (!(f.src || '').includes('snake-game')) continue;
+    if (!(f.src || '').includes('snake-lstm')) continue;
     return { hasSandbox: f.hasAttribute('sandbox'), noSameOrigin: !(f.getAttribute('sandbox') || '').includes('allow-same-origin') };
   }
   return { notFound: true };
 });
-console.log('5. snake-game sandbox:', JSON.stringify(snakeCheck));
+console.log('5. snake-lstm sandbox:', JSON.stringify(snakeCheck));
 
 await browser.close();

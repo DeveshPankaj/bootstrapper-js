@@ -112,11 +112,11 @@ try {
   await page.waitForTimeout(400);
 
   // ── sandboxAppIframe: SDK port per document, pinned origin, re-navigation = new port
-  await page.evaluate(() => window.platform.host.openWindow('ui.snake-game'));
-  let app = await findFrame(page, (f) => f.url().includes('/opt/apps/snake-game/main.html'));
-  check('snake-game app frame loads', !!app);
+  await page.evaluate(() => window.platform.host.openWindow('ui.snake-lstm'));
+  let app = await findFrame(page, (f) => f.url().includes('/opt/apps/snake-lstm/main.html'));
+  check('snake-lstm app frame loads', !!app);
   await page.waitForTimeout(800);
-  const first = await sdkCall(app, "AppSDK.exists('/opt/apps/snake-game')");
+  const first = await sdkCall(app, "AppSDK.exists('/opt/apps/snake-lstm')");
   check('AppSDK works in the sandboxed app frame', first.ok && first.r === true, JSON.stringify(first));
   const appHardened = await app.evaluate(() => !String(window.open).includes('[native code]'));
   check('sandboxed app frame has the hardened window.open', appHardened);
@@ -124,7 +124,7 @@ try {
   await app.evaluate(() => { location.href = '/(sw)/opt/apps/trainboard/main.html'; });
   app = await findFrame(page, (f) => f.url().includes('/opt/apps/trainboard/main.html'));
   await page.waitForTimeout(1000);
-  const second = app ? await sdkCall(app, "AppSDK.exists('/opt/apps/snake-game')") : { ok: false, e: 'frame missing' };
+  const second = app ? await sdkCall(app, "AppSDK.exists('/opt/apps/snake-lstm')") : { ok: false, e: 'frame missing' };
   check('after a same-origin re-navigation the new document gets a fresh port', second.ok && second.r === true, JSON.stringify(second));
   // Informational (kernel's hardenWindow): is the re-navigated document's window.open wrapped too?
   const reHardened = app ? await app.evaluate(() => !String(window.open).includes('[native code]')) : null;

@@ -7,7 +7,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const page = await browser.newPage();
   await page.setViewportSize({ width: 1400, height: 900 });
 
-  await page.goto('http://localhost:8080');
+  await page.goto(process.env.BASE_URL || 'http://localhost:8080');
   await page.reload({ waitUntil: 'load', timeout: 60000 });
   await page.waitForTimeout(5000);
 
