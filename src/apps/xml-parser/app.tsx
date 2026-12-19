@@ -2,13 +2,15 @@
 // well-formedness problems with their positions, and Format / Minify / Save.
 // Clicking a tree row selects its source; clicking in the source reveals its element.
 import React from 'react'
-import { Platform, UICallbackProps } from '@shared/index'
+import { FileDialogOptions, Platform, UICallbackProps } from '@shared/index'
 import { Span, XmlElement, XmlNode, formatXml, isBlankText, lineColAt, measure, minifyXml, parseXml, pathAt } from './parser'
 
 type View = 'split' | 'tree' | 'source'
 type Expand = 'auto' | 'all' | 'none'
 
 const VFS_PATH_TYPE = 'application/x-vfs-path'
+export const XML_EXTENSIONS = ['.xml', '.xsd', '.xsl', '.xslt', '.plist', '.rss', '.atom', '.svg', '.xhtml']
+const HOME = '/home/user1'
 const AUTO_OPEN_DEPTH = 2       // levels open when a document is first shown
 const CHILD_LIMIT = 500         // rows per element before "Show more"
 const LINE_HEIGHT = 18          // .xv-text line height, for scrolling to a line
@@ -134,13 +136,22 @@ export const App = ({ platform, props, win, initialPath }: { platform: Platform;
         setOpen(new Map()); setMore(new Map()); setSelected(null); setExpand('auto')
     }
 
-    const save = () => {
+    // Open and Save As ask the system file dialog, over this window.
+    const pickPath = (options: FileDialogOptions) =>
+        platform.host.showFileDialog({ extensions: XML_EXTENSIONS, typeLabel: 'XML files', anchor: win, ...options }) as Promise<string | null>
+    const folderOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/'
+    const openDialog = async () => {
+        const picked = await pickPath({ title: 'Open an XML File', start: path ? folderOf(path) : HOME })
+        if (picked) openPath(picked)
+    }
+
+    const save = async () => {
         let target = path
         if (!target) {
-            const answer = win.prompt('Save as', '/home/user1/untitled.xml')
+            // The dialog asks before replacing a file.
+            const answer = await pickPath({ mode: 'save', title: 'Save As', start: HOME, name: 'untitled.xml' })
             if (!answer) return
-            try { target = platform.host.pathPolicy.normalizePath(answer) } catch (_) { setNote(`Not a valid path: ${answer}`); return }
-            if (fs.existsSync(target) && !win.confirm(`${target} already exists. Replace it?`)) return
+            target = answer
         } else {
             const now = statOf(fs, target)?.mtime
             if (mtime && now && now !== mtime && !win.confirm(`${name} changed on disk since it was opened. Overwrite it?`)) return
@@ -277,10 +288,13 @@ export const App = ({ platform, props, win, initialPath }: { platform: Platform;
     }
     emit(doc.nodes, '', 0)
 
-    // ⌘S / Ctrl+S saves.
+    // ⌘S / Ctrl+S saves, ⌘O / Ctrl+O opens.
     const keyRef = React.useRef<(e: KeyboardEvent) => void>(() => {})
     keyRef.current = (e: KeyboardEvent) => {
-        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); save() }
+        if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
+        const k = e.key.toLowerCase()
+        if (k === 's') { e.preventDefault(); save() }
+        else if (k === 'o') { e.preventDefault(); openDialog() }
     }
     React.useEffect(() => {
         const onKey = (e: KeyboardEvent) => keyRef.current(e)
@@ -307,6 +321,7 @@ export const App = ({ platform, props, win, initialPath }: { platform: Platform;
     return (
         <div className={`xv${dropping ? ' drop' : ''}`} onDragOver={onDragOver} onDragLeave={() => setDropping(false)} onDrop={onDrop}>
             <div className="xv-bar">
+                <button type="button" className="xv-btn" data-action="open" title="Open… (⌘O)" onClick={openDialog}><span className="ms">folder_open</span></button>
                 <span className="xv-name" title={path || ''}>{name}{dirty && <span className="dirty">•</span>}</span>
                 <span className="xv-spacer" />
                 <div className="xv-seg" role="group" aria-label="View">

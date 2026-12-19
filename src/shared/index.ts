@@ -231,6 +231,32 @@ export type UICallbackProps = {
 // Light or dark, for apps drawn on the glass material (Settings, Files). The
 // user picks a mode (system / dark / light / time); src/system/appearance.ts
 // resolves it and publishes the result here.
+// The system file dialog (host.showFileDialog, drawn by src/core/layout/file-dialog.tsx).
+export type FileDialogOptions = {
+  /** 'open' a file (default), pick a 'folder', or choose where to 'save'. */
+  mode?: 'open' | 'save' | 'folder';
+  /** The dialog's heading, e.g. "Open a Markdown File". */
+  title?: string;
+  /** A line under the heading. */
+  message?: string;
+  /** The folder to start in (or a file in it). Default: the folder last used, else home. */
+  start?: string;
+  /** Files that can be picked (open) or are listed as matches (save), e.g. ['.md', '.markdown']. */
+  extensions?: string[];
+  /** Names the file types in the footer, e.g. "Markdown files". */
+  typeLabel?: string;
+  /** save: the suggested file name. */
+  name?: string;
+  /** The confirm button's label. Default: Open, Save or Choose. */
+  confirmLabel?: string;
+  /** open: pick several files; the dialog then resolves to an array. */
+  multiple?: boolean;
+  /** open: a selected folder can be picked too (a double-click still goes into it). With `multiple`, files and folders mix. */
+  folders?: boolean;
+  /** An element (or window) of the asking app: the dialog sits over its window and gives focus back to it. */
+  anchor?: Element | Window | null;
+};
+
 export type Appearance = 'light' | 'dark';
 export const APPEARANCE_MODES = ['system', 'dark', 'light', 'time'] as const;
 export type AppearanceMode = typeof APPEARANCE_MODES[number];
@@ -788,6 +814,17 @@ export class Host {
   // Resolves once the landing page is on screen and the browser is idle.
   public whenLandingReady(): Promise<void> {
     return kernelHookOf(this.window)?.whenLandingReady?.() ?? Promise.resolve();
+  }
+
+  // The system file dialog (src/core/layout/file-dialog.tsx): open a file, pick a folder or
+  // choose where to save. Resolves to the chosen path (an array with `multiple`), or null when
+  // the user cancels. It only returns paths: reading or writing them is the caller's job.
+  public showFileDialog(options: FileDialogOptions = {}): Promise<string | string[] | null> {
+    const show = this.getService('001-core.layout', 'file-dialog') as
+      | ((options: FileDialogOptions) => Promise<string | string[] | null>)
+      | undefined;
+    if (typeof show !== 'function') return Promise.reject(new Error('The file dialog is not available yet'));
+    return show(options);
   }
 
   public getService(moduleName: string, serviceName: string): unknown {

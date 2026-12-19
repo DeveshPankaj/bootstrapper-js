@@ -23,6 +23,7 @@
 // Screenshots: testing/screenshots/glass-ui/notepad-*.png
 // Usage: BASE_URL=http://localhost:8090 node testing/scripts/test-notepad.mjs
 import { chromium } from 'playwright';
+import { waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
 import { mkdirSync } from 'node:fs';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
@@ -339,13 +340,29 @@ try {
   check('⌥N opens an untitled file', !!untitled && !untitled.path && (await f.locator('.np-tab.active .np-tab-name').textContent()) === 'Untitled-1');
   await typeInEditor('scratch');
   await key(`${MOD}+s`);
-  await until(() => f.locator('.np-dialog [data-testid="np-save-name"]').count());
-  const startDir = await f.locator('.np-picker-path').textContent();
-  await f.locator('[data-testid="np-save-name"]').fill('scratch.txt');
-  await clickEl(f.locator('.np-dialog [data-button="ok"]'));
+  // Save asks through the system file dialog (src/core/layout/file-dialog.tsx), on the desktop.
+  const dlgMode = await waitForFileDialog(page);
+  const startDir = await page.evaluate(() => document.querySelector('.wos-file-dialog .fd-list')?.getAttribute('aria-label') || '');
+  const suggested = await page.locator('.wos-file-dialog .fd-name').inputValue().catch(() => '');
+  await page.locator('.wos-file-dialog .fd-name').fill('scratch.txt');
+  await page.locator('.wos-file-dialog [data-action="confirm"]').click();
+  await waitFileDialogClosed(page);
   await sleep(300);
   s = await snap();
-  check('Save asks where (starting in the workspace) and writes the file', startDir === '~/np-ws' && (await vfs.read(`${WS}/scratch.txt`)) === 'scratch' && s.active === `${WS}/scratch.txt`, `${startDir} ${s.active}`);
+  check('Save asks where (the system dialog, starting in the workspace) and writes the file', dlgMode === 'save' && startDir === 'Contents of ~/np-ws' && suggested === 'Untitled-1.txt' && (await vfs.read(`${WS}/scratch.txt`)) === 'scratch' && s.active === `${WS}/scratch.txt`, `${dlgMode} ${startDir} ${suggested} ${s.active}`);
+  // Save As onto an existing file: the dialog asks before replacing it.
+  await typeInEditor(' more');
+  await key(`Shift+${MOD}+s`);
+  await waitForFileDialog(page);
+  await page.locator('.wos-file-dialog .fd-name').fill('fresh.txt');
+  await page.locator('.wos-file-dialog [data-action="confirm"]').click();
+  const sheet = await until(() => page.locator('.wos-file-dialog [data-action="replace"]').count(), 3000);
+  await page.locator('.wos-file-dialog [data-action="replace"]').click();
+  await waitFileDialogClosed(page);
+  await sleep(300);
+  s = await snap();
+  const replaced = await vfs.read(`${WS}/fresh.txt`);
+  check('Save As onto an existing file asks once, then replaces it', !!sheet && replaced === ' morescratch' && s.active === `${WS}/fresh.txt` && (await f.locator('.np-dialog').count()) === 0, JSON.stringify({ sheet, replaced, active: s.active, dialogs: await f.locator('.np-dialog').count() }));
 
   // ── Light mode ───────────────────────────────────────────────────────────────
   await setMode('light');

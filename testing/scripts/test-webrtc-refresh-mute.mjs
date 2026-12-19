@@ -4,12 +4,20 @@
 // 2. Muting a peer's chat/files must disable *their* composer once they're told, with a
 //    clear reason, instead of leaving their input enabled while messages vanish silently.
 import { chromium } from 'playwright';
+import { waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
+import { ensureApp } from './security/lib/harness.mjs';
 const PORT = process.env.PORT || 8103, URL = `http://localhost:${PORT}`, SHOT = 'testing/screenshots';
 let failed = 0;
 const check = (n, ok, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  — ' + x : ''}`); if (!ok) failed++; };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function waitFor(fn, ms = 15000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (await fn()) return true; } catch (_) {} await sleep(250); } return false; }
 async function boot(page) { await page.goto(URL); await page.waitForTimeout(3000); await page.reload(); await page.waitForTimeout(3000); await page.reload(); await page.waitForTimeout(9000); }
+// Only the default apps are preinstalled, and an invite link doesn't install one: each peer
+// installs WebRTC first (then leaves the page, so the invite link loads it afresh).
+async function install(page) {
+  if (!(await ensureApp(page, 'webrtc', 'ui.webrtc'))) throw new Error('webrtc did not install');
+}
+async function bootInstalled(page) { await boot(page); await install(page); await page.goto('about:blank'); }
 async function appFrame(page, timeout = 30000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) { for (const fr of page.frames()) { try { if (await fr.locator('#me-name').count() && await fr.evaluate(() => !!window.__webrtcApp)) return fr; } catch (_) {} } await sleep(400); }
@@ -23,9 +31,11 @@ const pA = await (await browser.newContext()).newPage(), pB = await (await brows
 for (const p of [pA, pB]) p.on('dialog', (d) => { if (/asks WebRTC Chat to run|wants to add you to the group/.test(d.message())) d.accept().catch(() => {}); else d.dismiss().catch(() => {}); });
 const errs = []; pA.on('pageerror', e => errs.push('A ' + e.message)); pB.on('pageerror', e => errs.push('B ' + e.message));
 await boot(pA);
+await install(pA);
 await pA.evaluate(() => window.platform.host.execCommand("service('001-core.layout','open-window') (command('ui.webrtc'))", window.platform));
 const fA = await appFrame(pA);
 const inv = await fA.evaluate(async () => (await window.__webrtcApp.createInvite('Alice')).link);
+await bootInstalled(pB);
 await pB.goto(inv);
 const fB = await appFrame(pB, 40000);
 await waitFor(() => fB.evaluate(() => window.__webrtcApp.joins.size === 1));
@@ -82,7 +92,9 @@ o = await cli(pA, 'sendfile everyone /home/user1/vfs-note.txt');
 check('cli sendfile works', o.ok, o.out);
 check('B receives the vfs-sent file', await waitFor(() => fB.evaluate(() => window.__webrtcApp.convs.get('all').messages.some(m => m.file && m.file.name === 'vfs-note.txt' && m.file.state === 'done'))));
 await fA.locator('#composer button[title*="Files (VFS)"]').click({ force: true });
-await fA.locator('.li.click:has-text("vfs-note.txt")').click({ force: true });
+check('the composer asks the system file dialog', (await waitForFileDialog(pA)) === 'open');
+await pA.locator('.wos-file-dialog .fd-row[data-path="/home/user1/vfs-note.txt"]').dblclick();
+await waitFileDialogClosed(pA);
 check('picking the same file via the composer UI also sends it', await waitFor(() => fB.evaluate(() => window.__webrtcApp.convs.get('all').messages.filter(m => m.file && m.file.name === 'vfs-note.txt').length >= 2)));
 
 // ── feature: file download offers both "to this device" and "to Files (VFS)" ──
@@ -92,8 +104,9 @@ check('B: both download-to-device and save-to-Files buttons appear', await waitF
 check('A (sender): save-to-Files also available on own sent file', await fA.locator('.file-card button[title="Save to Files"]').count().then(n => n > 0));
 await fB.evaluate(() => document.querySelectorAll('.modal-head button').forEach(b => b.click()));
 await fB.locator('.file-card button[title="Save to Files"]').last().click({ force: true });
-await fB.waitForTimeout(300);
-await fB.locator('.modal button:has-text("Save here")').click({ force: true });
+check('Save to Files asks for a folder in the system file dialog', (await waitForFileDialog(pB)) === 'folder');
+await pB.locator('.wos-file-dialog [data-action="confirm"]:has-text("Save here")').click();
+await waitFileDialogClosed(pB);
 check('file saved into the VFS at the chosen folder', await waitFor(() => fB.evaluate(() => window.platform.host.getFS().existsSync('/home/user1/saveme.txt') && window.platform.host.getFS().readFileSync('/home/user1/saveme.txt', 'utf8') === 'save me')));
 // image case gets the same pair of actions
 await fA.evaluate(() => { const c = document.createElement('canvas'); c.width = 12; c.height = 12; const x = c.getContext('2d'); x.fillStyle = '#0f0'; x.fillRect(0, 0, 12, 12); return new Promise(res => c.toBlob(b => { const f = new File([b], 'g.png', { type: 'image/png' }); window.__webrtcApp.sendFilesTo('all', [f]).then(res); }, 'image/png')); });

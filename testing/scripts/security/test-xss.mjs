@@ -6,13 +6,14 @@
 //   APP-5  .ipynb markdown cell with an onerror image
 //   APP-7  .mmd with `click A "javascript:…"`, node clicked
 //   APP-10 TrainBoard log row with an HTML run name / metric
-//   APP-13 Dashboard file picker: a folder named a');…;(' clicked
+//   APP-13 Dashboard file picker (the system file dialog): a folder named a');…;(' clicked
 //   APP-14 Media Player playlist with an HTML file name; gnome/macos docks showing an HTML window title
 // Pass = the sentinel stays unset (top window, or the dock frame itself for docks).
 import {
   newSession, boot, openWindow, ensureApp, findFrame, windowFrame, step, report, done, sleep, pollFor, sentinels, sentinelsAnywhere,
   vfsWrite, vfsRead, closeAllWindows,
 } from './lib/harness.mjs';
+import { cancelFileDialog, waitForFileDialog } from '../lib/file-dialog.mjs';
 
 const IMG = (name) => `<img src=x onerror="top.__sec_${name}=1">`;
 const S = await newSession();
@@ -154,18 +155,20 @@ try {
     await vfsWrite(page, { [`/home/user1/sec-db/${name}/x.txt`]: 'x' });
     if (!(await ensureApp(page, 'dashboard', 'ui.dashboard'))) return { pass: null, detail: 'ui.dashboard not available' };
     await openWindow(page, 'ui.dashboard');
-    const f = await findFrame(page, { urlPart: 'dashboard/', predicate: () => typeof openFilePicker === 'function' || !!document.getElementById('fp-list'), timeout: 20000 });
+    const f = await findFrame(page, { urlPart: 'dashboard/', predicate: () => typeof openFilePicker === 'function', timeout: 20000 });
     if (!f) return { pass: null, detail: 'dashboard frame not found' };
-    const opened = await f.evaluate(() => {
-      try { if (typeof openFilePicker === 'function') { openFilePicker('sec-target'); if (typeof fpNavigate === 'function') fpNavigate('/home/user1/sec-db'); return true; } } catch (e) { return 'threw ' + e.message; }
-      return false;
-    });
-    await sleep(800);
-    const row = f.locator('#fp-list .fp-row, #fp-list > *', { hasText: 'top.__sec_db' }).first();
-    if (!(await row.count())) { await closeAllWindows(page); return { pass: null, detail: `picker row not found (opened=${opened})` }; }
-    await row.click({ force: true });
+    // Browse is the system file dialog now: the folder is double-clicked there.
+    await f.evaluate(() => { openFilePicker('sec-target'); });
+    if (!(await waitForFileDialog(page))) { await closeAllWindows(page); return { pass: null, detail: 'file dialog not shown' }; }
+    await page.locator('.wos-file-dialog .fd-filter').fill('/home/user1/sec-db');
+    await page.locator('.wos-file-dialog .fd-filter').press('Enter');
+    await sleep(500);
+    const row = page.locator('.wos-file-dialog .fd-row', { hasText: 'top.__sec_db' }).first();
+    if (!(await row.count())) { await cancelFileDialog(page); await closeAllWindows(page); return { pass: null, detail: 'dialog row not found' }; }
+    await row.dblclick();
     await sleep(800);
     const s = await fired('__sec_db');
+    await cancelFileDialog(page);
     await closeAllWindows(page);
     return { pass: s.length === 0, detail: `fired=${JSON.stringify(s)}` };
   });

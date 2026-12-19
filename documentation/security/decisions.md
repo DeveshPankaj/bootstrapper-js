@@ -70,7 +70,9 @@ Each decision: the context that forced it, what we do, and what it costs. Findin
   `/home/user1/.local/share/<id>` (rw), `/tmp/<id>` (rw) and its own static files (r). More scope comes
   from permissions the user approves at install (`fs:read:/home/user1/Pictures`, `commands:call:<name>`,
   `net:<origin>`, `media:microphone`, …), and from **per-file grants**: when the user opens a file with an
-  app, or picks one in a kernel file picker (powerbox), that instance gets exactly that path. System paths
+  app, or picks one in a kernel file picker (powerbox), that instance gets exactly that path. (That picker
+  exists since 2026-12-19: `host.showFileDialog`, drawn by the layout. Today it only returns paths, which
+  apps read with their own fs access.) System paths
   (I4) are kernel-only. Content from `/mnt/**`, downloads, received files and archives carries a
   provenance label and is never executable (D10).
 - **Cost**: apps that browse the whole disk (file explorer, terminal) need explicit broad permissions —

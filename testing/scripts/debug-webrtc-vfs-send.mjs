@@ -30,8 +30,8 @@ console.log('B got it:', await waitFor(() => fB.evaluate(() => window.__webrtcAp
 
 // UI: click the "From Files" button, navigate, pick a file
 await fA.locator('#composer button[title*="Files (VFS)"]').click({ force: true });
-await fA.waitForTimeout(300);
-await fA.locator('.li.click:has-text("note-to-send.txt")').click({ force: true });
+await pA.waitForTimeout(500);
+await pA.locator('.wos-file-dialog .fd-row[data-path="/home/user1/note-to-send.txt"]').dblclick();   // the system file dialog
 await fA.waitForTimeout(500);
 console.log('B got second copy via UI picker:', await waitFor(() => fB.evaluate(() => window.__webrtcApp.convs.get('all').messages.filter(m => m.file && m.file.name === 'note-to-send.txt').length >= 2)));
 await b.close();

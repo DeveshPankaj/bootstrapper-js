@@ -361,6 +361,24 @@ direct user editing (`force_reload: true`); files under `/home/user1` and `/etc/
     app's own window list must skip frames that are gone (Notepad: `attached()`).
   - `host.openNewWindow(name, ...args)` (layout service `open-new-window`) always opens a new one.
   - Notepad uses it (see "Notepad").
+- **System file dialog.** `host.showFileDialog(options)` (layout service `file-dialog`,
+  `src/core/layout/file-dialog.tsx`) resolves a path, an array with `multiple`, or null on cancel.
+  Apps don't draw their own file browsers any more.
+  - Options: `mode` (`open` / `save` / `folder`), `title`, `message`, `start`, `extensions` (others
+    show dimmed), `typeLabel`, `name` (save), `confirmLabel`, `multiple`, `folders` (open: a folder can
+    be picked; with `multiple` files and folders mix), and `anchor` (an element or window of the app:
+    the dialog sits over its window and gives focus back). Reference: `documentation/api/platform.md`.
+  - It's drawn on the desktop document. Save asks before replacing a file and appends the first
+    extension. It only returns paths: nothing in it opens or runs a file, and names are text.
+  - It keeps the last folder, recent folders and the hidden-files toggle in
+    `~/.local/share/file-dialog/state.json`.
+  - Users: Notepad (Save As, Open Folder), Settings' `FilePicker` (a wrapper), Markdown, Spreadsheet,
+    SQLite Charts, XML Viewer, Bookmarks, Notebook (through its bridge), Webamp, Diff Viewer, Dashboard,
+    Remote Machines, WebRTC. dev-utils keeps a native `<input type=file>`: it uploads from the computer.
+  - Tests: `test-file-dialog.mjs`. Other tests drive it with `testing/scripts/lib/file-dialog.mjs`
+    (`waitForFileDialog`, `chooseInFileDialog(page, path)`, `fileDialogRows`, `cancelFileDialog`).
+    Selectors: `.wos-file-dialog`, `.fd-row[data-path]` (`.dim`, `.selected`), `.fd-filter` (type a
+    path + Enter), `.fd-name`, `[data-action]` (`confirm`, `cancel`, `replace`, `keep`, `new-folder`).
 
 ## Layout & window manager (`src/core/layout/index.tsx`, `src/core/window-manager.ts`)
 
@@ -697,7 +715,8 @@ loaded after landing).
 - **The two panes are linked:** clicking a row selects its span in the source, and clicking in the
   source selects its element (`pathAt`).
 - **Writing:** Format and Minify go through `execCommand('insertText')`, so ⌘Z undoes them. Save
-  (⌘S) asks before overwriting a file that changed on disk.
+  (⌘S) asks before overwriting a file that changed on disk. Open (⌘O) and Save on an untitled
+  document use the system file dialog.
 - **File types:** `.xml`, `.xsd`, `.xsl(t)`, `.plist`, `.rss`, `.atom`, `.xhtml` (the default for
   those, since they have no system handler) and `.svg` (Open with only).
 - **Tree rows:** a row's tag and attributes sit in one inline `.xv-label`. Whitespace between
@@ -763,7 +782,24 @@ Since a lazy backend can't block, it announces finished listings/downloads with
 when the change is in it, is it, or is its parent. Any future async-backed mount can use the same event.
 Details: `documentation/apps/remote-machines.md`.
 
-## Bookmarks, YouTube Player, Notebook, Vector Store, Dev Utils, Task Manager, Spreadsheet, SQLite Charts, Remote Machines, Alpine WASM, Webamp and TOTP Authenticator (registry apps)
+## Markdown, Bookmarks, YouTube Player, Notebook, Vector Store, Dev Utils, Task Manager, Spreadsheet, SQLite Charts, Remote Machines, Alpine WASM, Webamp and TOTP Authenticator (registry apps)
+
+- **Markdown** (`opt/apps/markdown-reader/`, command `ui.markdown`, 2.0). It replaced both the compiled
+  viewer and the old `md-renderer.html` page (react-markdown from a CDN).
+  - `markdown.js` is a pure parser to a tree: CommonMark blocks and emphasis, GFM tables, task lists,
+    footnotes, alerts, front matter, and a small highlighter. It's unit-tested in
+    `testing/unit/markdown-reader.test.ts`, including hostile inputs that must stay fast (every loop is
+    bounded, nothing backtracks). `main.js` loads it with `execString` and renders the tree as React
+    elements, never an HTML string.
+  - Raw HTML passes only through `HTML_TAGS` and checked attributes. script, style, iframe and svg go
+    with their content. Links: http(s) and mailto open in a new tab (`noopener noreferrer`), `#id`
+    scrolls, relative `.md` opens in place (⌘-click: new window), folders open in Files, other files
+    with `getViewerCommand`. Nothing is run.
+  - vfs images are blob URLs. The window follows the file (a 1 s poll plus `vfs:changed`), has an outline
+    with scroll-spy, back / forward, zoom, Edit in Notepad, and keeps recent files, scroll and zoom in
+    `~/.local/share/markdown-reader/state.json`.
+  - Tests: `test-markdown-reader.mjs` (`data-action`, `data-status`, `.mr-outline [data-target]`),
+    `security/verify-viewers-markdown-reader.mjs`.
 
 - **Bookmarks** (`opt/apps/bookmarks/main.js`). The store is `/home/user1/bookmarks.json`
   (version 2: `groups` plus `bookmarks`); the old bare array still loads. A bookmark has a web `url`
@@ -893,8 +929,8 @@ Details: `documentation/apps/remote-machines.md`.
   `opt/apps/wamp-client/main.js`). The vendored, SRI-checked Webamp 2.2.0 (NET-12) draws its windows on the
   desktop document, so the command closes its OS window at once. `window.webamp` is the instance.
   - vfs audio plays as Blobs from `fs.readFileSync`: `webamp(body, props, ...paths)` (Files › Open with passes
-    a path; `fileExtensions` lists the audio types), and Play › From Files… in Webamp's menu (a picker drawn on
-    the desktop). Folders give their own files in name order, then their subfolders'.
+    a path; `fileExtensions` lists the audio types), and Play › From Files… in Webamp's menu (the system file
+    dialog, `multiple` + `folders`). Folders give their own files in name order, then their subfolders'.
   - **Gotcha:** Webamp treats a cancelled `filePicker` like an empty pick and empties the playlist, so a
     cancel never settles its promise.
   - **Gotcha:** Files starts drags with `effectAllowed = "move"`, and Webamp's drop handling asks for "link",
@@ -963,6 +999,8 @@ Affects any sufficiently wide modal content, not just one call site — fixed on
   Screenshots go in `testing/screenshots/`.
 - Playwright: `import { chromium } from 'playwright'` — it is a devDependency, so
   `pnpm install` makes the bare import work.
+- Unit tests: `npx vitest run` covers `src/**/*.test.ts` and `testing/unit/**/*.test.ts` (tests of vfs
+  modules, such as the Markdown parser, which they load with `new Function`).
 - A first visit no longer reloads for the service worker. Wait for
   `.vfs-desktop-icon` after `goto()`, then wait for `#wos-background-spinner` to lose
   `.active` before relying on background-loaded apps or bundles. Older scripts that
@@ -995,6 +1033,11 @@ Affects any sufficiently wide modal content, not just one call site — fixed on
   `pkill -f "webpack serve"`.
 
 ## Misc gotchas
+
+- **`CSS.escape` in `execString` code:** the realm's global `CSS` has no `escape`, so
+  `CSS.escape(x)` throws and a `querySelector` built with it never runs. Use the window's own:
+  `el.ownerDocument.defaultView.CSS.escape(x)`. This silently broke Markdown's outline and footnote
+  links.
 
 - **`src/sw.ts` `/(sw)/<path>` and `/cache/<path>` handlers must `decodeURIComponent()`
   the path slice** before sending it to the page (`postMessage` `fs/file-request`) for
@@ -1031,8 +1074,8 @@ Affects any sufficiently wide modal content, not just one call site — fixed on
   Wallpapers Folder" / `UserPreference.getWallpapersDir`/`setWallpapersDir`, command
   `set-wallpapers-dir`) is scanned for image files and shown in the same grid
   (de-duped against `wallpapers`, referenced as `/(sw)<dir>/<name>`). Picking a folder
-  uses `FilePicker`'s `mode="folder"` (lists only directories; footer button selects
-  the currently open `dir` instead of a clicked file). Right-click "Delete" only
+  uses `FilePicker`'s `mode="folder"`, which opens the system file dialog in folder mode
+  (`FilePicker` in `main.html` is a wrapper that renders nothing). Right-click "Delete" only
   removes wallpapers from the `wallpapers` list/preferences (never deletes the
   underlying file — folder-sourced images have no delete action since they aren't in
   the list).

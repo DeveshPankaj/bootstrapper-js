@@ -34,9 +34,8 @@ console.log('sender: save-to-files buttons (own sent file)', btnsA);
 // click Save to Files on receiver, pick a folder, verify write
 await fB.locator('.file-card button[title="Save to Files"]').first().click({ force: true });
 await pB.waitForTimeout(400);
-console.log('modal count:', await fB.locator('.modal').count());
-console.log('modal title:', await fB.locator('.modal-head').first().textContent().catch(()=>'ERR'));
-await fB.locator('.modal button:has-text("Save here")').click({ force: true });
+console.log('file dialog title:', await pB.locator('.wos-file-dialog h2').textContent().catch(()=>'ERR'));
+await pB.locator('.wos-file-dialog [data-action="confirm"]').click();   // the system file dialog
 await pB.waitForTimeout(400);
 const saved = await pB.evaluate(() => window.platform.host.getFS().readFileSync('/home/user1/doc.txt', 'utf8').catch?.() ?? window.platform.host.getFS().readFileSync('/home/user1/doc.txt', 'utf8'));
 console.log('saved content at /home/user1/doc.txt:', saved);

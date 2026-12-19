@@ -381,74 +381,9 @@ const Menu = ({ menu, onClose }) => {
   )
 }
 
-const MAX_PICKER_ENTRIES = 500
-
-// Browses the vfs for a file or folder to bookmark. A folder opens on click; a file is
-// picked on click; "Choose" takes the folder that's open.
-const FilePicker = ({ start, onPick, onCancel }) => {
-  const [dir, setDir] = useState(start)
-  const [, setTick] = useState(0)
-  const listRef = useRef(null)
-  // Lazy mounts (/mnt/ssh) list folders in the background and announce it.
-  useEffect(() => {
-    const top = window.top
-    const onChanged = (e) => {
-      const p = e?.detail?.path
-      if (typeof p === 'string' && (p === dir || parentOf(p) === dir)) setTick((n) => n + 1)
-    }
-    top.addEventListener('vfs:changed', onChanged)
-    return () => top.removeEventListener('vfs:changed', onChanged)
-  }, [dir])
-  useEffect(() => { listRef.current?.scrollTo?.(0, 0) }, [dir])
-  let entries = []
-  let failed = false
-  try {
-    entries = fs.readdirSync(dir)
-      .filter((name) => !name.startsWith('.'))
-      .slice(0, MAX_PICKER_ENTRIES)
-      .map((name) => {
-        const path = dir === '/' ? `/${name}` : `${dir}/${name}`
-        let isDir = false
-        try { isDir = fs.statSync(path).isDirectory() } catch (_) {}
-        return { name, path, isDir }
-      })
-      .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.isDir ? -1 : 1))
-  } catch (_) { failed = true }
-  return (
-    <div className="bm-picker" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel() } }}>
-      <div className="bm-picker-bar">
-        <button type="button" className="bm-icon-btn" title="Enclosing folder" aria-label="Enclosing folder" disabled={dir === '/'} onClick={() => setDir(parentOf(dir))}><Icon name="arrow_upward" /></button>
-        <button type="button" className="bm-icon-btn" title="Home" aria-label="Home" onClick={() => setDir(HOME)}><Icon name="home" /></button>
-        <div className="bm-picker-path" title={dir}>{tildify(dir)}</div>
-      </div>
-      <div className="bm-picker-list" ref={listRef} role="listbox" aria-label={`Contents of ${tildify(dir)}`}>
-        {failed && <div className="bm-picker-empty">This folder can't be read.</div>}
-        {!failed && !entries.length && <div className="bm-picker-empty">Empty folder</div>}
-        {entries.map((it) => {
-          const kind = fileKind(it.path, it.isDir)
-          return (
-            <button key={it.path} type="button" role="option" aria-selected="false" className="bm-picker-item" data-path={it.path}
-              title={it.isDir ? `Open ${it.name}` : `Bookmark ${it.name}`}
-              onClick={() => (it.isDir ? setDir(it.path) : onPick(it.path))}>
-              <Icon name={kind.icon} className={it.isDir ? 'bm-folder-icon' : ''} />
-              <span className="bm-picker-name">{it.name}</span>
-              {it.isDir && <Icon name="chevron_right" className="bm-picker-chev" />}
-            </button>
-          )
-        })}
-      </div>
-      <div className="bm-dialog-actions">
-        <button type="button" className="bm-btn" onClick={onCancel}>Back</button>
-        <button type="button" className="bm-btn primary" onClick={() => onPick(dir)}>Choose “{baseName(tildify(dir)) || dir}”</button>
-      </div>
-    </div>
-  )
-}
-
 const BookmarkDialog = ({ initial, groups, bookmarks, onSave, onCancel }) => {
   const [form, setForm] = useState(initial)
   const [error, setError] = useState('')
-  const [picking, setPicking] = useState(null) // the folder the picker starts in
   const addressRef = useRef(null)
   const set = (key) => (e) => { setError(''); setForm((f) => ({ ...f, [key]: e.target.value })) }
   const address = parseAddress(form.address)
@@ -466,7 +401,8 @@ const BookmarkDialog = ({ initial, groups, bookmarks, onSave, onCancel }) => {
     const problem = onSave(form, choice)
     if (problem) setError(problem)
   }
-  const startPicking = () => {
+  // A file or folder to bookmark, from the system file dialog (drawn over this window).
+  const startPicking = async () => {
     let start = HOME
     if (target?.kind === 'file' && target.path) {
       if (target.ok && target.isDir) start = target.path
@@ -474,25 +410,26 @@ const BookmarkDialog = ({ initial, groups, bookmarks, onSave, onCancel }) => {
         try { if (fs.statSync(parentOf(target.path)).isDirectory()) start = parentOf(target.path) } catch (_) {}
       }
     }
-    setPicking(start)
-  }
-  const pick = (path) => {
-    setPicking(null)
-    setError('')
-    setForm((f) => ({ ...f, address: tildify(path) }))
+    let path = null
+    try {
+      path = await platform.host.showFileDialog({ mode: 'open', folders: true, title: 'Choose a File or Folder', message: 'Select a file or a folder to bookmark.', start, confirmLabel: 'Choose', anchor: addressRef.current })
+    } catch (e) { setError(String((e && e.message) || e)) }
+    if (typeof path === 'string') {
+      setError('')
+      setForm((f) => ({ ...f, address: tildify(path) }))
+    }
     setTimeout(() => addressRef.current?.focus(), 0)
   }
-  const heading = picking ? 'Choose a File or Folder' : form.mode === 'edit' ? 'Edit Bookmark' : 'Add Bookmark'
+  const heading = form.mode === 'edit' ? 'Edit Bookmark' : 'Add Bookmark'
   return (
     <div className="bm-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel() }}>
-      <form className={`bm-dialog${picking ? ' picking' : ''}`} role="dialog" aria-modal="true" aria-label={heading}
+      <form className="bm-dialog" role="dialog" aria-modal="true" aria-label={heading}
         onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel() } }}>
         <div className="bm-dialog-head">
-          {picking ? <span className="bm-fav bm-file" style={{ '--bm-hue': 210 }}><Icon name="folder_open" /></span>
-            : <Thumb target={target} title={form.title || (address?.url ? hostOf(address.url) : '')} />}
+          <Thumb target={target} title={form.title || (address?.url ? hostOf(address.url) : '')} />
           <h3>{heading}</h3>
         </div>
-        {picking ? <FilePicker start={picking} onPick={pick} onCancel={() => setPicking(null)} /> : (
+        {(
           <>
             <div className="bm-field">
               <span id="bm-address-label">Address</span>
@@ -1364,20 +1301,6 @@ html, body { margin: 0; height: 100%; background: transparent; }
 .bm-address input { flex: 1; min-width: 0; }
 .bm-btn.sm { height: 34px; padding: 0 12px; font-size: 12.5px; }
 
-/* File picker (inside the dialog) */
-.bm-dialog.picking { width: 460px; }
-.bm-picker { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.bm-picker-bar { display: flex; align-items: center; gap: 4px; }
-.bm-picker-bar .bm-icon-btn:disabled { opacity: 0.35; cursor: default; background: transparent; }
-.bm-picker-path { flex: 1; min-width: 0; height: 30px; margin-left: 4px; padding: 0 12px; overflow: hidden; border-radius: 999px; background: var(--vs-recessed); color: var(--vs-text-2); font-size: 12px; line-height: 30px; text-overflow: ellipsis; white-space: nowrap; }
-.bm-picker-list { height: 260px; overflow-y: auto; padding: 4px; border-radius: 14px; background: var(--vs-recessed); }
-.bm-picker-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 8px 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--vs-text); font-size: 13px; text-align: left; cursor: pointer; }
-.bm-picker-item:hover, .bm-picker-item:focus-visible { background: var(--vs-fill-2); outline: none; }
-.bm-picker-item .material-symbols-outlined { font-size: 18px; color: var(--vs-text-2); }
-.bm-picker-item .bm-folder-icon { color: #64a8ff; font-variation-settings: 'FILL' 1, 'wght' 400; }
-.bm-picker-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bm-picker-item .bm-picker-chev { color: var(--vs-text-3); }
-.bm-picker-empty { padding: 32px 12px; color: var(--vs-text-3); font-size: 12px; text-align: center; }
 
 /* Toast */
 .bm-toast { position: absolute; left: 50%; bottom: 16px; z-index: 70; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px); padding: 6px 6px 6px 16px; border-radius: 999px; transform: translateX(-50%); background: var(--vs-menu-bg); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%); box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 10px 30px rgba(0, 0, 0, 0.28); font-size: 12.5px; }

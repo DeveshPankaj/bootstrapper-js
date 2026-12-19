@@ -384,24 +384,6 @@ button, input, select { font-family: inherit; }
   background: var(--vs-recessed); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12); color: var(--vs-text); font-size: 13px;
 }
 .field input:focus { box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 2px var(--vs-selected-rim); }
-.fd-bar { display: flex; align-items: center; gap: 4px; }
-.fd-path {
-  flex: 1; min-width: 0; height: 30px; margin-left: 4px; padding: 0 12px; overflow: hidden; border-radius: 999px;
-  background: var(--vs-recessed); color: var(--vs-text-2); font-size: 12px; line-height: 30px; text-overflow: ellipsis; white-space: nowrap;
-}
-.fd-list { height: 250px; overflow-y: auto; padding: 4px; border-radius: 14px; background: var(--vs-recessed); outline: none; }
-.fd-item {
-  display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 8px 0 10px; border: 0; border-radius: 9px;
-  background: transparent; color: var(--vs-text); font-size: 13px; text-align: left; cursor: pointer;
-}
-.fd-item:hover, .fd-item:focus-visible { background: var(--vs-fill-2); outline: none; }
-.fd-item.on { background: var(--vs-fill-3); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
-.fd-item .ms { color: var(--vs-text-2); }
-.fd-item .fd-folder { color: #64a8ff; font-variation-settings: 'FILL' 1, 'wght' 400; }
-.fd-item .fd-nb { color: #ff9f0a; }
-.fd-name-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fd-item .fd-chev { color: var(--vs-text-3); }
-.fd-empty { padding: 32px 12px; color: var(--vs-text-3); font-size: 12px; text-align: center; }
 .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; max-height: 60vh; overflow-y: auto; }
 .keys h4 { grid-column: span 1; margin: 6px 0 2px; color: var(--vs-text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 .key-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 26px; color: var(--vs-text-2); font-size: 12.5px; }
@@ -1408,95 +1390,16 @@ function confirmDialog({ title, body, ok = 'OK', danger = false }) {
   return m.done.then((v) => v === true);
 }
 
-// A folder browser for .ipynb files. Resolves the chosen path, or null.
-function fileDialog({ mode, dir, name }) {
-  const saving = mode === 'save';
-  let cwd = bridge.isDir(dir) ? dir : HOME;
-  let picked = null;
-  let replacing = null;
-  const title = saving ? 'Save Notebook' : 'Open Notebook';
-  const pathEl = h('div', { class: 'fd-path' });
-  const list = h('div', { class: 'fd-list', role: 'listbox', 'aria-label': 'Files', tabindex: '-1' });
-  const upBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Enclosing folder', 'aria-label': 'Enclosing folder' }, icon('arrow_upward'));
-  const homeBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Home', 'aria-label': 'Home' }, icon('home'));
-  const nameInput = saving ? h('input', { name: 'filename', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'File name' }) : null;
-  if (nameInput) nameInput.value = name || 'Untitled.ipynb';
-  const err = h('div', { class: 'dlg-error', role: 'alert' });
-  const cancel = h('button', { type: 'button', class: 'btn', text: 'Cancel' });
-  const primary = h('button', { type: 'button', class: 'btn primary', text: saving ? 'Save' : 'Open' });
-  const box = h('div', { class: 'dlg wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-    h('h3', { text: title }),
-    h('div', { class: 'fd-bar' }, upBtn, homeBtn, pathEl),
-    list,
-    saving ? h('label', { class: 'field' }, h('span', { text: 'Name' }), nameInput) : null,
-    err,
-    h('div', { class: 'dlg-actions' }, cancel, primary));
-  const m = openModal(box, () => {
-    if (nameInput) { const dot = nameInput.value.lastIndexOf('.'); setTimeout(() => nameInput.setSelectionRange(0, dot > 0 ? dot : nameInput.value.length), 0); return nameInput; }
-    return list.querySelector('.fd-item') || list;
-  });
-
-  const go = (d) => { cwd = d; picked = null; replacing = null; render(); };
-  upBtn.addEventListener('click', () => go(parentOf(cwd)));
-  homeBtn.addEventListener('click', () => go(HOME));
-  cancel.addEventListener('click', () => m.close(null));
-  primary.addEventListener('click', submit);
-  if (nameInput) nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
-  if (nameInput) nameInput.addEventListener('input', () => { replacing = null; err.textContent = ''; primary.textContent = 'Save'; });
-
-  function render() {
-    pathEl.textContent = tildify(cwd);
-    pathEl.title = cwd;
-    upBtn.disabled = cwd === '/';
-    err.textContent = '';
-    if (saving) primary.textContent = 'Save';
-    const entries = bridge.listDir(cwd);
-    list.replaceChildren();
-    if (!entries) list.append(h('div', { class: 'fd-empty', text: "This folder can't be read." }));
-    else {
-      const shown = [...entries]
-        .filter((e) => e && typeof e.name === 'string' && !e.name.startsWith('.') && (e.isDir || /\.ipynb$/i.test(e.name)))
-        .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.isDir ? -1 : 1))
-        .slice(0, 500);
-      if (!shown.length) list.append(h('div', { class: 'fd-empty', text: 'No notebooks in this folder' }));
-      for (const e of shown) {
-        const p = joinPath(cwd, e.name);
-        const item = h('button', { type: 'button', class: 'fd-item' + (picked === p ? ' on' : ''), role: 'option', 'aria-selected': String(picked === p), 'data-path': p, title: e.name },
-          icon(e.isDir ? 'folder' : 'book_2', e.isDir ? 'fd-folder' : 'fd-nb'), h('span', { class: 'fd-name-text', text: e.name }), e.isDir ? icon('chevron_right', 'fd-chev') : null);
-        item.addEventListener('click', () => {
-          if (e.isDir) { go(p); return; }
-          picked = p;
-          if (nameInput) { nameInput.value = e.name; replacing = null; }
-          list.querySelectorAll('.fd-item.on').forEach((x) => { x.classList.remove('on'); x.setAttribute('aria-selected', 'false'); });
-          item.classList.add('on');
-          item.setAttribute('aria-selected', 'true');
-          update();
-        });
-        item.addEventListener('dblclick', () => { if (!e.isDir) submit(); });
-        list.append(item);
-      }
-    }
-    update();
-  }
-  function update() { if (!saving) primary.disabled = !picked; }
-  function submit() {
-    if (!saving) { if (picked) m.close(picked); return; }
-    const raw = nameInput.value.trim();
-    if (!raw) { err.textContent = 'Enter a file name.'; return; }
-    let path = raw.startsWith('/') ? raw : raw === '~' || raw.startsWith('~/') ? HOME + raw.slice(1) : joinPath(cwd, raw);
-    path = bridge.normalizePath(path);
-    if (!path || path === '/' || bridge.isDir(path)) { err.textContent = "That name can't be used. Pick a file name."; return; }
-    if (!/\.ipynb$/i.test(path)) path += '.ipynb';
-    if (path !== currentFile && bridge.existsFile(path) && replacing !== path) {
-      replacing = path;
-      err.textContent = `“${baseName(path)}” already exists. Save again to replace it.`;
-      primary.textContent = 'Replace';
-      return;
-    }
-    m.close(path);
-  }
-  render();
-  return m.done;
+// Open / Save use the system file dialog (main.js's bridge). Save asks before replacing a file.
+// Resolves the chosen path, or null.
+async function fileDialog({ mode, dir, name }) {
+  modalDepth++;
+  try {
+    return await bridge.showFileDialog({ mode, start: dir, name: name || 'Untitled.ipynb' });
+  } catch (_) {
+    toast('The file dialog isn’t available');
+    return null;
+  } finally { modalDepth--; }
 }
 
 function showShortcuts() {

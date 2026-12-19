@@ -937,7 +937,7 @@
     "path": "/opt/apps/settings/main.html",
     "file": "/opt/apps/settings/main.html",
     "force_reload": true,
-    "sha256": "36acd127bbf87b23f8cc05290efb13b67d74554a334efcf77ff1aed82f167a2e",
+    "sha256": "bb5faaaf5a3e666ca998ea1629026be2675174dd430dbf91fd3e7a46296db758",
     "when": "boot"
   },
   {

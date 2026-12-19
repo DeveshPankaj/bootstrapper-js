@@ -66,7 +66,7 @@ const run = (body, props, filePath) => {
       isDir(p) {
         try { return fs.statSync(p).isDirectory(); } catch { return false; }
       },
-      // [{ name, isDir }] for the Open/Save dialogs, or null if it can't be read.
+      // [{ name, isDir }], or null if it can't be read.
       listDir(p) {
         try {
           return fs.readdirSync(p).map((name) => {
@@ -78,6 +78,15 @@ const run = (body, props, filePath) => {
       },
       normalizePath(p) {
         try { return platform.host.pathPolicy.normalizePath(String(p)); } catch { return null; }
+      },
+      // Open / Save: the system file dialog, over this window. Resolves a path or null.
+      showFileDialog({ mode, start, name } = {}) {
+        const saving = mode === 'save';
+        return platform.host.showFileDialog({
+          mode: saving ? 'save' : 'open', title: saving ? 'Save Notebook' : 'Open Notebook',
+          start: typeof start === 'string' ? start : undefined, name: typeof name === 'string' ? name : undefined,
+          extensions: ['.ipynb'], typeLabel: 'Notebooks', anchor: iframe,
+        });
       },
       // setTitle persists because props is a plain JS object (not a Pyodide borrowed proxy)
       setTitle(t) { props.setTitle(t); },

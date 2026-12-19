@@ -1,15 +1,24 @@
 // Collaborative whiteboard: drawing sync, multi-cursor rendering with name initials,
 // per-author undo, late-joiner catch-up sync, download + save-to-Files.
 import { chromium } from 'playwright';
+import { waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
+import { ensureApp } from './security/lib/harness.mjs';
 const PORT = process.env.PORT || 8103, URL = `http://localhost:${PORT}`, SHOT = 'testing/screenshots';
 let failed = 0;
 const check = (n, ok, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  — ' + x : ''}`); if (!ok) failed++; };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function waitFor(fn, ms = 15000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (await fn()) return true; } catch (_) {} await sleep(300); } return false; }
 async function boot(page) { await page.goto(URL); await page.waitForTimeout(3000); await page.reload(); await page.waitForTimeout(3000); await page.reload(); await page.waitForTimeout(9000); }
+// Only the default apps are preinstalled, and an invite link doesn't install one: each peer
+// installs WebRTC first (then leaves the page, so the invite link loads it afresh).
+async function install(page) {
+  if (!(await ensureApp(page, 'webrtc', 'ui.webrtc'))) throw new Error('webrtc did not install');
+}
+async function bootInstalled(page) { await boot(page); await install(page); await page.goto('about:blank'); }
 async function appFrame(page, timeout = 30000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) { for (const fr of page.frames()) { try { if (await fr.locator('#me-name').count() && await fr.evaluate(() => !!window.__webrtcApp)) return fr; } catch (_) {} } await sleep(400); }
+  await page.screenshot({ path: `${SHOT}/webrtc-whiteboard-no-frame.png` }).catch(() => {});
   throw new Error('webrtc app frame not found');
 }
 // Dispatch real PointerEvents directly on the canvas (in-frame), instead of OS-level
@@ -33,12 +42,14 @@ const acceptWebrtcPrompts = (p) => p.on('dialog', (d) => { if (/wants to add you
 for (const p of [pA, pB, pC]) acceptWebrtcPrompts(p);
 const errs = []; for (const [n, p] of [['A', pA], ['B', pB], ['C', pC]]) p.on('pageerror', e => errs.push(`${n}: ${e.message}`));
 await boot(pA);
+await install(pA);
 await pA.evaluate(() => window.platform.host.execCommand("service('001-core.layout','open-window') (command('ui.webrtc'))", window.platform));
 const fA = await appFrame(pA);
 // autoMesh is off by default now (audit NET-11); this test relies on the mesh — turn it on.
 await waitFor(() => fA.evaluate(() => !!window.__webrtcApp)); await fA.evaluate(() => { window.__webrtcApp.settings.autoMesh = true; });
 
 async function connect(pX, name) {
+  await bootInstalled(pX);
   const inv = await fA.evaluate(async () => (await window.__webrtcApp.createInvite('Alice')).link);
   await pX.goto(inv);
   const fX = await appFrame(pX, 40000);
@@ -121,8 +132,10 @@ else check('download PNG generates a real, non-empty PNG blob', await fA.evaluat
 
 // (native in-page click — Playwright's own click mis-targets this button once the wrapped toolbar overflows)
 await fA.evaluate(() => [...document.querySelectorAll('.wb-toolbar button')].find(b => b.textContent.includes('Save to Files')).click());
-await pA.waitForTimeout(400);
-await fA.locator('.modal:has-text("Save whiteboard") button:has-text("Save here")').click({ force: true });
+await waitForFileDialog(pA);
+check('Save to Files asks for a folder in the system file dialog', (await pA.locator('.wos-file-dialog h2').textContent()) === 'Save whiteboard to…');
+await pA.locator('.wos-file-dialog [data-action="confirm"]:has-text("Save here")').click();
+await waitFileDialogClosed(pA);
 check('whiteboard saved into the VFS', await waitFor(() => fA.evaluate(() => window.platform.host.getFS().existsSync('/home/user1/Doodles.png') && window.platform.host.getFS().statSync('/home/user1/Doodles.png').size > 0)));
 
 // ── Clear: wipes strokes AND history for everyone, no confirm → no-op ──

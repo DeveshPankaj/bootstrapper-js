@@ -138,6 +138,34 @@ Open an app's window; arguments travel as values. `openWindow` lets an app with 
 
 The command that opens folders: the file manager picked in Settings › Managers (`fileManager` in `/etc/managers.json`) while it's installed and declares `fileManager: true`, else `'explorer'` (Files). `getFileManagers()` lists `{ name, title, icon }` for every file manager.
 
+#### `platform.host.showFileDialog(options?)` → `Promise<string | string[] | null>`
+
+The system file dialog. Apps ask it for a path instead of drawing their own file browser. It's drawn on the desktop over the asking window and resolves to the chosen path, an array with `multiple`, or `null` when the user cancels. It only returns paths: reading or writing the file is the app's job, and nothing in the dialog opens or runs a file.
+
+| Option | Meaning |
+|---|---|
+| `mode` | `'open'` (default), `'save'` (a folder and a name; asks before replacing a file) or `'folder'` |
+| `title`, `message` | The heading, and an optional line under it |
+| `start` | The folder it opens in. Default: where the last dialog's answer was, else `~` |
+| `extensions` | Files that can be picked (`['.md', '.markdown']`). Others are listed but dimmed. Save appends the first one to a name without it |
+| `typeLabel` | What those files are called in the footer ("Markdown files") |
+| `name` | Save: the suggested name. The part before the extension is selected |
+| `confirmLabel` | The main button. Default: Open, Save or Choose |
+| `multiple` | Open: ⌘-click and ⇧-click pick several files |
+| `folders` | Open: a selected folder can be picked too (a double-click still goes into it). With `multiple`, files and folders mix |
+| `anchor` | An element or window of the app. The dialog sits over that window and gives focus back to it |
+
+```javascript
+const path = await platform.host.showFileDialog({
+    title: 'Open a Spreadsheet', extensions: ['.csv', '.tsv'], typeLabel: 'CSV and TSV files', anchor: rootElement,
+});
+if (path) openFile(path);
+
+const target = await platform.host.showFileDialog({ mode: 'save', name: 'Untitled.csv', anchor: rootElement });
+```
+
+The dialog keeps its last folder, recent folders and the hidden-files toggle in `~/.local/share/file-dialog/state.json`. Tests drive it with `testing/scripts/lib/file-dialog.mjs`.
+
 ### Widget methods
 
 #### `platform.host.registerWidget(name, render, meta?)` → `{ remove() }`

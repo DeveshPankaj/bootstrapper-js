@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureApp } from './security/lib/harness.mjs';
+import { fileDialogRows, waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
 const OUT = 'testing/screenshots/glass-ui';
@@ -339,11 +340,13 @@ try {
 
   // ── Hostile values and odd names ─────────────────────────────────────────────
   await f.evaluate(() => document.querySelector('[data-testid="sc-open-other"]').click());
-  await until(() => f.evaluate(() => !!document.querySelector('.sc-dialog')));
-  await click('.sc-picker-item[data-path="/home/user1/data"]');
-  const listed = await f.evaluate(() => [...document.querySelectorAll('.sc-picker-item')].map((e) => e.textContent.replace('chevron_right', '').replace(/^(folder|database)/, '')));
-  check('the file browser lists folders and databases only', listed.join() === 'odd.db', listed.join());
-  await click('.sc-picker-item[data-path="/home/user1/data/odd.db"]');
+  check('Open asks the system file dialog', (await waitForFileDialog(page)) === 'open');
+  await page.locator('.wos-file-dialog .fd-row[data-path="/home/user1/data"]').dblclick();
+  await sleep(150);
+  const listed = (await fileDialogRows(page)).filter((r) => !r.dim).map((r) => r.name);
+  check('only databases can be picked in it', listed.join() === 'odd.db', listed.join());
+  await page.locator('.wos-file-dialog .fd-row[data-path="/home/user1/data/odd.db"]').dblclick();
+  await waitFileDialogClosed(page);
   await until(() => f.evaluate(() => document.querySelector('[data-testid="sc-db-name"]')?.textContent.startsWith('odd.db')));
   await f.locator('.sc-table-name').first().evaluate((el) => el.click());
   await sleep(200);
@@ -405,11 +408,11 @@ try {
   // ── ⌘O ──────────────────────────────────────────────────────────────────────
   await tid('sc-sql').focus();
   await page.keyboard.press(`${MOD}+o`);
-  const dlg = await until(() => f.evaluate(() => document.querySelector('.sc-dialog h2')?.textContent), 2000);
-  check(`${MOD}+O opens the file browser`, dlg === 'Open a Database', dlg);
+  await waitForFileDialog(page, 3000);
+  const dlg = await page.evaluate(() => document.querySelector('.wos-file-dialog h2')?.textContent);
+  check(`${MOD}+O opens the file dialog`, dlg === 'Open a Database', dlg);
   await page.keyboard.press('Escape');
-  await sleep(150);
-  check('Escape closes it', await f.evaluate(() => !document.querySelector('.sc-dialog')));
+  check('Escape closes it', await waitFileDialogClosed(page, 2000));
   await closeAll();
   const leftover = await page.evaluate(() => [...document.querySelectorAll('iframe')].filter((i) => i.style.display === 'none' && i.contentWindow?.initSqlJs).length);
   check('one hidden sql.js frame is shared by every window and widget', leftover === 1, String(leftover));

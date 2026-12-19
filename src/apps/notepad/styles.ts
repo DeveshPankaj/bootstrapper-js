@@ -223,19 +223,9 @@ button.np-status-item:hover { background: var(--vs-fill-2); color: var(--vs-text
 /* Dialogs and toast */
 .np-overlay { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(0, 0, 0, 0.22); }
 .np-dialog { width: min(calc(100vw - 40px), 440px); display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 16px; background: var(--vs-dialog-bg); backdrop-filter: blur(30px) saturate(160%); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--vs-stroke); }
-.np-dialog.wide { width: min(calc(100vw - 40px), 560px); }
 .np-dialog h2 { margin: 0; font-size: 14.5px; font-weight: 600; line-height: 1.4; }
 .np-dialog p { margin: 0; color: var(--vs-text-2); line-height: 1.5; font-size: 12.5px; }
 .np-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.np-picker-bar { display: flex; align-items: center; gap: 6px; }
-.np-picker-path { flex: 1; min-width: 0; height: 28px; line-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--vs-recessed); font-size: 12.5px; color: var(--vs-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.np-picker-list { height: 280px; overflow: auto; padding: 4px; border-radius: 10px; background: var(--vs-recessed); }
-.np-picker-list .np-row { border-radius: 6px; padding-left: 6px; }
-.np-picker-list .np-row.file { opacity: .5; cursor: default; }
-.np-name-field { display: flex; align-items: center; gap: 8px; }
-.np-name-field label { font-size: 12.5px; color: var(--vs-text-2); }
-.np-name-field input { flex: 1; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); outline: none; }
-.np-name-field input:focus { box-shadow: inset 0 0 0 1px var(--np-accent); }
 .np-toast { position: absolute; left: 50%; bottom: 38px; z-index: 50; max-width: calc(100% - 40px); padding: 8px 16px; border-radius: 999px; background: var(--vs-menu-bg); backdrop-filter: blur(30px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), inset 0 0 0 1px var(--vs-stroke); font-size: 12.5px; font-weight: 500; transform: translateX(-50%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: np-toast .22s var(--vs-ease); }
 .np-toast.bad { color: var(--vs-danger); }
 @keyframes np-toast { from { opacity: 0; transform: translate(-50%, 8px); } }

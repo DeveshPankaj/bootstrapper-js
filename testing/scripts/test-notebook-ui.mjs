@@ -14,6 +14,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { ensureApp } from './security/lib/harness.mjs';
+import { fileDialogRows, waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
 const OUT = 'testing/screenshots/glass-ui';
@@ -178,11 +179,14 @@ try {
     check('the window title marks unsaved changes', /●\s*runall\.ipynb/.test(await titleOf()), await titleOf());
 
     await g.click('#btn-save-as', { force: true });
-    await g.waitForSelector('.dlg input[name="filename"]');
-    const listed = await g.evaluate(() => [...document.querySelectorAll('.fd-item .fd-name-text')].map(x => x.textContent));
+    const saveMode = await waitForFileDialog(page);
+    const listed = (await fileDialogRows(page)).filter(r => !r.dim).map(r => r.name);
+    const suggested = await page.locator('.wos-file-dialog .fd-name').inputValue();
+    check('Save As asks the system file dialog, with the notebook\'s name', saveMode === 'save' && suggested === 'runall.ipynb', `${saveMode} ${suggested}`);
     await page.screenshot({ path: `${OUT}/notebook-save-dialog.png` });
-    await g.fill('.dlg input[name="filename"]', 'saved');
-    await g.press('.dlg input[name="filename"]', 'Enter');
+    await page.locator('.wos-file-dialog .fd-name').fill('saved');
+    await page.locator('.wos-file-dialog .fd-name').press('Enter');
+    await waitFileDialogClosed(page);
     await sleep(400);
     const saved = await page.evaluate(() => { try { return JSON.parse(window.fs.readFileSync('/home/user1/nb-ui-test/saved.ipynb', 'utf8')); } catch (e) { return null; } });
     const code = saved?.cells?.filter(c => c.cell_type === 'code') || [];
@@ -203,9 +207,10 @@ try {
     // Open: pick runall.ipynb in the dialog (after discarding).
     await g.click('#btn-open', { force: true });
     await g.click('.dlg .btn.danger', { force: true });
-    await g.waitForSelector('.fd-item');
-    await g.click('.fd-item[data-path$="runall.ipynb"]', { force: true });
-    await g.click('.dlg .btn.primary', { force: true });
+    await waitForFileDialog(page);
+    await page.locator('.wos-file-dialog .fd-row[data-path$="/runall.ipynb"]').click();
+    await page.locator('.wos-file-dialog [data-action="confirm"]').click();
+    await waitFileDialogClosed(page);
     await sleep(400);
     const opened = await g.evaluate(() => ({ n: cells.length, first: cells[1].cm.getValue(), outs: cells[1].parts.length }));
     check('Open loads the picked notebook', opened.n === 4 && opened.first.startsWith('a = 1') && opened.outs === 0, JSON.stringify(opened));

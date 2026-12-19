@@ -35,44 +35,21 @@ const computeDiff = (a, b) => {
 const rowBg = { same: 'transparent', added: 'rgba(50,205,50,0.12)', removed: 'rgba(255,59,48,0.12)' }
 const rowBgB = { same: 'transparent', added: 'rgba(50,205,50,0.12)', removed: 'rgba(0,0,0,0.06)' }
 
+// Browse asks the system file dialog for the file.
 const FilePicker = ({ label, value, onChange }) => {
-  const [open, setOpen] = React.useState(false)
-  const [dir, setDir] = React.useState('/home/user1')
-  const [entries, setEntries] = React.useState([])
-
-  React.useEffect(() => {
-    if (!open) return
-    try { setEntries(fs.readdirSync(dir)) } catch (_) { setEntries([]) }
-  }, [open, dir])
-
-  if (!open) return (
+  const browse = async (ev) => {
+    const slash = value ? value.lastIndexOf('/') : -1
+    const path = await platform.host.showFileDialog({
+      title: `Choose ${label}`, start: slash > 0 ? value.slice(0, slash) : '/home/user1',
+      confirmLabel: 'Choose', anchor: ev.currentTarget,
+    })
+    if (path) onChange(path)
+  }
+  return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <span style={{ fontSize: 13 }}>{label}:</span>
       <code style={{ flex: 1, fontSize: 12, opacity: 0.7 }}>{value || '(none)'}</code>
-      <button className="settings-btn" onClick={() => setOpen(true)}>Browse</button>
-    </div>
-  )
-
-  return (
-    <div style={{ border: '1px solid rgba(127,127,127,0.3)', borderRadius: 8, padding: 8 }}>
-      <div style={{ fontSize: 12, opacity: 0.6, marginBottom: 4 }}>{label} — {dir}</div>
-      <div style={{ maxHeight: 160, overflowY: 'auto', fontFamily: 'monospace', fontSize: 12 }}>
-        {entries.map(e => {
-          const full = `${dir}/${e}`
-          let isDir = false
-          try { isDir = fs.statSync(full).isDirectory() } catch (_) {}
-          return (
-            <div key={e} style={{ padding: '2px 4px', cursor: 'pointer', borderRadius: 4, background: 'transparent' }}
-              onClick={() => isDir ? setDir(full) : (onChange(full), setOpen(false))}
-              onMouseOver={ev => ev.currentTarget.style.background = 'rgba(127,127,127,0.15)'}
-              onMouseOut={ev => ev.currentTarget.style.background = 'transparent'}
-            >
-              {isDir ? '📁 ' : '📄 '}{e}
-            </div>
-          )
-        })}
-      </div>
-      <button className="settings-btn" style={{ marginTop: 6, fontSize: 12 }} onClick={() => setOpen(false)}>Cancel</button>
+      <button className="settings-btn" data-action={`browse-${label.slice(-1).toLowerCase()}`} onClick={browse}>Browse</button>
     </div>
   )
 }

@@ -1,12 +1,20 @@
 // Listen Together: shared synced playback in a group, from a VFS file or a local upload,
 // per-user local mute, "now playing" header, anyone can control, stop for everyone.
 import { chromium } from 'playwright';
+import { waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
+import { ensureApp } from './security/lib/harness.mjs';
 const PORT = process.env.PORT || 8103, URL = `http://localhost:${PORT}`, SHOT = 'testing/screenshots';
 let failed = 0;
 const check = (n, ok, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? '  — ' + x : ''}`); if (!ok) failed++; };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function waitFor(fn, ms = 15000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (await fn()) return true; } catch (_) {} await sleep(300); } return false; }
 async function boot(page) { await page.goto(URL); await page.waitForTimeout(3000); await page.reload(); await page.waitForTimeout(3000); await page.reload(); await page.waitForTimeout(9000); }
+// Only the default apps are preinstalled, and an invite link doesn't install one: each peer
+// installs WebRTC first (then leaves the page, so the invite link loads it afresh).
+async function install(page) {
+  if (!(await ensureApp(page, 'webrtc', 'ui.webrtc'))) throw new Error('webrtc did not install');
+}
+async function bootInstalled(page) { await boot(page); await install(page); await page.goto('about:blank'); }
 async function appFrame(page, timeout = 30000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) { for (const fr of page.frames()) { try { if (await fr.locator('#me-name').count() && await fr.evaluate(() => !!window.__webrtcApp)) return fr; } catch (_) {} } await sleep(400); }
@@ -21,6 +29,7 @@ const acceptWebrtcPrompts = (p) => p.on('dialog', (d) => { if (/wants to add you
 for (const p of [pA, pB, pC]) acceptWebrtcPrompts(p);
 const errs = []; for (const [n, p] of [['A', pA], ['B', pB], ['C', pC]]) p.on('pageerror', e => errs.push(`${n}: ${e.message}`));
 await boot(pA);
+await install(pA);
 await pA.evaluate(() => window.platform.host.execCommand("service('001-core.layout','open-window') (command('ui.webrtc'))", window.platform));
 const fA = await appFrame(pA);
 // autoMesh is off by default now (audit NET-11); this test relies on the mesh — turn it on.
@@ -28,6 +37,7 @@ await waitFor(() => fA.evaluate(() => !!window.__webrtcApp)); await fA.evaluate(
 
 // connect Bob and Carol to Alice (mesh connects them to each other too)
 async function connect(pX, name) {
+  await bootInstalled(pX);
   const inv = await fA.evaluate(async () => (await window.__webrtcApp.createInvite('Alice')).link);
   await pX.goto(inv);
   const fX = await appFrame(pX, 40000);
@@ -105,8 +115,9 @@ o = await cli(pA, 'listen-stop #Jam'); check('cli errors stopping when nothing i
 // UI flow: pick from VFS via the picker button
 await fA.locator('#now-playing button:has-text("Listen together")').click({ force: true });
 await fA.locator('.modal button:has-text("From Files")').click({ force: true });
-await fA.waitForTimeout(300);
-await fA.locator('.li.click:has-text("jam.wav")').click({ force: true });
+check('From Files asks the system file dialog for an audio file', (await waitForFileDialog(pA)) === 'open' && /^Audio files/.test(await pA.locator('.wos-file-dialog .fd-types').textContent()));
+await pA.locator('.wos-file-dialog .fd-row[data-path="/home/user1/jam.wav"]').dblclick();
+await waitFileDialogClosed(pA);
 check('UI picker starts a session', await waitFor(() => fA.evaluate(() => window.__webrtcApp.listenSessions.size === 1)));
 check('B receives it via the UI-started session too', await waitFor(() => fB.evaluate(() => { const s = [...window.__webrtcApp.listenSessions.values()][0]; return s && s.ready; })));
 // clicking play/pause in the actual header UI

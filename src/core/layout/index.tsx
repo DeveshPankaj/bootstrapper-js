@@ -1,5 +1,5 @@
 import { BehaviorSubject, debounceTime, filter } from 'rxjs'
-import { Command, Platform } from '@shared/index'
+import { Command, FileDialogOptions, Platform } from '@shared/index'
 import { readJsonFile, writeJsonFile, ensureDir } from '@shared/fs-utils'
 import { LAYOUTS_PATH, LAYOUT_CONFIG_PATH, WM_CURRENT_PATH, WM_THEMES_DIR, WM_DEFAULT_THEME_PATH, WM_DIR, WIDGET_POSITIONS_PATH, WIDGETS_CONFIG_PATH } from '@shared/constants'
 import { createRoot } from 'react-dom/client'
@@ -25,6 +25,8 @@ import { WIDGETS_CSS } from './styles/widgets'
 import { CONTEXTMENU_CSS } from './styles/contextmenu'
 import { GLASS_TOKENS_CSS } from '@shared/glass'
 import { DESKTOP_ENV_CSS } from './styles/desktop-env'
+import { FILE_DIALOG_CSS } from './styles/file-dialog'
+import { showFileDialog } from './file-dialog'
 
 const platform = Platform.getInstance()
 
@@ -491,6 +493,7 @@ const applyCss = ({wallpaper, grid}: {wallpaper: string, grid: LayoutDef['grid']
             TASKBAR_CSS,
             CONTEXTMENU_CSS,
             DESKTOP_ENV_CSS,
+            FILE_DIALOG_CSS,
         ].join('\n'))
         updateAmbientColor(platform.window.document, wallpaper, '')
         return
@@ -507,6 +510,7 @@ const applyCss = ({wallpaper, grid}: {wallpaper: string, grid: LayoutDef['grid']
         TASKBAR_CSS,
         CONTEXTMENU_CSS,
         DESKTOP_ENV_CSS,
+        FILE_DIALOG_CSS,
     ].join('\n'))
     updateAmbientColor(platform.window.document, wallpaper, wallpaperUrl)
 }
@@ -1371,6 +1375,8 @@ export const render = (container: HTMLElement) => {
 
     platform.register('open-window', onCommandClick)
     platform.register('open-new-window', onNewWindowClick)
+    // The system file dialog (./file-dialog.tsx), behind host.showFileDialog.
+    platform.register('file-dialog', (options?: FileDialogOptions) => showFileDialog(platform, options || {}))
 
     // Dock settings commands — read/write dock schema and persist to /etc/dock/{id}.json.
     // Dock ids name /opt/apps/dock/<id>.html and /etc/dock/<id>.json, so they

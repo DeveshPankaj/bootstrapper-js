@@ -7,7 +7,7 @@ const errors = [];
 page.on('pageerror', err => { errors.push(err.message); console.log('PAGEERROR:', err.message); });
 page.on('console', msg => { if (msg.type() === 'error') { errors.push(msg.text()); console.log('CONSOLE ERROR:', msg.text()); } });
 
-await page.goto('http://localhost:8080');
+await page.goto((process.env.BASE_URL || 'http://localhost:8080').replace(/\/$/, '') + '/');
 await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(2000);
 await page.reload({ waitUntil: 'networkidle' });
@@ -49,16 +49,17 @@ await page.screenshot({ path: 'testing/screenshots/settings-wallpaper.png' });
 // Open file picker
 await settingsFrame.getByText('Choose from Files').click({ force: true });
 await page.waitForTimeout(800);
-const pickerVisible = await settingsFrame.locator('.filepicker-dialog').count();
-console.log('file picker visible:', pickerVisible);
+// "Choose from Files" uses the system file dialog, drawn on the desktop document.
+const pickerVisible = await page.locator('.wos-file-dialog').count();
+console.log('file dialog visible:', pickerVisible);
 await page.screenshot({ path: 'testing/screenshots/settings-filepicker.png' });
 
-// Navigate into projects folder, pick an image if present, else just close
-await settingsFrame.locator('.filepicker-item', { hasText: 'projects' }).dblclick({ force: true }).catch(() => {});
+// Into the projects folder, then cancel
+await page.locator('.wos-file-dialog .fd-row', { hasText: 'projects' }).dblclick().catch(() => {});
 await page.waitForTimeout(500);
 await page.screenshot({ path: 'testing/screenshots/settings-filepicker-projects.png' });
 
-await settingsFrame.locator('.filepicker-close').click({ force: true });
+await page.locator('.wos-file-dialog [data-action="cancel"]').click().catch(() => {});
 await page.waitForTimeout(300);
 
 // Layout & WM pages still work

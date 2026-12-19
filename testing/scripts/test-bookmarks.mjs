@@ -17,6 +17,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { ensureApp } from './security/lib/harness.mjs';
+import { waitForFileDialog, waitFileDialogClosed, fileDialogRows } from './lib/file-dialog.mjs';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
 const OUT = 'testing/screenshots/glass-ui';
@@ -314,17 +315,33 @@ try {
     check(`a file bookmark opens with its viewer (${viewer})`, !!(await until(async () => (await windowsOf(viewer)) > vBefore, 8000)));
     await closeWindows(viewer);
 
-    // The picker: browse into the folder and pick the script.
+    // Choose… asks the system file dialog (src/core/layout/file-dialog.tsx) for a file or a folder.
     await frame.click('.bm-toolbar .bm-btn.primary', { force: true });
     await frame.click('.bm-dialog button:has-text("Choose…")', { force: true });
-    await frame.click(`.bm-picker-item[data-path="${DIR}"]`, { force: true });
-    await sleep(150);
-    const listed = await frame.evaluate(() => [...document.querySelectorAll('.bm-picker-item .bm-picker-name')].map(i => i.textContent));
+    const dlgMode = await waitForFileDialog(page);
+    await page.locator('.wos-file-dialog .fd-filter').fill(DIR);
+    await page.locator('.wos-file-dialog .fd-filter').press('Enter');
+    await sleep(200);
+    const listed = (await fileDialogRows(page)).map(r => r.name);
+    await page.locator('.wos-file-dialog .fd-row[data-path$="/sub"]').click();
+    await page.locator('.wos-file-dialog [data-action="confirm"]').click();
+    await waitFileDialogClosed(page);
+    const pickedFolder = await frame.evaluate(() => document.querySelector('.bm-dialog input[name="address"]')?.value);
+    check('Choose… lists folders first, and a selected folder can be chosen', dlgMode === 'open' && JSON.stringify(listed) === JSON.stringify(['sub', 'notes.md', 'other.txt', 'run-me.js']) && pickedFolder === '~/bm-test/sub', JSON.stringify({ dlgMode, listed, pickedFolder }));
+    await frame.click('.bm-dialog button:has-text("Choose…")', { force: true });
+    await waitForFileDialog(page);
     await page.screenshot({ path: `${OUT}/bookmarks-picker.png` });
-    await frame.click(`.bm-picker-item[data-path="${DIR}/run-me.js"]`, { force: true });
+    const where = () => page.evaluate(() => document.querySelector('.wos-file-dialog .fd-list')?.getAttribute('aria-label'));
+    const startedIn = await where();
+    await page.locator('.wos-file-dialog [data-action="up"]').click();
+    await page.locator('.wos-file-dialog .fd-row[data-path$="/sub"]').dblclick();
     await sleep(150);
+    const entered = await where();
+    await page.locator('.wos-file-dialog [data-action="up"]').click();
+    await page.locator(`.wos-file-dialog .fd-row[data-path="${DIR}/run-me.js"]`).dblclick();
+    await waitFileDialogClosed(page);
     const picked = await frame.evaluate(() => document.querySelector('.bm-dialog input[name="address"]')?.value);
-    check('the picker lists folders first and fills in the picked file', JSON.stringify(listed) === JSON.stringify(['sub', 'notes.md', 'other.txt', 'run-me.js']) && picked === '~/bm-test/run-me.js', JSON.stringify({ listed, picked }));
+    check('it starts in the bookmarked folder, a double-click enters a folder, and a file fills in its path', startedIn === 'Contents of ~/bm-test/sub' && entered === 'Contents of ~/bm-test/sub' && picked === '~/bm-test/run-me.js', JSON.stringify({ startedIn, entered, picked }));
     await frame.click('.bm-dialog button[type="submit"]', { force: true });
     await sleep(300);
     const editor = await page.evaluate((p) => window.platform.host.getViewerCommand(p), `${DIR}/run-me.js`);

@@ -1045,7 +1045,7 @@ function openListenPicker(gid) {
   const m = openModal({ title: 'Listen together', width: 420, render: () => [
     h('div', { class: 'hint' }, 'Pick a song — everyone currently in the group will hear it in sync.'),
     h('div', { class: 'row' },
-      h('button', { class: 'btn primary', onclick: async () => { const p = await pickVfsFile(); if (p) startListenFromVfs(gid, p); } }, ic('folder', 14), 'From Files'),
+      h('button', { class: 'btn primary', onclick: async () => { const p = await pickVfsFile({ title: 'Listen Together', confirmLabel: 'Play', extensions: AUDIO_EXTS, typeLabel: 'Audio files' }); if (p) { m.close(); startListenFromVfs(gid, p); } } }, ic('folder', 14), 'From Files'),
       h('button', { class: 'btn', onclick: () => fileInput.click() }, ic('upload', 14), 'Upload from device')),
     fileInput] });
 }
@@ -2511,23 +2511,11 @@ function openAccess(peerId) {
 }
 
 // ── folders ──
-function pickVfsFile() {
-  return new Promise((resolve) => {
-    if (!FS) { toast('Sending from Files needs the OS', 'warn'); return resolve(null); }
-    let path = '/home/user1', done = false;
-    const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
-    const m = openModal({ title: 'Send a file from Files', width: 520, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => {
-      const entries = []; try { for (const n of FS.readdirSync(path).sort()) { try { const l = FS.lstatSync((path === '/' ? '' : path) + '/' + n); if (l.isSymbolicLink()) continue; entries.push({ n, d: l.isDirectory(), s: l.size }); } catch (_) {} } } catch (_) {}
-      entries.sort((a, b) => (b.d - a.d) || a.n.localeCompare(b.n));
-      const parts = path.split('/').filter(Boolean);
-      const go = (p) => { path = p || '/'; m.refresh(); };
-      return [h('div', { class: 'crumbs' }, h('button', { onclick: () => go('/') }, '/'), parts.map((s, i) => [h('span', { class: 'muted' }, '›'), h('button', { onclick: () => go('/' + parts.slice(0, i + 1).join('/')) }, s)])),
-        h('div', { class: 'list', style: { maxHeight: '320px', overflowY: 'auto' } },
-          parts.length ? h('div', { class: 'li click', onclick: () => go('/' + parts.slice(0, -1).join('/')) }, ic('up', 14), h('span', { class: 'grow' }, '..')) : null,
-          entries.map(e => h('div', { class: 'li click', onclick: () => e.d ? go((path === '/' ? '' : path) + '/' + e.n) : finish((path === '/' ? '' : path) + '/' + e.n) }, ic(e.d ? 'folder' : 'file', 15), h('span', { class: 'grow', title: e.n }, e.n), e.d ? null : h('span', { class: 'hint' }, fmtBytes(e.s)))),
-          !entries.length ? h('div', { class: 'hint', style: { padding: '8px' } }, 'This folder is empty.') : null),
-        h('div', { class: 'hint' }, path)]; } });
-  });
+// Picking from the vfs uses the system file dialog, over this window.
+const AUDIO_EXTS = ['.mp3', '.wav', '.ogg', '.oga', '.opus', '.flac', '.m4a', '.aac', '.weba', '.webm'];
+async function pickVfsFile(opts = {}) {
+  if (!FS || !PLAT?.host?.showFileDialog) { toast('Sending from Files needs the OS', 'warn'); return null; }
+  return PLAT.host.showFileDialog({ title: 'Send a File from Files', confirmLabel: 'Send', ...opts, mode: 'open', anchor: document.documentElement });
 }
 async function sendVfsFile(key, path) {
   try {
@@ -2537,19 +2525,11 @@ async function sendVfsFile(key, path) {
     await sendFilesTo(key, [new File([bytes], name, { type: guessMime(name) })]);
   } catch (e) { toast(e.message || String(e), 'bad'); }
 }
-function pickFolderDialog({ title, buttonLabel, start } = {}) {
-  return new Promise((resolve) => {
-    if (!FS) { toast('This needs the OS (open this app from the desktop)', 'warn'); return resolve(null); }
-    let path = start || '/home/user1', done = false;
-    const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
-    const m = openModal({ title: title || 'Choose a folder', width: 520, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => {
-      const dirs = []; try { for (const n of FS.readdirSync(path).sort()) { try { const l = FS.lstatSync((path === '/' ? '' : path) + '/' + n); if (l.isDirectory() && !l.isSymbolicLink()) dirs.push(n); } catch (_) {} } } catch (_) {}
-      const parts = path.split('/').filter(Boolean);
-      const go = (p) => { path = p || '/'; m.refresh(); };
-      return [h('div', { class: 'crumbs' }, h('button', { onclick: () => go('/') }, '/'), parts.map((s, i) => [h('span', { class: 'muted' }, '›'), h('button', { onclick: () => go('/' + parts.slice(0, i + 1).join('/')) }, s)])),
-        h('div', { class: 'list', style: { maxHeight: '260px', overflowY: 'auto' } }, parts.length ? h('div', { class: 'li click', onclick: () => go('/' + parts.slice(0, -1).join('/')) }, ic('up', 14), h('span', { class: 'grow' }, '..')) : null, dirs.map(n => h('div', { class: 'li click', onclick: () => go((path === '/' ? '' : path) + '/' + n) }, ic('folder', 15), h('span', { class: 'grow' }, n))), !dirs.length ? h('div', { class: 'hint', style: { padding: '8px' } }, 'No sub-folders here.') : null),
-        h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('span', { class: 'hint' }, path), h('button', { class: 'btn primary', disabled: path === '/', onclick: () => finish(path) }, buttonLabel || 'Choose this folder'))]; } });
-  });
+async function pickFolderDialog({ title, buttonLabel, start } = {}) {
+  if (!FS || !PLAT?.host?.showFileDialog) { toast('This needs the OS (open this app from the desktop)', 'warn'); return null; }
+  const dir = await PLAT.host.showFileDialog({ mode: 'folder', title: title || 'Choose a Folder', start: start || '/home/user1', confirmLabel: buttonLabel || 'Choose', anchor: document.documentElement });
+  if (dir === '/') { toast('Choose a folder inside /, not / itself', 'warn'); return null; }
+  return dir;
 }
 function pickFolder() { return pickFolderDialog({ title: 'Choose a folder to share', buttonLabel: 'Share this folder' }); }
 async function saveFileToVfs(msg) {

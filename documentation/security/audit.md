@@ -286,6 +286,10 @@ item). WIN-6 → BOOT-5 (`/opt/window-manager.js`, `/opt/wm/<id>.js`, `/opt/desk
 - **Exploit**: `![x](x" onerror="top.fs.writeFileSync(…))` breaks out of the attribute; `javascript:` links aren't filtered.
 - **Fix**: [quick] escape quotes, allowlist URL schemes, `rel=noopener`, DOMPurify (or render in an opaque iframe).
 - **Test**: open the crafted `.md` → the `<img>` has no `onerror`; sentinel unset.
+- **Update (2026-12-19)**: the compiled viewer and `markdown-reader/md-renderer.html` are both gone.
+  `markdown-reader` 2.0 parses to a tree (`markdown.js`) and renders it with React elements, never an HTML
+  string. Raw HTML passes only through a tag and attribute allowlist, and links only for http(s), mailto, `#`
+  and vfs paths. `security/verify-viewers-markdown-reader.mjs` checks it.
 
 ### WIN-9: Any code can kill or message any window
 - **Severity**: Medium · **Attacker**: A1
@@ -478,6 +482,7 @@ boot via `src/modules/modules.json:60`; `![a](x"onerror="top.pwned=1)` fires on 
 - **Where**: zero `integrity=` attributes in the vfs; floating/unversioned: xterm (`terminal/main.html:7,138`), `react-markdown@latest` + `remark-gfm` (`markdown-reader/md-renderer.html`), `mermaid@11`, `@codemirror/*@6` (fs-inspector), `chart.js@4`, `jspdf@2`, `pdf-lib@1`, unversioned tfjs/chart.js in `home/user1/projects`.
 - **Fix**: [quick] exact versions + SRI, or vendor into `docs/`. [runtime] the sandbox bounds the blast radius.
 - **Test**: static check — every external URL has an exact version and `integrity`.
+- **Update (2026-12-19)**: `markdown-reader` 2.0 loads nothing from a CDN (its parser is `markdown.js` in the app).
 
 ### APP-12: Code runners execute project code with whole-OS privileges
 - **Severity**: Medium (needs an explicit Run) · **Attacker**: A2, A3

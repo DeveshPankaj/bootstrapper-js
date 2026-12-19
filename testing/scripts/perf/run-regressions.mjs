@@ -53,6 +53,8 @@ const scripts = [
     'testing/scripts/test-notepad.mjs',
     'testing/scripts/test-xml-viewer.mjs',
     'testing/scripts/test-file-manager-default.mjs',
+    'testing/scripts/test-file-dialog.mjs',
+    'testing/scripts/test-markdown-reader.mjs',
     'testing/scripts/perf/test-boot-loading.mjs',
 ].filter(s => !filter || filter.test(s));
 

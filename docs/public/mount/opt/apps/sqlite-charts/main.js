@@ -871,60 +871,6 @@ const ChartCanvas = ({ data, type, mode, compact, fill, testId }) => {
   return <div ref={ref} className={`sc-canvas${fill ? ' fill' : ''}${compact ? ' compact' : ''}`} data-testid={testId} />;
 };
 
-const Dialog = ({ title, onClose, children, actions, wide }) => {
-  const ref = useRef(null);
-  useEffect(() => {
-    // The window's own document (`document` here is the desktop's).
-    const doc = ref.current.ownerDocument;
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
-    doc.addEventListener('keydown', onKey, true);
-    return () => doc.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
-  return (
-    <div ref={ref} className="sc-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`sc-dialog${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
-        <h2>{title}</h2>
-        {children}
-        <div className="sc-dialog-actions">{actions}</div>
-      </div>
-    </div>
-  );
-};
-
-// Browse the vfs for a database file.
-const OpenDialog = ({ start, onDone, onCancel }) => {
-  const [dir, setDir] = useState(() => (isDir(start) ? start : HOME));
-  const listRef = useRef(null);
-  useEffect(() => { listRef.current?.scrollTo?.(0, 0); listRef.current?.querySelector('button')?.focus(); }, [dir]);
-  let entries = [], failed = false;
-  try {
-    entries = fs.readdirSync(dir).filter((n) => !n.startsWith('.')).map((n) => ({ name: n, path: joinPath(dir, n), dir: isDir(joinPath(dir, n)) }))
-      .filter((e) => e.dir || DB_RE.test(e.name))
-      .sort((a, b) => (a.dir === b.dir ? collator.compare(a.name, b.name) : a.dir ? -1 : 1)).slice(0, 500);
-  } catch (_) { failed = true; }
-  return (
-    <Dialog title="Open a Database" wide onClose={onCancel} actions={[<button key="c" type="button" className="sc-btn" onClick={onCancel}>Cancel</button>]}>
-      <div className="sc-picker-bar">
-        <IconBtn icon="arrow_upward" label="Enclosing Folder" disabled={dir === '/'} onClick={() => setDir(dirName(dir))} />
-        <IconBtn icon="home" label="Home" onClick={() => setDir(HOME)} />
-        <div className="sc-picker-path" title={dir}>{tildify(dir)}</div>
-      </div>
-      <div className="sc-picker-list" ref={listRef} role="listbox" aria-label={`Contents of ${tildify(dir)}`}>
-        {failed && <div className="sc-picker-empty">This folder can't be read.</div>}
-        {!failed && !entries.length && <div className="sc-picker-empty">No folders or databases (.db, .sqlite) here</div>}
-        {entries.map((it) => (
-          <button key={it.path} type="button" role="option" aria-selected="false" className="sc-picker-item" data-path={it.path}
-            onClick={() => (it.dir ? setDir(it.path) : onDone(it.path))}>
-            <Icon name={it.dir ? 'folder' : 'database'} className={it.dir ? 'sc-folder-icon' : 'sc-file-icon'} />
-            <span className="sc-picker-name">{it.name}</span>
-            {it.dir && <Icon name="chevron_right" className="sc-picker-chev" />}
-          </button>
-        ))}
-      </div>
-    </Dialog>
-  );
-};
-
 const Welcome = ({ engine, onOpen, onSample, onOpenPath, onRetry }) => {
   const [found] = useState(findDatabases);
   const recent = recentFiles().filter((r) => exists(r.path)).slice(0, 6);
@@ -1191,9 +1137,9 @@ const App = ({ props, initialPath }) => {
   const [dirty, setDirty] = useState(false);
   const [history, setHistory] = useState([]);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState(null);
   const editorRef = useRef(null);
+  const rootRef = useRef(null);
   const toastTimer = useRef(null);
   const pendingRef = useRef(null);
   const saveTimer = useRef(null);
@@ -1424,11 +1370,20 @@ const App = ({ props, initialPath }) => {
     } catch (e) { flash(`Couldn't add the widget: ${String((e && e.message) || e)}`, true); }
   };
 
+  // Ask the system file dialog for a database.
+  const openDialog = async () => {
+    const p = await platform.host.showFileDialog({
+      title: 'Open a Database', start: dbPath ? dirName(dbPath) : HOME,
+      extensions: ['.db', '.sqlite', '.sqlite3', '.db3'], typeLabel: 'SQLite databases', anchor: rootRef.current,
+    });
+    if (p) openDb(p);
+  };
+
   const onKeyDown = (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (!mod) return;
     const k = e.key.toLowerCase();
-    if (k === 'o' && engine.state === 'ready') { e.preventDefault(); setDialog('open'); }
+    if (k === 'o' && engine.state === 'ready') { e.preventDefault(); openDialog(); }
     else if (k === 's' && dirty) { e.preventDefault(); save(); }
   };
 
@@ -1437,9 +1392,9 @@ const App = ({ props, initialPath }) => {
   const sample = isSampleSchema(schema);
 
   return (
-    <div className="sc" onKeyDown={onKeyDown}>
+    <div className="sc" ref={rootRef} onKeyDown={onKeyDown}>
       {!dbPath ? (
-        <Welcome engine={engine} onOpen={() => setDialog('open')} onSample={openSample} onOpenPath={openDb} onRetry={startEngine} />
+        <Welcome engine={engine} onOpen={openDialog} onSample={openSample} onOpenPath={openDb} onRetry={startEngine} />
       ) : (
         <>
           <header className="sc-toolbar">
@@ -1460,7 +1415,7 @@ const App = ({ props, initialPath }) => {
                 <button type="button" className="sc-btn primary" onClick={save} data-testid="sc-save"><Icon name="save" />Save</button>
               </>
             )}
-            <IconBtn icon="folder_open" label={`Open a Database… (${MOD}O)`} onClick={() => setDialog('open')} testId="sc-open-other" />
+            <IconBtn icon="folder_open" label={`Open a Database… (${MOD}O)`} onClick={openDialog} testId="sc-open-other" />
             <IconBtn icon="grid_view" label="All Databases" onClick={closeDb} testId="sc-close-db" />
           </header>
           <div className="sc-main">
@@ -1548,9 +1503,6 @@ const App = ({ props, initialPath }) => {
           </div>
         </>
       )}
-      {dialog === 'open' && (
-        <OpenDialog start={dbPath ? dirName(dbPath) : HOME} onCancel={() => setDialog(null)} onDone={(p) => { setDialog(null); openDb(p); }} />
-      )}
       {toast && <div key={toast.id} className={`sc-toast${toast.bad ? ' bad' : ''}`} role="status">{toast.text}</div>}
     </div>
   );
@@ -1575,7 +1527,6 @@ const CSS = `
   --vs-selected-rim: rgba(255, 255, 255, 0.6);
   --vs-scroll: rgba(255, 255, 255, 0.22);
   --vs-menu-bg: rgba(58, 58, 64, 0.86);
-  --vs-dialog-bg: rgba(54, 54, 60, 0.92);
   --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --accent: #0a84ff;
@@ -1602,7 +1553,6 @@ const CSS = `
   --vs-selected-rim: rgba(0, 0, 0, 0.22);
   --vs-scroll: rgba(0, 0, 0, 0.22);
   --vs-menu-bg: rgba(250, 250, 252, 0.92);
-  --vs-dialog-bg: rgba(246, 246, 249, 0.96);
   --accent: #007aff;
   --accent-soft: rgba(0, 122, 255, 0.18);
   --err-text: #c4001a;
@@ -1801,21 +1751,6 @@ select.sc-input option { background: var(--sc-option-bg); color: var(--vs-text);
 .sc-widget-every { opacity: 0.6; text-transform: none; letter-spacing: 0; flex-shrink: 0; }
 
 /* Dialog */
-.sc-overlay { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(0, 0, 0, 0.22); }
-.sc-dialog { width: min(calc(100vw - 40px), 420px); display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 18px; background: var(--vs-dialog-bg); backdrop-filter: blur(30px) saturate(160%); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35), inset 0 0 0 1px var(--vs-stroke); }
-.sc-dialog.wide { width: min(calc(100vw - 40px), 560px); }
-.sc-dialog h2 { margin: 0; font-size: 15px; font-weight: 600; }
-.sc-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.sc-picker-bar { display: flex; align-items: center; gap: 6px; }
-.sc-picker-path { flex: 1; min-width: 0; height: 30px; line-height: 30px; padding: 0 12px; border-radius: 999px; background: var(--vs-recessed); font-size: 12.5px; color: var(--vs-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sc-picker-list { height: 300px; overflow: auto; padding: 4px; border-radius: 12px; background: var(--vs-recessed); }
-.sc-picker-item { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; }
-.sc-picker-item:hover, .sc-picker-item:focus-visible { background: var(--vs-fill-2); outline: none; }
-.sc-folder-icon { color: var(--accent); }
-.sc-file-icon { color: var(--vs-text-2); }
-.sc-picker-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sc-picker-chev { font-size: 16px; color: var(--vs-text-3); }
-.sc-picker-empty { padding: 24px; text-align: center; color: var(--vs-text-3); font-size: 12.5px; }
 
 /* Toast */
 .sc-toast { position: absolute; left: 50%; bottom: 22px; z-index: 50; max-width: calc(100% - 40px); padding: 9px 16px; border-radius: 999px; background: var(--vs-menu-bg); backdrop-filter: blur(30px); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), inset 0 0 0 1px var(--vs-stroke); font-size: 12.5px; font-weight: 500; transform: translateX(-50%); animation: sc-toast 0.25s var(--vs-ease); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

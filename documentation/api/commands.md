@@ -325,9 +325,9 @@ Open the Settings window. Registered in `src/remote.ts`. Bound to `Alt+S` by def
 
 ### `ui.markdown(body, props, path?)`
 
-Markdown reader, from the registry app `markdown-reader` (install it in App Manager). Renders a `.md` file from the VFS. Without it, `.md` files open in Notepad.
+Markdown reader, from the registry app `markdown-reader` 2.0 (install it in App Manager). Renders a `.md` / `.markdown` file from the VFS in a glass window: an outline, links between documents, local images, code highlighting, and Edit in Notepad. It follows the file as it changes. Without it, `.md` files open in Notepad.
 
-Source: VFS app (markdown.js)
+Source: VFS app (`opt/apps/markdown-reader/main.js`, parser `markdown.js`)
 
 ### `ui.dashboard(body, props)`
 

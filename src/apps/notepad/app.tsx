@@ -9,7 +9,7 @@
 import { Subject } from 'rxjs'
 import { Annotation, EditorSelection, StateEffect, Text } from '@codemirror/state'
 import { openSearchPanel } from '@codemirror/search'
-import type { Appearance, Platform, UICallbackProps } from '@shared/index'
+import type { Appearance, FileDialogOptions, Platform, UICallbackProps } from '@shared/index'
 import React from 'react'
 import { EditorState, EditorView, indentComp, indentExtension, langComp, makeState, wrapComp, wrapExtension } from './editor-setup'
 import { languageSupport } from './languages'
@@ -235,6 +235,18 @@ export const App = ({ platform, props, win, launch }: { platform: Platform; prop
         dialogQueue.current.push({ ...spec, resolve } as DialogSpec)
         if (dialogQueue.current.length === 1) setDialog(dialogQueue.current[0])
     })
+    // Where to save, or which folder to open: the system file dialog, over this window.
+    const pickPath = async (options: FileDialogOptions): Promise<string | null> => {
+        try {
+            const chosen = await platform.host.showFileDialog({ ...options, anchor: win })
+            return typeof chosen === 'string' ? chosen : null
+        } catch (e) {
+            say(`The file dialog isn't available: ${(e as Error)?.message || e}`, true)
+            return null
+        } finally {
+            setTimeout(() => focusEditor(), 0)
+        }
+    }
     const dialogDone = () => {
         dialogQueue.current.shift()
         setDialog(dialogQueue.current[0] || null)
@@ -489,18 +501,13 @@ export const App = ({ platform, props, win, launch }: { platform: Platform; prop
         if (o.as || !path) {
             const start = path ? dirName(path) : (wsRef.current || HOME)
             const name = path ? baseName(path) : `Untitled-${d.untitled}.txt`
-            const chosen = await ask({ kind: 'save', title: o.as ? 'Save As' : `Save ${tabName(d)}`, start, name })
+            // The dialog itself asks before replacing a file and refuses folders.
+            const chosen = await pickPath({ mode: 'save', title: o.as ? 'Save As' : `Save ${tabName(d)}`, start, name })
             if (!chosen) return false
             if (chosen !== path && fs.existsSync(chosen)) {
                 if (statOf(fs, chosen)?.dir) { say(`“${baseName(chosen)}” is a folder.`, true); return false }
                 const other = docs.get(chosen)
                 if (other && isDirty(other)) { say(`“${baseName(chosen)}” is open with unsaved changes. Save or close it first.`, true); return false }
-                const c = await ask({
-                    kind: 'confirm', title: `“${baseName(chosen)}” already exists. Do you want to replace it?`,
-                    body: `A file with that name already exists in ${tildify(dirName(chosen))}. Replacing it overwrites its contents.`,
-                    buttons: [{ id: 'replace', label: 'Replace', primary: true }, { id: 'cancel', label: 'Cancel' }],
-                })
-                if (c !== 'replace') return false
                 if (other) removeTab(chosen)
             }
             path = chosen
@@ -726,7 +733,7 @@ export const App = ({ platform, props, win, launch }: { platform: Platform; prop
     }
     const openFolderDialog = async () => {
         const start = wsRef.current || (activeDoc()?.path ? dirName(activeDoc()!.path!) : HOME)
-        const chosen = await ask({ kind: 'folder', title: 'Open Folder', start, confirmLabel: 'Open' })
+        const chosen = await pickPath({ mode: 'folder', title: 'Open Folder', start, confirmLabel: 'Open' })
         if (chosen) openFolder(chosen)
     }
 
@@ -1569,7 +1576,7 @@ export const App = ({ platform, props, win, launch }: { platform: Platform; prop
                     gotoLine={(line, col) => goTo({ line, col: col || 1, len: 0 }, true)}
                     onClose={() => { setPalette(null); setTimeout(() => focusEditor(), 0) }} />
             )}
-            {dialog && <DialogView spec={dialog} fs={fs} mode={mode} onDone={dialogDone} />}
+            {dialog && <DialogView spec={dialog} onDone={dialogDone} />}
             {toast && <div key={toast.n} className={`np-toast${toast.bad ? ' bad' : ''}`} role="status">{toast.text}</div>}
         </div>
     )

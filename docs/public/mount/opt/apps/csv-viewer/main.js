@@ -24,6 +24,7 @@ const ROW_H = 28, HEAD_H = 28, FILTER_H = 36, RN_W = 56, COL_W = 112, MIN_COL_W 
 const EXTRA_ROWS = 30, EXTRA_COLS = 3, BLANK_ROWS = 60, BLANK_COLS = 12;
 const MAX_UNDO = 200, OVERSCAN = 6, MAX_RANGE = 500000;
 const FILE_RE = /\.(csv|tsv|tab|txt)$/i;
+const FILE_EXTS = ['.csv', '.tsv', '.tab', '.txt'];
 const VFS_PATH_MIME = 'application/x-vfs-path';
 const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI", Helvetica, Arial, sans-serif';
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
@@ -39,9 +40,6 @@ const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 const parentOf = (p) => { const i = p.lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); };
 const joinPath = (dir, name) => (dir === '/' ? `/${name}` : `${dir}/${name}`);
 const tildify = (p) => (p === HOME ? '~' : p.startsWith(`${HOME}/`) ? `~${p.slice(HOME.length)}` : p);
-const validName = (n) => {
-  try { return platform.host.pathPolicy ? platform.host.pathPolicy.isValidName(n) : /^[^/\0]+$/.test(n) && n !== '.' && n !== '..'; } catch (_) { return false; }
-};
 const mkdirp = (dir) => { let cur = ''; for (const part of dir.split('/').filter(Boolean)) { cur += `/${part}`; if (!fs.existsSync(cur)) fs.mkdirSync(cur); } };
 const readJson = (p, fallback) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) { return fallback; } };
 const writeJson = (p, v) => { try { mkdirp(parentOf(p)); fs.writeFileSync(p, JSON.stringify(v)); } catch (_) { /* best effort */ } };
@@ -497,9 +495,9 @@ const Menu = ({ menu, onClose }) => {
   );
 };
 
-const Dialog = ({ title, children, actions, onClose, wide }) => (
+const Dialog = ({ title, children, actions, onClose }) => (
   <div className="ss-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className={`ss-dialog${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}
+    <div className="ss-dialog" role="dialog" aria-modal="true" aria-label={title}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <h2>{title}</h2>
       {children}
@@ -507,72 +505,6 @@ const Dialog = ({ title, children, actions, onClose, wide }) => (
     </div>
   </div>
 );
-
-// Browse the vfs: open a file, or pick a folder and a name to save under.
-const FileDialog = ({ mode, start, initialName, onDone, onCancel }) => {
-  const [dir, setDir] = useState(() => { try { return fs.statSync(start).isDirectory() ? start : HOME; } catch (_) { return HOME; } });
-  const [name, setName] = useState(initialName || '');
-  const [error, setError] = useState('');
-  const nameRef = useRef(null);
-  const listRef = useRef(null);
-  useEffect(() => {
-    const t = mode === 'save' ? nameRef.current : listRef.current?.querySelector('button');
-    if (!t) return;
-    t.focus();
-    if (mode === 'save') { const dot = name.lastIndexOf('.'); t.setSelectionRange(0, dot > 0 ? dot : name.length); }
-  }, []);
-  useEffect(() => { listRef.current?.scrollTo?.(0, 0); }, [dir]);
-  let entries = [], failed = false;
-  try {
-    entries = fs.readdirSync(dir).filter((n) => !n.startsWith('.')).map((n) => {
-      const path = joinPath(dir, n);
-      let isDir = false;
-      try { isDir = fs.statSync(path).isDirectory(); } catch (_) { /* unreadable */ }
-      return { name: n, path, isDir };
-    }).filter((e) => e.isDir || FILE_RE.test(e.name))
-      .sort((a, b) => (a.isDir === b.isDir ? collator.compare(a.name, b.name) : a.isDir ? -1 : 1)).slice(0, 500);
-  } catch (_) { failed = true; }
-  const submit = (e) => {
-    if (e) e.preventDefault();
-    let n = name.trim();
-    if (!n) { setError('Give the file a name.'); return; }
-    if (!/\.[A-Za-z0-9]{1,5}$/.test(n)) n += '.csv';
-    if (!validName(n)) { setError("That name can't be used for a file."); return; }
-    onDone(joinPath(dir, n));
-  };
-  const open = (it) => { if (it.isDir) setDir(it.path); else if (mode === 'open') onDone(it.path); else { setName(it.name); setError(''); } };
-  return (
-    <Dialog title={mode === 'open' ? 'Open' : 'Save As'} wide onClose={onCancel} actions={[
-      <button key="c" type="button" className="ss-btn" onClick={onCancel}>Cancel</button>,
-      mode === 'save' ? <button key="s" type="button" className="ss-btn primary" onClick={() => submit()}>Save</button> : null,
-    ]}>
-      <div className="ss-picker-bar">
-        <IconBtn icon="arrow_upward" label="Enclosing Folder" disabled={dir === '/'} onClick={() => setDir(parentOf(dir))} />
-        <IconBtn icon="home" label="Home" onClick={() => setDir(HOME)} />
-        <div className="ss-picker-path" title={dir}>{tildify(dir)}</div>
-      </div>
-      <div className="ss-picker-list" ref={listRef} role="listbox" aria-label={`Contents of ${tildify(dir)}`}>
-        {failed && <div className="ss-picker-empty">This folder can't be read.</div>}
-        {!failed && !entries.length && <div className="ss-picker-empty">No folders or CSV / TSV files here</div>}
-        {entries.map((it) => (
-          <button key={it.path} type="button" role="option" aria-selected={mode === 'save' && !it.isDir && it.name === name} className={`ss-picker-item${mode === 'save' && !it.isDir && it.name === name ? ' on' : ''}`}
-            data-path={it.path} onClick={() => open(it)} onDoubleClick={() => { if (mode === 'save' && !it.isDir) submit(); }}>
-            <Icon name={it.isDir ? 'folder' : 'table_chart'} className={it.isDir ? 'ss-folder-icon' : 'ss-file-icon'} />
-            <span className="ss-picker-name">{it.name}</span>
-            {it.isDir && <Icon name="chevron_right" className="ss-picker-chev" />}
-          </button>
-        ))}
-      </div>
-      {mode === 'save' && (
-        <form className="ss-save-row" onSubmit={submit}>
-          <label htmlFor="ss-save-name">Name</label>
-          <input id="ss-save-name" ref={nameRef} value={name} spellCheck={false} autoComplete="off" onChange={(e) => { setName(e.target.value); setError(''); }} />
-        </form>
-      )}
-      {error && <div className="ss-dialog-error" role="alert">{error}</div>}
-    </Dialog>
-  );
-};
 
 const CellEditor = ({ value, left, width, onChange, onKeyDown, onBlur }) => {
   const ref = useRef(null);
@@ -748,10 +680,23 @@ const App = ({ props, hostDoc, initialPath }) => {
     if (st.edit) commitEdit(0, 0, false);
     if (isDirty()) setDialog({ kind: 'unsaved', then }); else then();
   };
-  const openDialog = () => {
+  // Open and Save As use the system file dialog (platform.host.showFileDialog), over this window.
+  const pickPath = async (options) => {
+    try {
+      const p = await platform.host.showFileDialog({ extensions: FILE_EXTS, typeLabel: 'CSV and TSV files', anchor: hostDoc.defaultView, ...options });
+      return typeof p === 'string' ? p : null;
+    } catch (e) {
+      flash(`The file dialog isn't available: ${errMsg(e)}`, 'err');
+      return null;
+    } finally {
+      setTimeout(() => { if (st.book) focusGrid(); }, 0);
+    }
+  };
+  const openDialog = async () => {
     const recent = loadFiles()[0];
     setMenu(null);
-    setDialog({ kind: 'open', start: st.book && st.book.path ? parentOf(st.book.path) : recent ? parentOf(recent.path) : HOME });
+    const p = await pickPath({ title: 'Open a Spreadsheet', start: st.book && st.book.path ? parentOf(st.book.path) : recent ? parentOf(recent.path) : HOME });
+    if (p) guard(() => openFile(p));
   };
   const writeBook = (path, fmt, after) => {
     const b = st.book;
@@ -778,16 +723,13 @@ const App = ({ props, hostDoc, initialPath }) => {
     const b = st.book;
     const ext = b.fmt.delim === '\t' ? '.tsv' : '.csv';
     setMenu(null);
-    setDialog({ kind: 'save', start: b.path ? parentOf(b.path) : HOME, name: b.path || /\.[A-Za-z0-9]{1,5}$/.test(b.name) ? b.name : b.name + ext, after });
+    const name = b.path || /\.[A-Za-z0-9]{1,5}$/.test(b.name) ? b.name : b.name + ext;
+    pickPath({ mode: 'save', title: 'Save As', start: b.path ? parentOf(b.path) : HOME, name }).then((p) => { if (p && st.book) onSavePicked(p, after); });
   };
   // The extension picks the delimiter: .tsv saves tabs, .csv commas (or the file's own ; or |).
   const fmtFor = (path, fmt) => (/\.(tsv|tab)$/i.test(path) ? (fmt.delim === '\t' ? fmt : { ...fmt, delim: '\t' }) : /\.csv$/i.test(path) && fmt.delim === '\t' ? { ...fmt, delim: ',' } : fmt);
-  const onSavePicked = (path, after) => {
-    const fmt = fmtFor(path, st.book.fmt);
-    if (path !== st.book.path && fs.existsSync(path)) { setDialog({ kind: 'replace', path, fmt, after }); return; }
-    setDialog(null);
-    writeBook(path, fmt, after);
-  };
+  // The dialog has already asked before replacing an existing file.
+  const onSavePicked = (path, after) => writeBook(path, fmtFor(path, st.book.fmt), after);
   const restoreDraft = () => {
     const d = st.draft, b = st.book;
     if (!d || !b) return;
@@ -1437,20 +1379,6 @@ const App = ({ props, hostDoc, initialPath }) => {
       )}
       {dropping && <div className="ss-drop"><Icon name="file_open" />Drop to open</div>}
       {menu && <Menu menu={menu} onClose={(refocus) => { setMenu(null); if (refocus && book) focusGrid(); }} />}
-      {dialog && dialog.kind === 'open' && (
-        <FileDialog mode="open" start={dialog.start} onCancel={() => setDialog(null)} onDone={(p) => { setDialog(null); guard(() => openFile(p)); }} />
-      )}
-      {dialog && dialog.kind === 'save' && (
-        <FileDialog mode="save" start={dialog.start} initialName={dialog.name} onCancel={() => setDialog(null)} onDone={(p) => onSavePicked(p, dialog.after)} />
-      )}
-      {dialog && dialog.kind === 'replace' && (
-        <Dialog title={`Replace “${baseName(dialog.path)}”?`} onClose={() => setDialog(null)} actions={[
-          <button key="c" type="button" className="ss-btn" onClick={() => setDialog(null)}>Cancel</button>,
-          <button key="r" type="button" className="ss-btn danger" autoFocus onClick={() => { const d = dialog; setDialog(null); writeBook(d.path, d.fmt, d.after); }}>Replace</button>,
-        ]}>
-          <p>A file with this name already exists in {tildify(parentOf(dialog.path))}. Replacing it overwrites its contents.</p>
-        </Dialog>
-      )}
       {dialog && dialog.kind === 'unsaved' && (
         <Dialog title={`Save changes to “${book ? book.name : ''}”?`} onClose={() => setDialog(null)} actions={[
           <button key="d" type="button" className="ss-btn" onClick={() => { const d = dialog; setDialog(null); if (st.book) removeDraft(st.book.key); setSaved({ data: st.book.data, fmt: st.book.fmt }); d.then(); }}>Don't Save</button>,
@@ -1721,27 +1649,10 @@ button, input, textarea { font-family: inherit; font-size: 13px; color: inherit;
   background: var(--vs-dialog-bg); -webkit-backdrop-filter: blur(40px) saturate(170%); backdrop-filter: blur(40px) saturate(170%);
   box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 24px 60px rgba(0, 0, 0, 0.4);
 }
-.ss-dialog.wide { width: min(calc(100vw - 40px), 560px); }
 .ss-dialog h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .ss-dialog p { margin: 0; color: var(--vs-text-2); line-height: 1.5; }
 .ss-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .ss-dialog-error { color: var(--err-text); font-size: 12.5px; }
-.ss-picker-bar { display: flex; align-items: center; gap: 6px; }
-.ss-picker-path { flex: 1; min-width: 0; height: 30px; padding: 0 12px; overflow: hidden; border-radius: 999px; background: var(--vs-recessed); color: var(--vs-text-2); font-size: 12.5px; line-height: 30px; white-space: nowrap; text-overflow: ellipsis; }
-.ss-picker-list { display: flex; flex-direction: column; gap: 1px; height: 280px; padding: 6px; overflow: auto; border-radius: 12px; background: var(--vs-recessed); }
-.ss-picker-item { display: flex; align-items: center; gap: 10px; flex-shrink: 0; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--vs-text); text-align: left; cursor: pointer; }
-.ss-picker-item:hover, .ss-picker-item:focus-visible { outline: none; background: var(--vs-fill-2); }
-.ss-picker-item.on { background: var(--accent); color: #fff; }
-.ss-picker-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ss-folder-icon { color: var(--accent); }
-.ss-file-icon { color: var(--green); }
-.ss-picker-item.on .ms { color: #fff; }
-.ss-picker-chev { color: var(--vs-text-3); }
-.ss-picker-empty { margin: auto; color: var(--vs-text-3); font-size: 12.5px; }
-.ss-save-row { display: flex; align-items: center; gap: 10px; }
-.ss-save-row label { color: var(--vs-text-2); font-size: 12.5px; }
-.ss-save-row input { flex: 1; height: 32px; padding: 0 12px; border: 0; border-radius: 10px; outline: 0; background: var(--vs-recessed); color: var(--vs-text); }
-.ss-save-row input:focus { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
 
 /* Toast */
 .ss-toast {

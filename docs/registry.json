@@ -70,7 +70,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/settings/main.html",
-          "sha256": "36acd127bbf87b23f8cc05290efb13b67d74554a334efcf77ff1aed82f167a2e"
+          "sha256": "bb5faaaf5a3e666ca998ea1629026be2675174dd430dbf91fd3e7a46296db758"
         }
       ],
       "main": "main.html"
@@ -279,7 +279,7 @@
       "id": "diff-viewer",
       "name": "Diff Viewer",
       "description": "Side-by-side file diff viewer for comparing any two VFS files.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "icon": "difference",
       "category": "Dev",
       "author": "bootstrapper-js",
@@ -288,7 +288,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/diff-viewer/main.js",
-          "sha256": "e33ecb6681477516bb5b03f9d7325a0752a55638a8a154c5ee30e1f1b3582cc0"
+          "sha256": "4246893555a3991675edf688a848abc78c1b14039471cf54233cc5a25400f126"
         }
       ],
       "main": "main.js"
@@ -453,8 +453,8 @@
     {
       "id": "markdown-reader",
       "name": "Markdown",
-      "description": "Markdown file reader and renderer with syntax highlighting.",
-      "version": "1.0.0",
+      "description": "Read Markdown files: an outline that follows the scroll, links between documents, code highlighting, GitHub tables, task lists and alerts. Changes on disk show at once.",
+      "version": "2.0.0",
       "icon": "description",
       "category": "Editors",
       "author": "bootstrapper-js",
@@ -463,12 +463,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/markdown-reader/main.js",
-          "sha256": "bcab4ba4715648cc99b77365316bc8dfd07e5cb2f396106c595b7ab4a5310698"
+          "sha256": "c96c5d56ec6bc6bf8e50ce5f1e197052cf4734830f44236fbe30530a5d5b5b27"
         },
         {
-          "dest": "md-renderer.html",
-          "src": "/public/mount/opt/apps/markdown-reader/md-renderer.html",
-          "sha256": "6727512039873359a2c481642ad4be927170a2c071e7223a22c5ad42d2fdbec6"
+          "dest": "markdown.js",
+          "src": "/public/mount/opt/apps/markdown-reader/markdown.js",
+          "sha256": "b5e7e393a544e50d9546b8d3857f9d50ed61c418eeb00ed3d3b1b7a9440fcf41"
         }
       ],
       "main": "main.js"
@@ -477,7 +477,7 @@
       "id": "csv-viewer",
       "name": "Spreadsheet",
       "description": "View and edit CSV and TSV files: formulas, sorting, filters, copy and paste, undo. Unsaved edits are kept as a draft.",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "icon": "table_chart",
       "category": "Office",
       "author": "bootstrapper-js",
@@ -486,7 +486,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/csv-viewer/main.js",
-          "sha256": "2b46512bd697cde0f136027354841c2842892313db007a12ad1421a557769268"
+          "sha256": "6958656ead7b57b7e2a1e36207e7dfaea5a78916a1f2e0c1ad731443948f91a9"
         }
       ],
       "main": "main.js"
@@ -495,7 +495,7 @@
       "id": "dashboard",
       "name": "Dashboard",
       "description": "Customizable dashboard with configurable widgets and stats panels.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "icon": "dashboard",
       "category": "Tools",
       "author": "bootstrapper-js",
@@ -509,7 +509,7 @@
         {
           "dest": "dashboard.html",
           "src": "/public/mount/opt/apps/dashboard/dashboard.html",
-          "sha256": "16a0291cb5942579d16c4565dfb3ad0598fea994da3f3bd33fd1bd737996b449"
+          "sha256": "66917c0d3a8ac6a56fa30efd73d409102f6d2a2228e446548afe57a1013ce171"
         }
       ],
       "main": "main.js"
@@ -518,7 +518,7 @@
       "id": "bookmarks",
       "name": "Bookmarks",
       "description": "Save links, files and folders, sorted into groups. Open links in a window, a new browser tab or an app that handles them (YouTube links in YouTube Player); search, list or grid view, drag to reorder.",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "icon": "bookmarks",
       "category": "Web",
       "author": "bootstrapper-js",
@@ -527,7 +527,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/bookmarks/main.js",
-          "sha256": "133b4b54f67d6f07d4c79269adab07a0adb5d2c7be976cd1edf7a65b9e69ee0d"
+          "sha256": "a6d919e36889cdc71e8faf14f8b0516f9dfad3d3e86e8f57d0632b268f4caf9c"
         }
       ],
       "main": "main.js"
@@ -536,7 +536,7 @@
       "id": "wamp-client",
       "name": "Webamp",
       "description": "Winamp-style music player with skins, a playlist and an equalizer. Plays audio files and folders from Files: Open with, drag and drop, or Play \u203a From Files\u2026 in its menu.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "icon": "music_note",
       "category": "Media",
       "author": "bootstrapper-js",
@@ -545,7 +545,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/wamp-client/main.js",
-          "sha256": "61512cdee98279114df49fa99aec58faa5a09a9b8870e5ab23716e15474a7cfe"
+          "sha256": "4eb40986f27154ad89a13d0471832de637ac7fa69a342df36bb7cc82bb7e29bc"
         },
         {
           "dest": "WAMP.html",
@@ -559,7 +559,7 @@
       "id": "webrtc",
       "name": "WebRTC Chat",
       "description": "Peer-to-peer chat over WebRTC: invite/answer links, groups, direct messages, file transfer with image previews, and VFS folder sharing with read-only/read-write access. Controllable from the terminal (webrtc help).",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "icon": "forum",
       "category": "Web",
       "author": "bootstrapper-js",
@@ -573,7 +573,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/webrtc/main.html",
-          "sha256": "2a614b728868d6bee50b971b6a2a59ccdf83c8ac62af65fc0844924aca62f75d"
+          "sha256": "f8917bfec9b30b0af7e4b62b4878474d36b3591f5660485a74adbb92d5eb758c"
         }
       ],
       "main": "main.js"
@@ -582,7 +582,7 @@
       "id": "remote-machines",
       "name": "Remote Machines",
       "description": "Machines reached over SSH through the workspace-ssh bridge: saved connections, terminals on the machine or inside its LXD / Incus containers, a file browser that copies to and from Files, and a live monitor. Glass window, light and dark.",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "icon": "lan",
       "category": "Network",
       "author": "bootstrapper-js",
@@ -596,7 +596,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/remote-machines/main.html",
-          "sha256": "c9ce5d76d5c7bbda2e00b8189d99fb485ca749c72c9e62aba4c0ffd22bf04a0b"
+          "sha256": "1c610f1e1051b85a6775ad4212f707edfd59e214a4fc5ec1047792d56ee25e9d"
         }
       ],
       "main": "main.js"
@@ -836,7 +836,7 @@
       "id": "sqlite-charts",
       "name": "SQLite Charts",
       "description": "Query a SQLite database, chart the result as bars, lines, shares or a single number, and keep live charts on the desktop.",
-      "version": "2.0.1",
+      "version": "2.1.0",
       "icon": "bar_chart",
       "category": "Data",
       "author": "bootstrapper-js",
@@ -845,7 +845,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/sqlite-charts/main.js",
-          "sha256": "f9596e02566942ce7b82a0c4d40397728c25a3da9b21948f491ac537fc3d9c2b"
+          "sha256": "884e601bab591b5d19fb89f8926982efa3547435f640923f3ee4f21f9ba6302f"
         }
       ],
       "main": "main.js"
@@ -854,7 +854,7 @@
       "id": "notebook",
       "name": "Notebook",
       "description": "Jupyter-style Python notebook that runs in your browser (Pyodide): code and text cells, live output, results and tables, an outline, keyboard shortcuts, and .ipynb files from the VFS.",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "icon": "menu_book",
       "category": "Development",
       "author": "bootstrapper-js",
@@ -863,12 +863,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/notebook/main.js",
-          "sha256": "a29e0555109c09e3ed929a802ccda24c5a295fb7d690e58a46a741ce1cabecf8"
+          "sha256": "b92a4ad5500a1754878d73f9e47fc21898cd483bb78f1d437cb98a0f534c56e1"
         },
         {
           "dest": "notebook.html",
           "src": "/public/mount/opt/apps/notebook/notebook.html",
-          "sha256": "c4da560277eaddb7186f5b4d0a90320fd35aa3882b8e5a5441d77ceb6bfe01f2"
+          "sha256": "d525fe907cac6575c0d9f3f61be3f5707367c85d1dcba6bda9623df3ba9caabf"
         }
       ],
       "main": "main.js"

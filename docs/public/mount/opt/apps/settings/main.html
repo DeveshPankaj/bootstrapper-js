@@ -192,107 +192,27 @@
     return thumbnails
   }
 
-  // Generic file picker modal: browses the virtual fs starting at `initialDir`,
-  // optionally restricting selectable files to `accept` (a Set of lowercase
-  // extensions, e.g. imageExtensions). Calls `onSelect(path)` then `onClose()`.
-  // When `mode === 'folder'`, only directories are listed and the footer's
-  // "Choose" button selects the currently open directory (`dir`) rather than
-  // requiring a clicked file.
+  // Asks the system file dialog (platform.host.showFileDialog, drawn on the desktop over this
+  // window) for a file, or a folder with mode="folder". `accept` is a Set of lowercase
+  // extensions (e.g. imageExtensions). Renders nothing; calls `onSelect(path)` when the user
+  // picks something, then `onClose()`.
   const FilePicker = ({ initialDir, accept, title, mode, onSelect, onClose }) => {
-    const [dir, setDir] = React.useState(initialDir || '/home/user1')
-    const [selected, setSelected] = React.useState(null)
-
-    const readDir = (d) => {
-      try {
-        return fs.readdirSync(d)
-          .map(name => {
-            const path = d === '/' ? `/${name}` : `${d}/${name}`
-            let isDir = false
-            try { isDir = fs.statSync(path).isDirectory() } catch (err) {}
-            return { name, path, isDir, ext: getExt(name) }
-          })
-          .sort((a, b) => (a.isDir === b.isDir) ? a.name.localeCompare(b.name) : (a.isDir ? -1 : 1))
-      } catch (err) {
-        return []
-      }
-    }
-
-    const [entries, setEntries] = React.useState(() => readDir(dir))
-
     React.useEffect(() => {
-      setEntries(readDir(dir))
-      setSelected(null)
-    }, [dir])
-
-    const thumbnails = useThumbnails(entries.filter(e => !e.isDir), e => e.path, e => e.ext)
-
-    const breadcrumbs = React.useMemo(() => {
-      const parts = dir.split('/').filter(Boolean)
-      const crumbs = [{ name: 'Root', path: '/' }]
-      let acc = ''
-      parts.forEach(p => { acc += `/${p}`; crumbs.push({ name: p, path: acc }) })
-      return crumbs
-    }, [dir])
-
-    const visibleEntries = mode === 'folder'
-      ? entries.filter(e => e.isDir)
-      : entries.filter(e => e.isDir || !accept || accept.has(e.ext))
-
-    const choose = (path) => {
-      onSelect(path)
-      onClose()
-    }
-
-    return (
-      <div className="filepicker-overlay" onClick={onClose}>
-        <div className="filepicker-dialog" onClick={e => e.stopPropagation()}>
-          <div className="filepicker-header">
-            <span>{title || 'Choose a file'}</span>
-            <span className="filepicker-close material-symbols-outlined" onClick={onClose}>close</span>
-          </div>
-          <div className="filepicker-breadcrumbs">
-            {breadcrumbs.map((c, i) => (
-              <React.Fragment key={c.path}>
-                {i > 0 && <span className="material-symbols-outlined sep">chevron_right</span>}
-                <span className="crumb" onClick={() => setDir(c.path)}>{c.name}</span>
-              </React.Fragment>
-            ))}
-          </div>
-          <div className="filepicker-grid">
-            {visibleEntries.length === 0 && (
-              <div className="filepicker-empty">This folder is empty.</div>
-            )}
-            {visibleEntries.map(entry => (
-              <div
-                key={entry.path}
-                className={`filepicker-item ${selected === entry.path ? 'selected' : ''}`}
-                onClick={() => !entry.isDir && setSelected(entry.path)}
-                onDoubleClick={() => entry.isDir ? setDir(entry.path) : choose(entry.path)}
-                title={entry.name}
-              >
-                <div
-                  className="filepicker-icon"
-                  style={thumbnails[entry.path] ? { backgroundImage: `url('${thumbnails[entry.path]}')` } : undefined}
-                >
-                  {!thumbnails[entry.path] && (
-                    <span className="material-symbols-outlined">{entry.isDir ? 'folder' : 'draft'}</span>
-                  )}
-                </div>
-                <span className="filepicker-name">{entry.name}</span>
-              </div>
-            ))}
-          </div>
-          <div className="filepicker-footer">
-            <button className="settings-btn" onClick={onClose}>Cancel</button>
-            {mode === 'folder' ? (
-              <button className="settings-btn primary" onClick={() => choose(dir)}>Choose This Folder</button>
-            ) : (
-              <button className="settings-btn primary" disabled={!selected} onClick={() => choose(selected)}>Choose</button>
-            )}
-          </div>
-        </div>
-      </div>
-    )
+      let live = true
+      Promise.resolve()
+        .then(() => platform.host.showFileDialog({
+          mode: mode === 'folder' ? 'folder' : 'open',
+          title,
+          start: initialDir || '/home/user1',
+          extensions: accept ? [...accept] : undefined,
+          anchor: window,
+        }))
+        .then((picked) => { if (live && typeof picked === 'string') onSelect(picked) })
+        .catch((e) => console.warn('[settings] file dialog:', e))
+        .finally(() => { if (live) onClose() })
+      return () => { live = false }
+    }, [])
+    return null
   }
 
   // Parses '#rrggbb[aa]' or 'rgb(a)(...)' CSS colors into {r, g, b, a}.
@@ -1242,108 +1162,6 @@ code {
 }
 .wallpaper-context-menu button:hover { background: var(--vs-fill-2); }
 
-.filepicker-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.25);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-.filepicker-dialog {
-  width: min(34rem, 90vw);
-  height: min(28rem, 80vh);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: var(--vs-radius-lg);
-  background: var(--vs-dialog-bg);
-  backdrop-filter: blur(36px) saturate(170%);
-  -webkit-backdrop-filter: blur(36px) saturate(170%);
-  box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 24px 60px rgba(0, 0, 0, 0.4);
-  color: var(--vs-text);
-}
-.filepicker-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.9rem 1.1rem;
-  border-bottom: 1px solid var(--vs-separator);
-  font-weight: 600;
-}
-.filepicker-close { cursor: pointer; color: var(--vs-text-2); }
-.filepicker-breadcrumbs {
-  display: flex;
-  align-items: center;
-  gap: 0.2rem;
-  padding: 0.45rem 1.1rem;
-  font-size: 0.82rem;
-  color: var(--vs-text-2);
-  border-bottom: 1px solid var(--vs-separator);
-  overflow-x: auto;
-  white-space: nowrap;
-}
-.filepicker-breadcrumbs .crumb { cursor: pointer; padding: 0.15rem 0.45rem; border-radius: 999px; }
-.filepicker-breadcrumbs .crumb:hover { background: var(--vs-fill-2); }
-.filepicker-breadcrumbs .sep { font-size: 0.9rem; }
-.filepicker-grid {
-  flex-grow: 1;
-  overflow: auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
-  gap: 0.5rem;
-  padding: 0.8rem;
-  align-content: flex-start;
-}
-.filepicker-empty {
-  grid-column: 1 / -1;
-  text-align: center;
-  color: var(--vs-text-3);
-  padding: 2rem 0;
-  font-size: 0.88rem;
-}
-.filepicker-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.45rem;
-  border-radius: var(--vs-radius-sm);
-  cursor: pointer;
-}
-.filepicker-item:hover { background: var(--vs-fill); }
-.filepicker-item.selected { background: var(--vs-fill-3); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
-.filepicker-icon {
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 10px;
-  background-color: var(--vs-fill-2);
-  background-size: cover;
-  background-position: center;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--vs-text-2);
-}
-.filepicker-name {
-  font-size: 0.74rem;
-  text-align: center;
-  word-break: break-word;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.filepicker-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  padding: 0.8rem 1.1rem;
-  border-top: 1px solid var(--vs-separator);
-}
 </style>
 
 <div draggable id="react-root" style="height: 100%; width: 100%;"></div>

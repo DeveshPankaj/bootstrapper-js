@@ -1,5 +1,5 @@
-// TODO 1F.6 / audit APP-13 — Dashboard: the VFS file picker has no inline handlers (the audit's
-// folder name `a');top.pwned=1;('` is clicked), names are text, config values are escaped in the
+// TODO 1F.6 / audit APP-13 — Dashboard: picking a VFS file (now the system file dialog) runs
+// nothing when the audit's folder name `a');top.pwned=1;('` is clicked; names are text, config values are escaped in the
 // modals, and bookmark cards / desktop Web View widgets accept only absolute http(s) URLs (a
 // javascript: URL from the config runs nothing; Web Views get the D13 embed sandbox). Custom
 // widget code / mapFn stay (config-only) and are not exercised here. Control: the old inline
@@ -8,6 +8,7 @@
 // Run: node testing/scripts/security/verify-viewers-dashboard.mjs   (OS dev server on :8080)
 // Exit code: 0 = all checks pass, 1 = a check failed.
 import { launch, bootReady, check, finish, sleep, pollFor, openApp, installApp, findFrame, pwnedKeys, writeFiles } from './verify-viewers-lib.mjs';
+import { waitForFileDialog, waitFileDialogClosed } from '../lib/file-dialog.mjs';
 
 const DIRNAME = "a');top.__pwned_db1=1;('";
 const FILENAME = '<img src=x onerror=top.__pwned_db2=1>.json';
@@ -38,29 +39,34 @@ try {
   await sleep(800);
   check('config with hostile values rendered without running anything', (await pwnedKeys(page)).length === 0, JSON.stringify(await pwnedKeys(page)));
 
-  // ── file picker ──
-  await f.evaluate(() => { const i = document.createElement('input'); i.id = 'fp-target-test'; document.body.appendChild(i); openFilePicker('fp-target-test'); fpNavigate('/home/user1/dbtest'); });
-  const row = f.locator('#fp-list .fp-row', { hasText: DIRNAME });
-  check('picker lists the hostile folder name as text', (await row.count()) === 1);
-  check('picker has no inline handlers', await f.evaluate(() => !document.querySelector('#fp-bg [onclick]:not(#fp-bg):not(#fp-header button)')));
-  await row.first().click({ force: true });
-  const inside = await pollFor(() => f.evaluate(() => (fpDir.endsWith("('") ? [...document.querySelectorAll('#fp-list .fp-name')].map((e) => e.textContent) : null)), 4000);
-  check('clicking the folder navigates into it (nothing runs)', !!inside && inside.includes(FILENAME), inside);
-  check('breadcrumb shows the folder name as text', await f.evaluate((n) => [...document.querySelectorAll('#fp-breadcrumb span')].some((s) => s.textContent === n), DIRNAME));
-  await f.locator('#fp-list .fp-row', { hasText: 'onerror' }).first().click({ force: true });
+  // ── file picker: the system file dialog ──
+  await f.evaluate(() => { const i = document.createElement('input'); i.id = 'fp-target-test'; document.body.appendChild(i); openFilePicker('fp-target-test'); });
+  check('Browse asks the system file dialog', (await waitForFileDialog(page)) === 'open');
+  await page.locator('.wos-file-dialog .fd-filter').fill('/home/user1/dbtest');
+  await page.locator('.wos-file-dialog .fd-filter').press('Enter');
+  const row = page.locator('.wos-file-dialog .fd-row', { hasText: DIRNAME });
+  await pollFor(async () => (await row.count()) || null, 3000);
+  check('the dialog lists the hostile folder name as text', (await row.count()) === 1 && (await row.locator('.fd-row-name').textContent()) === DIRNAME);
+  check('the dialog has no inline handlers', await page.evaluate(() => !document.querySelector('.wos-file-dialog [onclick], .wos-file-dialog [onmousedown], .wos-file-dialog [ondblclick]')));
+  await row.first().dblclick();
+  const inside = await pollFor(() => page.evaluate(() => { const names = [...document.querySelectorAll('.wos-file-dialog .fd-row-name')].map((e) => e.textContent); return names.length && document.querySelector('.wos-file-dialog .fd-row')?.getAttribute('data-path').includes("('/") ? names : null; }), 4000);
+  check('double-clicking the folder goes into it (nothing runs)', !!inside && inside.includes(FILENAME), inside);
+  check('the path bar shows the folder name as text', await page.evaluate((n) => [...document.querySelectorAll('.wos-file-dialog .fd-crumb')].some((s) => s.textContent === n), DIRNAME));
+  await page.locator('.wos-file-dialog .fd-row', { hasText: 'onerror' }).first().dblclick();
+  await waitFileDialogClosed(page);
   const picked = await f.evaluate(() => document.getElementById('fp-target-test').value);
-  check('selecting the file fills the target with its real path', picked === `/home/user1/dbtest/${DIRNAME}/${FILENAME}`, picked);
-  check('no payload ran in the picker', (await pwnedKeys(page)).length === 0, JSON.stringify(await pwnedKeys(page)));
+  check('choosing the file fills the target with its real path', picked === `/home/user1/dbtest/${DIRNAME}/${FILENAME}`, picked);
+  check('no payload ran in the dialog', (await pwnedKeys(page)).length === 0, JSON.stringify(await pwnedKeys(page)));
 
   // Control: the old inline-handler markup with this folder name runs the payload.
   await f.evaluate((n) => {
     const d = document.createElement('div');
-    d.innerHTML = `<span id="ctl" onclick="fpNavigate('${n.replace('__pwned_db1', '__ctl_db').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}')">x</span>`;
+    d.innerHTML = `<span id="ctl" onclick="String('${n.replace('__pwned_db1', '__ctl_db').replace(/&/g, '&amp;').replace(/"/g, '&quot;')}')">x</span>`;
     document.body.appendChild(d);
     document.getElementById('ctl').click();
     d.remove();
   }, DIRNAME);
-  check('control: old onclick="fpNavigate(\'…\')" pattern runs the folder-name payload', await page.evaluate(() => window.__ctl_db === 1));
+  check('control: the old onclick="fpNavigate(\'…\')" pattern runs the folder-name payload', await page.evaluate(() => window.__ctl_db === 1));
 
   // ── modals: config values escaped ──
   await f.evaluate(() => showGroupModal('g1'));

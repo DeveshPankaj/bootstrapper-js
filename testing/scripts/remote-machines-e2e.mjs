@@ -74,7 +74,7 @@ await f.locator('.modal button:has-text("Close")').click({ force: true });
 // Remote → VFS: save /etc/hostname into /home/user1 and read it back from the VFS.
 await f.evaluate(async () => { const rm = window.__remoteMachines; const c = rm.conns[0]; const n = rm.stateOf(c).files.entries.find((x) => x.name === 'hostname'); rm.saveToVfs(c, [n]); });
 await sleep(800);
-await f.locator('.modal button:has-text("Save here")').click({ force: true });
+await page.locator('.wos-file-dialog [data-action="confirm"]').click();   // the system file dialog
 await sleep(2000);
 log('VFS copy', await page.evaluate(() => { try { return window.platform.host.getFS().readFileSync('/home/user1/hostname', 'utf8').trim(); } catch (e) { return 'missing: ' + e.message; } }));
 

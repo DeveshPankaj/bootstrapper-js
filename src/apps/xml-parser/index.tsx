@@ -9,7 +9,7 @@ import { FileType } from '@shared/types'
 import { followAppearance } from '@shared/glass'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import { App } from './app'
+import { App, XML_EXTENSIONS } from './app'
 import { XML_VIEWER_CSS } from './styles'
 
 const platform: Platform = Platform.getInstance()
@@ -51,5 +51,5 @@ platform.host.registerCommand('ui.xml-parser', (body: HTMLBodyElement, props: UI
     icon: 'account_tree',
     title: 'XML Viewer',
     fullScreen: false,
-    fileExtensions: ['.xml', '.xsd', '.xsl', '.xslt', '.plist', '.rss', '.atom', '.svg', '.xhtml'],
+    fileExtensions: XML_EXTENSIONS,
 })

@@ -5,6 +5,7 @@
 //        (a static server of docs/: node testing/scripts/perf/static-server.mjs 8090)
 import { chromium } from 'playwright';
 import { ensureApp } from './security/lib/harness.mjs';
+import { fileDialogOpen, fileDialogRows, waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
 import { clickMenu, menuTitles, fileItem, closeAllWindows } from './security/verify-files-lib.mjs';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
@@ -59,7 +60,7 @@ await page.evaluate(() => window.platform.host.callCommand('set-appearance-mode'
 
 // ── Registry and install ─────────────────────────────────────────────────────────────────
 const entry = await page.evaluate(async () => (await (await fetch('/registry.json', { cache: 'no-cache' })).json()).apps.find(a => a.id === 'wamp-client'));
-check('registry: named Webamp, in Media, version 1.1.0', entry?.name === 'Webamp' && entry?.category === 'Media' && entry?.version === '1.1.0', JSON.stringify({ name: entry?.name, category: entry?.category, version: entry?.version }));
+check('registry: named Webamp, in Media, version 1.2.0', entry?.name === 'Webamp' && entry?.category === 'Media' && entry?.version === '1.2.0', JSON.stringify({ name: entry?.name, category: entry?.category, version: entry?.version }));
 check('registry: the description is about a music player', /music player/i.test(entry?.description || '') && !/WebSocket|WAMP/i.test(entry?.description || ''), entry?.description);
 check('app installs', await ensureApp(page, 'wamp-client', 'webamp'));
 
@@ -220,78 +221,82 @@ if (!viaMenu) {
     // Fall back to the option Webamp builds its menu from, so the picker itself is still checked.
     await page.evaluate(() => { window.webamp.options.filePickers[0].filePicker().then(t => window.webamp.setTracksToPlay(t)); });
 }
-check('Webamp menu › Play › From Files… opens the picker', viaMenu);
-const picker = await until(() => page.locator('.wa-picker').count().then(n => n > 0), 5000);
-check('the picker shows', !!picker);
-await sleep(350);
-const p1 = await page.evaluate(() => ({
-    title: document.querySelector('#wa-picker-title')?.textContent,
-    crumbs: [...document.querySelectorAll('.wa-crumb')].map(b => b.textContent),
-    items: [...document.querySelectorAll('.wa-item')].map(b => b.querySelector('.wa-name').textContent),
-    play: document.querySelector('.wa-btn.primary')?.disabled,
-}));
-check('it starts in ~/Music and lists folders only (no audio at its top)', JSON.stringify(p1.crumbs) === JSON.stringify(['Root', 'home', 'user1', 'Music'])
-    && p1.items.includes('Webamp Test') && p1.items.includes('Odd'), JSON.stringify(p1));
-check('Play is disabled until something is selected', p1.play === true);
+check('Webamp menu › Play › From Files… opens the file dialog', viaMenu);
+const reopen = async () => {
+    if (viaMenu) await openPickerFromMenu();
+    else await page.evaluate(() => { window.webamp.options.filePickers[0].filePicker().then(t => window.webamp.setTracksToPlay(t)); });
+    return waitForFileDialog(page, 5000);
+};
+const dlgState = () => page.evaluate(() => {
+    const d = document.querySelector('.wos-file-dialog');
+    return d && {
+        title: d.querySelector('h2')?.textContent,
+        crumbs: [...d.querySelectorAll('.fd-crumb')].map(b => b.textContent),
+        types: d.querySelector('.fd-types')?.textContent,
+        status: d.querySelector('.fd-status')?.textContent,
+        confirm: d.querySelector('[data-action="confirm"]')?.textContent,
+        confirmDisabled: d.querySelector('[data-action="confirm"]')?.disabled,
+    };
+});
+const row = (name) => page.locator('.wos-file-dialog .fd-row', { has: page.locator('.fd-row-name', { hasText: name }) }).first();
+check('the system file dialog shows', (await waitForFileDialog(page, 5000)) === 'open');
+const p1 = await dlgState();
+const top1 = (await fileDialogRows(page)).map(r => r.name);
+check('it starts in ~/Music, asks for audio files and folders, and plays them', JSON.stringify(p1.crumbs) === JSON.stringify(['Home', 'Music'])
+    && p1.title === 'Play from Files' && p1.confirm === 'Play' && /^Audio files \(\.mp3.*\) and folders$/.test(p1.types)
+    && top1.includes('Webamp Test') && top1.includes('Odd'), JSON.stringify({ p1, top1 }));
+check('Play is disabled until something is selected', p1.confirmDisabled === true);
 
-await page.locator('.wa-item', { hasText: 'Webamp Test' }).click();
+await row('Webamp Test').dblclick();
 await sleep(200);
-const p2 = await page.evaluate(() => ({
-    items: [...document.querySelectorAll('.wa-item')].map(b => b.querySelector('.wa-name').textContent),
-    count: document.querySelector('.wa-count')?.textContent,
-}));
-check('a folder opens on click; folders first, audio only, natural order', JSON.stringify(p2.items) === JSON.stringify(['Disc 2', '01 - Alpha.wav', '02 - Beta.wav', '10 - Gamma.wav']), JSON.stringify(p2.items));
-check('the footer counts the audio files', p2.count === '3 audio files here', p2.count);
-await page.locator('.wa-item', { hasText: '02 - Beta.wav' }).click();
-await page.locator('.wa-item', { hasText: '10 - Gamma.wav' }).click();
-const p3 = await page.evaluate(() => ({
-    selected: [...document.querySelectorAll('.wa-item[aria-selected="true"]')].map(b => b.querySelector('.wa-name').textContent),
-    play: document.querySelector('.wa-btn.primary')?.textContent,
-    count: document.querySelector('.wa-count')?.textContent,
-}));
-check('files toggle on click and the Play button counts them', p3.selected.length === 2 && p3.play === 'Play 2' && p3.count === '2 selected', JSON.stringify(p3));
+const p2 = (await fileDialogRows(page)).filter(r => !r.dim).map(r => r.name);
+check('a folder opens on double-click; folders first, audio only, natural order', JSON.stringify(p2) === JSON.stringify(['Disc 2', '01 - Alpha.wav', '02 - Beta.wav', '10 - Gamma.wav']), JSON.stringify(p2));
+await row('02 - Beta.wav').click();
+await row('10 - Gamma.wav').click({ modifiers: ['Meta'] });
+const p3 = { selected: (await fileDialogRows(page)).filter(r => r.selected).map(r => r.name), ...(await dlgState()) };
+check('⌘-click adds files and the status counts them', p3.selected.length === 2 && p3.status === '2 items selected', JSON.stringify(p3));
 await page.screenshot({ path: `${SHOTS}/webamp-picker-dark.png` });
-await page.locator('.wa-btn.primary').click();
+await page.locator('.wos-file-dialog [data-action="confirm"]').click();
 const s6 = await until(async () => { const s = await state(); return s && s.names.length === 2 && s.names[0] === '02 - Beta' && s.status === 'PLAYING' ? s : null; }, 8000);
 check('Play replaces the playlist with the picked files and plays', !!s6 && s6.names[1] === '10 - Gamma' && s6.status === 'PLAYING', JSON.stringify(s6 || await state()));
-check('the picker closes', await page.locator('.wa-picker').count() === 0);
+check('the dialog closes', await waitFileDialogClosed(page));
 
 // Cancel keeps the playlist (Webamp would empty it on an empty pick).
-if (viaMenu) await openPickerFromMenu();
-else await page.evaluate(() => { window.webamp.options.filePickers[0].filePicker().then(t => window.webamp.setTracksToPlay(t)); });
-await until(() => page.locator('.wa-picker').count().then(n => n > 0), 5000);
-const p4 = await page.evaluate(() => [...document.querySelectorAll('.wa-crumb')].map(b => b.textContent).pop());
-check('the picker reopens in the last folder', p4 === 'Webamp Test', p4);
+await reopen();
+const p4 = (await dlgState()).crumbs.pop();
+check('the dialog reopens in the last folder', p4 === 'Webamp Test', p4);
 await page.keyboard.press('Escape');
 await sleep(400);
 const s7 = await state();
-check('Escape cancels and the playlist stays', await page.locator('.wa-picker').count() === 0 && s7?.names.length === 2 && s7.names[0] === '02 - Beta', JSON.stringify(s7?.names));
+check('Escape cancels and the playlist stays', !(await fileDialogOpen(page)) && s7?.names.length === 2 && s7.names[0] === '02 - Beta', JSON.stringify(s7?.names));
 
 // File names are text, never markup.
-if (viaMenu) await openPickerFromMenu();
-else await page.evaluate(() => { window.webamp.options.filePickers[0].filePicker().then(t => window.webamp.setTracksToPlay(t)); });
-await until(() => page.locator('.wa-picker').count().then(n => n > 0), 5000);
-await page.locator('.wa-crumb', { hasText: 'Music' }).click();
-await page.locator('.wa-item', { hasText: 'Odd' }).click();
+await reopen();
+await page.locator('.wos-file-dialog .fd-crumb', { hasText: 'Music' }).click();
+await row('Odd').dblclick();
 await sleep(300);
 const odd = await page.evaluate((name) => ({
-    shown: [...document.querySelectorAll('.wa-item .wa-name')].some(n => n.textContent === name),
-    img: !!document.querySelector('.wa-picker img'),
+    shown: [...document.querySelectorAll('.wos-file-dialog .fd-row-name')].some(n => n.textContent === name),
+    img: !!document.querySelector('.wos-file-dialog img'),
     ran: window.__waXss === 1,
 }), XSS_NAME);
 check('a file name with markup shows as text and runs nothing', odd.shown && !odd.img && !odd.ran, JSON.stringify(odd));
 
 // Light mode follows the desktop's appearance.
-await page.locator('.wa-crumb', { hasText: 'Music' }).click();
-await page.locator('.wa-item', { hasText: 'Webamp Test' }).click();
+await page.locator('.wos-file-dialog .fd-crumb', { hasText: 'Music' }).click();
 await page.evaluate(() => window.platform.host.callCommand('set-appearance-mode', 'light'));
 await sleep(500);
-const light = await page.evaluate(() => getComputedStyle(document.querySelector('.wa-item .wa-name')).color);
-check('the picker follows light mode (dark text)', /rgba?\(0, 0, 0/.test(light), light);
+const light = await page.evaluate(() => getComputedStyle(document.querySelector('.wos-file-dialog .fd-row-name')).color);
+check('the dialog follows light mode (dark text)', /rgba?\(0, 0, 0/.test(light) || /rgba?\(([0-5]?\d), \1, \1/.test(light), light);
 await page.screenshot({ path: `${SHOTS}/webamp-picker-light.png` });
-await page.locator('.wa-btn', { hasText: 'Cancel' }).click();
-await sleep(300);
-check('Cancel closes the picker', await page.locator('.wa-picker').count() === 0);
+
+// A picked folder plays everything in it: its own files first, then its subfolders'.
+await row('Webamp Test').click();
+await page.locator('.wos-file-dialog [data-action="confirm"]').click();
+const s7b = await until(async () => { const s = await state(); return s && s.names.length === 4 && s.names[0] === '01 - Alpha' ? s : null; }, 8000);
+check('a picked folder plays its audio files in order', !!s7b && JSON.stringify(s7b.names) === JSON.stringify(['01 - Alpha', '02 - Beta', '10 - Gamma', '01 - Delta']), JSON.stringify(s7b?.names || (await state())?.names));
+check('the dialog closes after a folder pick', await waitFileDialogClosed(page));
+await page.evaluate(() => window.platform.host.callCommand('set-appearance-mode', 'dark'));
 
 // ── Closed and reopened from Files ─────────────────────────────────────────────────────────
 await page.evaluate(() => window.webamp.close());

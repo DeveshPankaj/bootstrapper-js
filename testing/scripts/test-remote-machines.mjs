@@ -19,6 +19,7 @@ import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { ensureApp } from './security/lib/harness.mjs';
 import { startFakeBridge } from './lib/fake-ssh-bridge.mjs';
+import { waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
 const OUT = 'testing/screenshots/glass-ui';
@@ -329,25 +330,27 @@ try {
   ]);
   check('Download hands the file to the browser', download?.suggestedFilename() === 'hello.txt', download?.suggestedFilename());
   await click('button[aria-label="Save hello.txt to Files"]');
-  await until(() => modals());
-  check('Save to Files picks a folder', /Save “hello\.txt” to…/.test(await modalTitle()), await modalTitle());
-  await f.locator('.modal button', { hasText: 'New Folder…' }).click({ force: true });
-  await until(async () => (await modals()) === 2);
-  await f.locator('#modals .overlay:last-child input').fill('rm-test');
-  await press('Enter');
-  await until(async () => (await modals()) === 1 && /rm-test/.test(await text('.modal .hint')));
-  await modalButton('Save here');
+  const saveMode = await waitForFileDialog(page);
+  const saveTitle = await page.evaluate(() => document.querySelector('.wos-file-dialog h2')?.textContent);
+  check('Save to Files picks a folder in the system file dialog', saveMode === 'folder' && /Save “hello\.txt” to…/.test(saveTitle), `${saveMode} ${saveTitle}`);
+  await page.locator('.wos-file-dialog [data-action="new-folder"]').click();
+  await page.locator('.wos-file-dialog .fd-new-name').fill('rm-test');
+  await page.locator('.wos-file-dialog .fd-new-name').press('Enter');
+  await until(() => page.locator('.wos-file-dialog .fd-row.selected[data-path="/home/user1/rm-test"]').count());
+  check('its button says Save here', (await page.locator('.wos-file-dialog [data-action="confirm"]').textContent()) === 'Save here');
+  await page.locator('.wos-file-dialog [data-action="confirm"]').click();
+  await waitFileDialogClosed(page);
   check('saved into the OS’s Files', (await until(async () => (await vfs.read('/home/user1/rm-test/hello.txt')) === 'hello two\n')) === true);
   check('with a Show action in the toast', !!(await until(() => f.locator('#toasts .toast button', { hasText: 'Show' }).count())));
   await vfs.write('/home/user1/rm-test/from-vfs.txt', 'from the vfs\n');
   await f.locator('#main .bar button', { hasText: 'Upload' }).click({ force: true });
   await until(() => count('.menu'));
   await menuPick('From Files…');
-  await until(() => modals());
-  await f.locator('.modal .li', { hasText: 'rm-test' }).click({ force: true });
-  await until(() => f.locator('.modal input[aria-label="Choose from-vfs.txt"]').count());
-  await f.locator('.modal input[aria-label="Choose from-vfs.txt"]').click({ force: true });
-  await modalButton('Copy');
+  await waitForFileDialog(page);
+  await page.locator('.wos-file-dialog .fd-row[data-path="/home/user1/rm-test"]').dblclick();
+  await page.locator('.wos-file-dialog .fd-row[data-path="/home/user1/rm-test/from-vfs.txt"]').click();
+  await page.locator('.wos-file-dialog [data-action="confirm"]').click();
+  await waitFileDialogClosed(page);
   check('Upload → From Files copies to the machine', !!(await until(async () => diskText('/home/demo/from-vfs.txt') === 'from the vfs\n')));
 
   // ── Terminal ──────────────────────────────────────────────────────────────

@@ -447,6 +447,22 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
     Files, SQLite Charts or an installed `markdown-reader`.
   - **Fixed:** `verify-files-dsl`'s App Manager step (found 2026-12-13). Its clicks by coordinates could land
     beside the item while the window was still opening; it clicks in the page now.
+- **2026-12-19** — System file dialog and Markdown 2.0. No invariant changes: the dialog only returns paths,
+  and Markdown renders a parsed tree, never HTML strings.
+  - **File dialog** (`host.showFileDialog`, `src/core/layout/file-dialog.tsx`). It has open, save and folder
+    modes, file types, multiple selection, picking folders, New Folder, a typed path, Replace, and remembers
+    the last folder. It replaces the file browsers of Notepad, Settings, Spreadsheet, SQLite Charts, Bookmarks,
+    Notebook, Webamp, Diff Viewer, Dashboard, Remote Machines and WebRTC, and the XML Viewer's `prompt()`.
+    The XML Viewer gained Open (⌘O). D5's per-file grants (the powerbox) can build on it later.
+  - **Markdown** (`markdown-reader` 2.0): the compiled viewer's features, rebuilt. A parser in the app
+    (`markdown.js`, no CDN), glass and light/dark, an outline, links between documents, local images, code
+    highlighting, Edit in Notepad, and it follows the file. `md-renderer.html` is gone.
+  - **Registry:** the changed apps' versions are bumped, so App Manager offers the update.
+  - **Tests:** `test-file-dialog.mjs`, `test-markdown-reader.mjs` and `testing/unit/markdown-reader.test.ts`
+    are new. The apps' tests drive the dialog through `testing/scripts/lib/file-dialog.mjs`.
+    `verify-viewers-dashboard` and `test-xss` check APP-13 in the dialog now.
+  - **Fixed:** `test-webrtc-refresh-mute`, `test-webrtc-whiteboard` and `test-webrtc-listen` install WebRTC
+    Chat on each peer first; they had stopped working at the default-apps change.
 
 ---
 

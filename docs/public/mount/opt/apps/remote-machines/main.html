@@ -1701,65 +1701,15 @@ async function uploadFromVfs(c) {
   if (picked?.length) uploadVfsPaths(c, picked, stateOf(c).files.path);
 }
 
-// ── VFS pickers ──
-function vfsEntries(path) {
-  const out = [];
-  try { for (const n of FS.readdirSync(path)) { try { const l = FS.lstatSync(joinPath(path, n)); if (l.isSymbolicLink()) continue; out.push({ n, d: l.isDirectory(), s: l.size }); } catch (_) {} } } catch (_) {}
-  return out.sort((a, b) => (b.d - a.d) || a.n.localeCompare(b.n, undefined, { numeric: true, sensitivity: 'base' }));
-}
-function vfsCrumbs(path, go) {
-  const parts = path.split('/').filter(Boolean);
-  const el = h('div', { class: 'crumbs' }, h('button', { type: 'button', onclick: () => go('/') }, '/'), parts.map((p, i) => [h('span', { class: 'sep' }, '›'), h('button', { type: 'button', onclick: () => go('/' + parts.slice(0, i + 1).join('/')) }, p)]));
-  requestAnimationFrame(() => { el.scrollLeft = el.scrollWidth; });
-  return el;
-}
+// ── VFS pickers: the system file dialog, over this window ──
 function pickVfsFolder({ title, buttonLabel, start }) {
-  return new Promise((resolve) => {
-    let path = start || '/home/user1', done = false;
-    const finish = (v) => { if (done) return; done = true; m.close(true); resolve(v); };
-    const newDir = async () => {
-      const taken = new Set(vfsEntries(path).map((e) => e.n));
-      let name = 'New folder';
-      for (let i = 2; taken.has(name); i++) name = `New folder ${i}`;
-      const answer = await promptDialog({ title: 'New Folder', label: `In ${path}`, value: name, confirm: 'Create', validate: (v) => nameProblem(v, taken) || (PP().isValidName(cleanName(v)) ? '' : 'That name isn’t allowed.') });
-      if (answer == null) return;
-      try { const p = PP().safeJoin(path, cleanName(answer)); FS.mkdirSync(p); path = p; m.refresh(); }
-      catch (e) { toast(errText(e), 'bad'); }
-    };
-    const m = openModal({ title, width: 520, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => {
-      const go = (p) => { path = p || '/'; m.refresh(); };
-      const dirs = vfsEntries(path).filter((e) => e.d);
-      return [h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('button', { type: 'button', class: 'icon-btn', title: 'Enclosing folder', 'aria-label': 'Up', disabled: path === '/', onclick: () => go(parentOf(path)) }, ic('up', 15)), h('div', { style: { flex: '1', minWidth: '0' } }, vfsCrumbs(path, go))),
-        h('div', { class: 'list', style: { height: '280px', overflowY: 'auto' } },
-          dirs.map((e) => h('div', { class: 'li click', onclick: () => go(joinPath(path, e.n)) }, ic('folder', 16, 'folder'), h('span', { class: 'grow' }, e.n), ic('chevronRight', 13, 'muted'))),
-          !dirs.length ? h('div', { class: 'empty-li' }, 'No folders in here.') : null),
-        h('div', { class: 'row', style: { justifyContent: 'space-between' } },
-          h('button', { type: 'button', class: 'btn sm ghost', onclick: newDir }, ic('folderPlus', 14), 'New Folder…'),
-          h('div', { class: 'row' }, h('span', { class: 'hint', title: path, style: { maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, path), h('button', { type: 'button', class: 'btn primary', onclick: () => finish(path) }, buttonLabel)))];
-    } });
-  });
+  return PLAT.host.showFileDialog({ mode: 'folder', title, start: start || '/home/user1', confirmLabel: buttonLabel, anchor: document.documentElement });
 }
+/** Files and folders (folders are copied with everything in them). Resolves paths, or null. */
 function pickVfsEntries({ title }) {
-  return new Promise((resolve) => {
-    let path = '/home/user1', done = false;
-    const chosen = new Set();
-    const finish = (v) => { if (done) return; done = true; m.close(true); resolve(v); };
-    const m = openModal({ title, width: 560, onClose: () => { if (!done) { done = true; resolve(null); } }, render: () => {
-      const go = (p) => { path = p || '/'; m.refresh(); };
-      const entries = vfsEntries(path);
-      return [h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('button', { type: 'button', class: 'icon-btn', title: 'Enclosing folder', 'aria-label': 'Up', disabled: path === '/', onclick: () => go(parentOf(path)) }, ic('up', 15)), h('div', { style: { flex: '1', minWidth: '0' } }, vfsCrumbs(path, go))),
-        h('div', { class: 'list', style: { height: '300px', overflowY: 'auto' } },
-          entries.map((e) => {
-            const full = joinPath(path, e.n);
-            const box = h('input', { type: 'checkbox', class: 'tick', checked: chosen.has(full), 'aria-label': `Choose ${e.n}`, onclick: (ev) => { ev.stopPropagation(); ev.target.checked ? chosen.add(full) : chosen.delete(full); m.refresh(); } });
-            return h('div', { class: 'li click', onclick: () => (e.d ? go(full) : (chosen.has(full) ? chosen.delete(full) : chosen.add(full), m.refresh())) },
-              box, nodeIcon({ kind: e.d ? 'dir' : 'file', name: e.n }), h('span', { class: 'grow', title: e.n }, e.n), e.d ? null : h('span', { class: 'hint' }, fmtBytes(e.s)));
-          }),
-          !entries.length ? h('div', { class: 'empty-li' }, 'This folder is empty.') : null),
-        h('div', { class: 'row', style: { justifyContent: 'space-between' } },
-          h('span', { class: 'hint' }, chosen.size ? `${chosen.size} chosen · folders are copied with everything in them` : 'Tick files or folders, or open a folder.'),
-          h('button', { type: 'button', class: 'btn primary', disabled: !chosen.size, onclick: () => finish([...chosen]) }, ic('upload', 14), 'Copy'))];
-    } });
+  return PLAT.host.showFileDialog({
+    title, message: 'Choose files or folders. ⌘-click to choose several; folders are copied with everything in them.',
+    start: '/home/user1', multiple: true, folders: true, confirmLabel: 'Copy', anchor: document.documentElement,
   });
 }
 

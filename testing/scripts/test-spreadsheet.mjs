@@ -14,6 +14,7 @@
 // Screenshots: testing/screenshots/glass-ui/spreadsheet-*.png
 // Usage: BASE_URL=http://localhost:8090 node testing/scripts/test-spreadsheet.mjs
 import { chromium } from 'playwright';
+import { chooseInFileDialog, waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
 import { mkdirSync } from 'node:fs';
 import { ensureApp } from './security/lib/harness.mjs';
 
@@ -273,15 +274,15 @@ try {
     // ── Unsaved changes ask before another file opens ────────────────────────
     await f.locator('.ss-scroll').focus();
     await page.keyboard.press(`${MOD}+o`);
-    await until(() => f.locator('.ss-picker-item', { hasText: 'scores.tsv' }).count());
-    await f.locator('.ss-picker-item', { hasText: 'scores.tsv' }).click({ force: true });
+    const openDlg = await page.evaluate(async () => { for (let i = 0; i < 40 && !document.querySelector('.wos-file-dialog'); i++) await new Promise(r => setTimeout(r, 100)); const d = document.querySelector('.wos-file-dialog'); return d && { title: d.querySelector('h2').textContent, types: d.querySelector('.fd-types')?.textContent }; });
+    check('⌘O asks the system file dialog for a CSV / TSV file', openDlg && openDlg.title === 'Open a Spreadsheet' && openDlg.types === 'CSV and TSV files (.csv, .tsv, .tab, .txt)', JSON.stringify(openDlg));
+    await chooseInFileDialog(page, `${DIR}/scores.tsv`);
     const ask = await until(() => f.evaluate(() => document.querySelector('.ss-dialog h2')?.textContent || ''), 3000);
     check('opening another file asks to save the changes', ask === 'Save changes to “sales.csv”?', ask);
     await f.locator('.ss-dialog .ss-btn', { hasText: 'Cancel' }).click({ force: true });
     check('Cancel keeps the sheet', (await text(1, 0)) === 'Northwest');
     await page.keyboard.press(`${MOD}+o`);
-    await until(() => f.locator('.ss-picker-item', { hasText: 'scores.tsv' }).count());
-    await f.locator('.ss-picker-item', { hasText: 'scores.tsv' }).click({ force: true });
+    await chooseInFileDialog(page, `${DIR}/scores.tsv`);
     await until(() => f.locator('.ss-dialog .ss-btn', { hasText: "Don't Save" }).count(), 3000);
     await f.locator('.ss-dialog .ss-btn', { hasText: "Don't Save" }).click({ force: true });
     await until(() => f.evaluate(() => document.querySelector('.ss-doc-name')?.textContent.startsWith('scores.tsv')));
@@ -297,9 +298,9 @@ try {
 
     // ── Big file ──────────────────────────────────────────────────────────────
     await page.keyboard.press(`${MOD}+o`);
-    await until(() => f.locator('.ss-picker-item', { hasText: 'big.csv' }).count());
+    await waitForFileDialog(page);
     const t0 = Date.now();
-    await f.locator('.ss-picker-item', { hasText: 'big.csv' }).click({ force: true });
+    await chooseInFileDialog(page, `${DIR}/big.csv`);
     await until(() => f.evaluate(() => /20,000 rows/.test(document.querySelector('.ss-status')?.textContent || '')));
     const big = await f.evaluate(() => ({ rows: document.querySelectorAll('.ss-row').length, status: document.querySelector('.ss-status').textContent }));
     check('a 20,000-row file opens quickly and renders only the rows in view', big.rows < 80 && Date.now() - t0 < 5000, `${big.rows} rows in the DOM, ${Date.now() - t0} ms`);
@@ -330,30 +331,36 @@ try {
     await typeIn(2, 0, 'Total');
     await typeIn(2, 1, '=SUM(B2:B2)');
     await page.keyboard.press(`${MOD}+s`);
-    await until(() => f.locator('#ss-save-name').count(), 3000);
-    const saveName = await f.locator('#ss-save-name').inputValue();
-    check('Save on a new sheet asks where (Save As)', saveName === 'Untitled.csv', saveName);
+    const saveMode = await waitForFileDialog(page);
+    const saveName = await page.locator('.wos-file-dialog .fd-name').inputValue();
+    check('Save on a new sheet asks where (Save As, the system dialog)', saveMode === 'save' && saveName === 'Untitled.csv', `${saveMode} ${saveName}`);
     await page.screenshot({ path: `${OUT}/spreadsheet-save-as-dark.png` });
-    await f.locator('#ss-save-name').fill('budget');
-    await f.locator('#ss-save-name').press('Enter');
+    await page.locator('.wos-file-dialog .fd-name').fill('budget');
+    await page.locator('.wos-file-dialog .fd-name').press('Enter');
     const budget = await until(() => vfs.read('/home/user1/budget.csv'), 4000);
     check('Save As writes the file (.csv added)', budget === 'Item,Cost\nTea,3.5\nTotal,=SUM(B2:B2)\n', JSON.stringify(budget));
     check('the window now shows that file', (await windows())[0]?.title === 'budget.csv' && /~/.test(await f.locator('.ss-doc-path').textContent()));
+    // Save As goes through the system dialog, which asks before replacing a file.
     const saveAs = async (name) => {
         await f.locator('.ss-icon-btn[aria-label="More"]').click({ force: true });
         await menuClick('Save As');
-        await until(() => f.locator('#ss-save-name').count(), 3000);
-        await f.locator('#ss-save-name').fill(name);
-        await f.locator('.ss-overlay .ss-btn', { hasText: /^Save$/ }).click({ force: true });
+        await waitForFileDialog(page);
+        await page.locator('.wos-file-dialog .fd-name').fill(name);
+        await page.locator('.wos-file-dialog [data-action="confirm"]').click();
         await sleep(200);
-        return f.evaluate(() => document.querySelector('.ss-dialog h2')?.textContent || null);
+        return page.evaluate(() => document.querySelector('.wos-file-dialog .fd-sheet h3')?.textContent || null);
     };
     await typeIn(1, 1, '4');
-    check('Save As under its own name just saves', (await saveAs('budget.csv')) === null && /Tea,4\n/.test(await vfs.read('/home/user1/budget.csv')));
+    const own = await saveAs('budget.csv');
+    await page.locator('.wos-file-dialog [data-action="replace"]').click().catch(() => {});
+    await waitFileDialogClosed(page);
+    check('Save As under its own name saves after Replace', /already exists/.test(own || '') && !!(await until(async () => /Tea,4\n/.test(await vfs.read('/home/user1/budget.csv')), 3000)), own);
     await typeIn(1, 1, '5');
     const replace = await saveAs('other.csv');
-    check('Save As over another file asks to Replace', replace === 'Replace “other.csv”?', replace);
-    await f.locator('.ss-dialog .ss-btn', { hasText: 'Cancel' }).click({ force: true });
+    check('Save As over another file asks to Replace', replace === '“other.csv” already exists. Replace it?', replace);
+    await page.locator('.wos-file-dialog [data-action="keep"]').click();
+    await page.keyboard.press('Escape');
+    await waitFileDialogClosed(page);
     check('…and Cancel leaves that file alone', (await vfs.read('/home/user1/other.csv')) === 'keep,me\n' && (await windows())[0]?.title === 'budget.csv — Edited');
     await page.screenshot({ path: `${OUT}/spreadsheet-new-dark.png` });
 

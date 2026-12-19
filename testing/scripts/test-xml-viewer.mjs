@@ -5,12 +5,14 @@
 //   - collapse / expand all, the tree filter;
 //   - a broken document lists its problems with line and column, and refuses to Format;
 //   - Format and Minify rewrite the text (undoable), Save writes it back;
+//   - Open (⌘O) and Save on an untitled document ask the system file dialog;
 //   - Files' Open with offers it for .xml files, and .xml opens in it by default;
 //   - hostile names and values are text.
 // Screenshots: testing/screenshots/glass-ui/xml-viewer-*.png
 // Usage: BASE_URL=http://localhost:8090 node testing/scripts/test-xml-viewer.mjs
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
+import { chooseInFileDialog, waitForFileDialog, waitFileDialogClosed } from './lib/file-dialog.mjs';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
 const OUT = 'testing/screenshots/glass-ui';
@@ -142,6 +144,32 @@ try {
   await f.locator('[data-action="format"]').click({ force: true });
   check('Format refuses a broken document', (await source(f)) === BAD_XML && /Fix the problems first/.test(await status(f, 'note')));
   await shot('problems');
+  await closeAll();
+
+  // ── Open and Save As: the system file dialog ────────────────────────────────
+  f = await open(undefined);
+  await f.locator('.xv-text').focus();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+o' : 'Control+o');
+  const openDlg = await waitForFileDialog(page);
+  const openInfo = await page.evaluate(() => ({ title: document.querySelector('.wos-file-dialog h2')?.textContent, types: document.querySelector('.wos-file-dialog .fd-types')?.textContent }));
+  check('⌘O asks the system file dialog for an XML file', openDlg === 'open' && openInfo.title === 'Open an XML File' && /^XML files \(\.xml, /.test(openInfo.types), JSON.stringify(openInfo));
+  await chooseInFileDialog(page, GOOD);
+  f = await until(xvFrame, 5000);
+  check('the picked file opens', !!(await until(async () => ((await source(f)) === (await page.evaluate((p) => window.platform.host.getFS().readFileSync(p, 'utf8'), GOOD)) ? true : null), 5000)));
+  await closeAll();
+  f = await open(undefined);
+  await f.locator('.xv-text').fill('<note>new</note>');
+  await f.locator('[data-action="save"]').click({ force: true });
+  const saveDlg = await waitForFileDialog(page);
+  const suggested = await page.locator('.wos-file-dialog .fd-name').inputValue();
+  check('Save on an untitled document asks where, in the system file dialog', saveDlg === 'save' && suggested === 'untitled.xml', `${saveDlg} ${suggested}`);
+  await page.locator('.wos-file-dialog .fd-filter').fill(DIR);
+  await page.locator('.wos-file-dialog .fd-filter').press('Enter');
+  await page.locator('.wos-file-dialog .fd-name').fill('made');
+  await page.locator('.wos-file-dialog .fd-name').press('Enter');
+  await waitFileDialogClosed(page);
+  const made = await until(() => page.evaluate((p) => { try { return window.platform.host.getFS().readFileSync(p, 'utf8'); } catch (_) { return null; } }, `${DIR}/made.xml`), 5000);
+  check('…and writes it, adding .xml', made === '<note>new</note>', made);
   await closeAll();
 
   // ── Files: .xml opens in the viewer; Open with lists it ─────────────────────
