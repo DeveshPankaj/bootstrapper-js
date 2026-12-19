@@ -37,6 +37,8 @@ await context.route('**/registry.json', async (route) => {
   await route.fulfill({ response: res, body: JSON.stringify(data), headers: { ...res.headers(), 'content-type': 'application/json' } });
 });
 const page = await bootReady(context);
+// Markdown is a registry app now (the compiled viewer is gone): it's what "Open with › Markdown" checks.
+await installApp(page, 'markdown-reader');
 const dialogs = installDialogs(page);
 const pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(String(e.stack || e.message).split('\n').slice(0, 4).join(' ⟵ ')));
@@ -44,7 +46,6 @@ page.on('pageerror', (e) => pageErrors.push(String(e.stack || e.message).split('
 const pwned = () => page.evaluate(() => window.top.__pwnedDsl);
 const ran = () => page.evaluate(() => window.top.__ranScript || 0);
 const spies = () => getSpies(page);
-const lastOpen = async () => (await spies()).openWindow.at(-1);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Every step starts from one fresh window, so a window opened by an earlier step (Notepad, …)
@@ -71,7 +72,8 @@ const menuAction = async (cmd, name, title) => {
   await rightClick(f, name);
   const clicked = await clickMenu(page, title);
   await sleep(350);
-  return { clicked, open: await lastOpen() };
+  const opens = (await spies()).openWindow;
+  return { clicked, open: opens.at(-1), first: opens[0] };
 };
 
 try {
@@ -102,7 +104,8 @@ try {
   r = await menuAction('explorer', H2, 'Compare with…');
   check('explorer Compare with…: openWindow(ui.diff, path, "")', same(r.open, ['ui.diff', `${DIR}/${H2}`, '']), JSON.stringify(r.open));
   r = await menuAction('explorer', HMD, 'Markdown');
-  check('explorer Open with › Markdown (group child): openWindow(ui.markdown, path)', same(r.open, ['ui.markdown', `${DIR}/${HMD}`]), JSON.stringify(r));
+  // markdown-reader then opens md-renderer.html itself, so the menu's call is the first one.
+  check('explorer Open with › Markdown (group child): openWindow(ui.markdown, path)', same(r.first, ['ui.markdown', `${DIR}/${HMD}`]), JSON.stringify(r));
   r = await menuAction('explorer', H2, 'Open');
   check('explorer Open: openWindow(ui.iframe, path)', same(r.open, ['ui.iframe', `${DIR}/${H2}`]), JSON.stringify(r.open));
   check('explorer Edit/Compare/Open with/Open: no code ran', (await pwned()) === undefined);
@@ -252,9 +255,11 @@ try {
   await resetSpies(page);
   await page.evaluate(() => window.platform.host.openWindow('ui.pkg-manager', 'Task Manager'));
   const pm = await findFrame(page, '.pkg-root .pkg-nav-item:has-text("Installed")');
-  await pm.locator('.pkg-nav-item', { hasText: 'Installed' }).click({ force: true });
+  // element.click() in the page: a click by coordinates can land beside the item while the window
+  // is still opening.
+  await pm.locator('.pkg-nav-item', { hasText: 'Installed' }).evaluate((el) => el.click());
   const pm2 = await findFrame(page, '.pkg-list-row:has-text("Task Manager")');
-  await pm2.locator('.pkg-list-row', { hasText: 'Task Manager' }).locator('button', { hasText: 'Open' }).click({ force: true });
+  await pm2.locator('.pkg-list-row', { hasText: 'Task Manager' }).locator('button', { hasText: 'Open' }).evaluate((el) => el.click());
   await sleep(500);
   check('pkg-manager Open: openWindow(ui.task-manager)', (await spies()).openWindow.some((c) => c[0] === 'ui.task-manager' && c.length === 1), JSON.stringify((await spies()).openWindow));
   await closeAllWindows(page);

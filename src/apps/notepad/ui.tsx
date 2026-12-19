@@ -1,5 +1,5 @@
 // Small shared pieces: icons, file-type icons, dialogs (confirm, folder picker, save as).
-import { React } from './react'
+import React from 'react'
 import { FileIcon, HOME, baseName, dirName, fileIcon, isValidName, joinPath, tildify } from './model'
 import { listFolder } from './vfs'
 import type { Appearance } from '@shared/index'

@@ -102,16 +102,16 @@ try {
     // ── An old install: folder without app.json, metadata in installed.json ──
     await page.evaluate(async () => {
         const fs = window.fs;
-        fs.mkdirSync('/opt/apps/colleps');
-        fs.writeFileSync('/opt/apps/colleps/main.js', await (await fetch('/public/mount/opt/apps/colleps/main.js')).text());
+        fs.mkdirSync('/opt/apps/diff-viewer');
+        fs.writeFileSync('/opt/apps/diff-viewer/main.js', await (await fetch('/public/mount/opt/apps/diff-viewer/main.js')).text());
         const snap = JSON.parse(fs.readFileSync('/etc/pkg/installed.json', 'utf8'));
-        snap.push({ id: 'colleps', name: 'Colleps (old)', version: '0.9.0', appDir: '/opt/apps/colleps', mainFile: '/opt/apps/colleps/main.js', commandName: 'ui.colleps' });
+        snap.push({ id: 'diff-viewer', name: 'Diff Viewer (old)', version: '0.9.0', appDir: '/opt/apps/diff-viewer', mainFile: '/opt/apps/diff-viewer/main.js', commandName: 'ui.diff' });
         fs.writeFileSync('/etc/pkg/installed.json', JSON.stringify(snap));
     });
     await reboot();
-    const migrated = await page.evaluate(() => { try { return JSON.parse(window.fs.readFileSync('/opt/apps/colleps/app.json', 'utf8')); } catch (_) { return null; } });
-    check('an old install gets an app.json from its record', !!migrated && migrated.version === '0.9.0' && migrated.name === 'Colleps (old)', JSON.stringify(migrated));
-    check('and loads', await has('ui.colleps'));
+    const migrated = await page.evaluate(() => { try { return JSON.parse(window.fs.readFileSync('/opt/apps/diff-viewer/app.json', 'utf8')); } catch (_) { return null; } });
+    check('an old install gets an app.json from its record', !!migrated && migrated.version === '0.9.0' && migrated.name === 'Diff Viewer (old)', JSON.stringify(migrated));
+    check('and loads', await has('ui.diff'));
 
     // ── A manifest can't point outside its folder ──
     await page.evaluate(() => {

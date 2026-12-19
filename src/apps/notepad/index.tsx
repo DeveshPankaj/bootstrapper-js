@@ -7,11 +7,10 @@
 import { Platform, UICallbackProps } from '@shared/index'
 import { FileType } from '@shared/types'
 import { followAppearance } from '@shared/glass'
-import type _React from 'react'
-import type { createRoot as _createRoot } from 'react-dom/client'
-import { React, createRoot, setReact } from './react'
+import React from 'react'
+import { createRoot } from 'react-dom/client'
 import { NOTEPAD_CSS } from './styles'
-import { App, Launch } from './app'
+import { App, Launch, LiveWindow, liveWindows } from './app'
 
 const platform: Platform = window.platform
 
@@ -31,10 +30,6 @@ const toLaunch = (fs: any, target: unknown): Launch => {
 }
 
 platform.host.registerCommand('ui.notepad', (body: HTMLBodyElement, props: UICallbackProps, target?: FileType | string) => {
-    setReact(
-        platform.getService('React') as typeof _React,
-        (platform.getService('ReactDOM') as { createRoot: typeof _createRoot }).createRoot,
-    )
     const fs = platform.host.getFS()
     const doc = body.ownerDocument
     const win = doc.defaultView!
@@ -69,4 +64,33 @@ platform.host.registerCommand('ui.notepad', (body: HTMLBodyElement, props: UICal
     const root = createRoot(container)
     root.render(<App platform={platform} props={props} win={win} launch={launch} />)
     props.onDestroy(() => { setTimeout(() => root.unmount(), 0) })
-}, { icon: 'edit_note', title: 'Notepad', fullScreen: false, fileExtensions: ['*'] })
+}, { icon: 'edit_note', title: 'Notepad', fullScreen: false, fileExtensions: ['*'], reuseWindow: (target?: FileType | string) => reuseWindow(target) })
+
+// Opening Notepad when it's already open uses the window you were working in, like an
+// editor does (the window manager brings it to the front; src/core/window-manager.ts):
+// - a file: the window that has it open, else the one whose folder holds it, else the
+//   last active one, as a new tab;
+// - a folder: the window that has it open, else the last active window if it's empty;
+//   otherwise a new window;
+// - nothing: the last active window.
+// "New Window" (and host.openNewWindow) always opens another one.
+const reuseWindow = (target: unknown): number | undefined => {
+    for (const w of liveWindows) if (!w.attached()) liveWindows.delete(w)
+    const open = [...liveWindows].sort((a, b) => b.lastActive - a.lastActive)
+    if (!open.length) return undefined
+    const launch = toLaunch(platform.host.getFS(), target)
+    const within = (dir: string | null, path: string) => {
+        try { return !!dir && platform.host.pathPolicy.isInside(dir, path) } catch (_) { return false }
+    }
+    let w: LiveWindow | undefined
+    if (launch.kind === 'file') {
+        w = open.find(x => x.has(launch.path)) || open.find(x => within(x.workspace(), launch.path)) || open[0]
+    } else if (launch.kind === 'folder') {
+        w = open.find(x => x.workspace() === launch.path) || (open[0].isEmpty() ? open[0] : undefined)
+    } else {
+        w = open[0]
+    }
+    if (!w) return undefined
+    if (launch.kind !== 'folder' || w.workspace() !== launch.path) w.open(launch)
+    return w.pid
+}

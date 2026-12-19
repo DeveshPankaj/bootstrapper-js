@@ -45,7 +45,7 @@ export async function bootReady(context, opts) {
   const ok = await pollFor(() => page.evaluate(() => {
     const h = window.platform && window.platform.host;
     return !!(h && typeof h.getService('001-core.layout', 'open-window') === 'function'
-      && h.getCommand('ui.audioplayer') && h.getCommand('ui.imageviewer') && h.getCommand('ui.colleps'));
+      && h.getCommand('ui.audioplayer') && h.getCommand('ui.imageviewer') && h.getCommand('ui.sqlite-charts'));
   }), 90000, 500);
   if (!ok) throw new Error('OS booted but the layout / core apps did not register in time');
   await sleep(500);

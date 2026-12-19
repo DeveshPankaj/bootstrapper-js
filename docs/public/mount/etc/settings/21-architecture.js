@@ -305,14 +305,13 @@ const NODES = [
     ],
   },
   {
-    id: 'file-explorer', label: 'File Explorer', sub: 'two parallel implementations',
+    id: 'file-explorer', label: 'Files', sub: 'the built-in file manager',
     icon: 'folder', color: '#e63946',
     x: 30, y: 860, w: 165, h: 70,
     info: [
-      { k: "main.js → registerCommand('explorer')", v: 'VFS-script implementation at /opt/apps/file-explorer' },
-      { k: "index.tsx → registerCommand('ui.file-explorer')", v: 'Bundled TS/React implementation, kept in sync by hand' },
-      { k: 'ListDirConponent (main.js)', v: 'Deliberate typo — keeps the two copies visually distinguishable' },
-      { k: 'ListDirComponent (index.tsx)', v: 'Correctly spelled counterpart in the bundled implementation' },
+      { k: "main.js → registerCommand('explorer')", v: 'The app at /opt/apps/file-explorer, loaded first by the app loader' },
+      { k: 'meta.fileManager: true', v: 'Listed in Settings › Managers; another installed file manager can be the default' },
+      { k: 'host.getFileManager()', v: "Where folders open: the default from /etc/managers.json while installed, else 'explorer'" },
       { k: 'DetailsPanel({ paths })', v: 'Stat/size/thumbnail panel for selection; multi-select summary',
         children: [
           { k: 'DETAILS_PREVIEW_EXTS', v: 'png/jpg/jpeg/gif/webp/svg/bmp/ico/avif get a thumbnail' },

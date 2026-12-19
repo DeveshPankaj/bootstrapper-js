@@ -8,7 +8,7 @@ const INITD_PATH = '/.initd.run'
 // Known apps that can be auto-launched on boot. Only installed ones are listed
 // (plus any already enabled, so they can be turned off).
 const KNOWN_APPS = [
-  { name: 'ui.file-explorer', label: 'File Explorer', icon: 'folder_open' },
+  { name: 'explorer', label: 'Files', icon: 'folder_open' },
   { name: 'ui.terminal', label: 'Terminal', icon: 'terminal' },
   { name: 'ui.settings', label: 'Settings', icon: 'settings' },
   { name: 'ui.notepad', label: 'Notepad', icon: 'edit_note' },

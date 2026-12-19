@@ -89,7 +89,7 @@ Accessed as `platform.host`. The Host is a singleton shared by all Platform inst
 
 #### `platform.host.registerCommand(name, callback, meta?)` → `{ remove() }`
 
-Register a named command. New registrations are **prepended** to the command list, so the most-recently-registered command with a given name wins (intentional shadowing — used for the `'explorer'` fallback). A console warning is emitted if a command with the same name is already registered.
+Register a named command. New registrations are **prepended** to the command list, so the most-recently-registered command with a given name wins. A name belongs to whoever registered it first: another owner can't replace it unless that registration has `meta.fallback: true` (audit KRN-10). A console warning is emitted if a command with the same name is already registered.
 
 ```javascript
 const { remove } = platform.host.registerCommand('my-command', (arg1, arg2) => {
@@ -100,11 +100,20 @@ const { remove } = platform.host.registerCommand('my-command', (arg1, arg2) => {
 remove();
 ```
 
-The `meta` object is stored on the command and used by the window manager (e.g. `meta.icon`, `meta.title`, `meta.fullScreen`).
+The `meta` object is stored on the command and used by the window manager and the shell:
+
+| Key | Meaning |
+|---|---|
+| `icon`, `title`, `fullScreen` | The window's icon, title and starting size. |
+| `fileExtensions` | File types the app opens (Open with, and the default for types without a system handler). |
+| `urlPatterns` | Web links the app can open ("Open in …"). |
+| `deepLink` | Reachable from `#open=` and `?app=` links. |
+| `fileManager: true` | A file manager, listed in Settings › Managers (see `getFileManager`). |
+| `reuseWindow(...args)` | Called before a new window opens; return the pid of one of this app's open windows that took the request (it's brought to the front), or nothing to open a new window. Notepad uses it. |
 
 #### `platform.host.getCommand(name)` → `Command | undefined`
 
-Look up a command by name. Uses `.find()` on the prepended list, so returns the most recently registered one.
+Look up a command by name. Uses `.find()` on the prepended list, so returns the most recently registered one. A retired name (`ui.file-explorer`) returns the command that replaced it (`explorer`).
 
 ```javascript
 const cmd = platform.host.getCommand('ui.notepad');
@@ -120,6 +129,14 @@ platform.host.callCommand('notify', { title: 'Hello', body: 'World' });
 platform.host.callCommand('set-layout', 'classic');
 platform.host.callCommand('process.kill', 42);
 ```
+
+#### `platform.host.openWindow(name, ...args)` / `platform.host.openNewWindow(name, ...args)`
+
+Open an app's window; arguments travel as values. `openWindow` lets an app with `meta.reuseWindow` take the request into a window it has open, and sends `explorer` with a folder to the default file manager. `openNewWindow` always opens a new window. Both wait for the command if a background bundle or app is still loading.
+
+#### `platform.host.getFileManager()` → `string` / `platform.host.getFileManagers()`
+
+The command that opens folders: the file manager picked in Settings › Managers (`fileManager` in `/etc/managers.json`) while it's installed and declares `fileManager: true`, else `'explorer'` (Files). `getFileManagers()` lists `{ name, title, icon }` for every file manager.
 
 ### Widget methods
 
@@ -337,7 +354,7 @@ platform.userPref.setWallpaper('/(sw)/home/user1/photos/bg.jpg');
 // /opt/apps/file-explorer/main.js (loaded as a CORE_APP by pkg-manager/loader.js)
 const { remove } = platform.host.registerCommand('explorer', (body, props, path) => {
   // render file explorer into body
-}, { icon: 'folder', title: 'Files' });
+}, { icon: 'folder', title: 'Files', fileManager: true });
 ```
 
 ### Cross-module service lookup

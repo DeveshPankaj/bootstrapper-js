@@ -16,6 +16,9 @@
 //   - hot exit: unsaved edits survive the window closing and come back with the workspace;
 //   - a file opened on its own shows the recent folder it lives in;
 //   - file names are text (a hostile name runs nothing);
+//   - one window for files: another file opens as a tab of the open window (the one that
+//     has it, or whose folder holds it), a folder that's open is brought to the front,
+//     and New Window (host.openNewWindow) always opens another;
 //   - Files offers "Open in Notepad" for folders.
 // Screenshots: testing/screenshots/glass-ui/notepad-*.png
 // Usage: BASE_URL=http://localhost:8090 node testing/scripts/test-notepad.mjs
@@ -287,8 +290,12 @@ try {
   // ── Context menu, Open With, title actions ───────────────────────────────────
   let items = await rightClick(row('index.html'));
   check('the file menu is drawn by the desktop', !!items && items.includes('Open') && items.includes('Open With') && items.includes('Copy Path') && items.includes('Rename…'), JSON.stringify(items));
-  await page.locator('.contextmenu button', { hasText: /^Open With$/ }).first().hover({ force: true });
-  const withApps = await until(() => page.evaluate(() => { const fl = document.querySelector('.contextmenu .ctx-flyout'); return fl ? [...fl.querySelectorAll('button')].map((b) => b.textContent.trim()) : null; }), 4000);
+  const openWith = page.locator('.contextmenu button', { hasText: /^Open With$/ }).first();
+  const flyout = () => page.evaluate(() => { const fl = document.querySelector('.contextmenu .ctx-flyout'); return fl ? [...fl.querySelectorAll('button')].map((b) => b.textContent.trim()) : null; });
+  await openWith.hover({ force: true });
+  // The hover is aimed by coordinates, and the menu can still be moving into place: a click opens it too.
+  let withApps = await until(flyout, 1500);
+  if (!withApps) { await openWith.evaluate((el) => el.click()); withApps = await until(flyout, 4000); }
   check('Open With lists other apps for the file', !!withApps && withApps.some((t) => t.includes('(default)')) && withApps.includes('Browser') && !withApps.some((t) => /Notepad/.test(t)), JSON.stringify(withApps));
   await shot('menu-dark');
   await closeMenu();
@@ -376,6 +383,32 @@ try {
   await typeInEditor('made');
   await key(`${MOD}+s`);
   check('and Save creates it', (await vfs.read('/tmp/np-new/brand-new.txt')) === 'made');
+  await closeAll();
+
+  // ── One window for files (meta.reuseWindow) ─────────────────────────────────
+  const npWindows = () => page.evaluate(() => [...document.querySelectorAll('.window[data-name="ui.notepad"]')].map((w) => {
+    const s = w.querySelector('iframe')?.contentWindow?.__notepad?.snapshot();
+    return { pid: Number(w.dataset.pid), top: w.classList.contains('top'), ws: s?.ws ?? null, active: s?.active ?? null, tabs: (s?.tabs || []).map((t) => t.id) };
+  }));
+  await open(`${WS}/src/deep/x.py`);
+  let wins = await until(async () => { const w = await npWindows(); return w.length === 1 && w[0].tabs.length ? w : null; });
+  const first = wins?.[0]?.pid;
+  await page.evaluate((p) => window.platform.host.openWindow('ui.notepad', p), `${WS}/README.md`);
+  wins = await until(async () => { const w = await npWindows(); return w.length === 1 && w[0].active === `${WS}/README.md` ? w : null; });
+  check('opening another file uses the open window, as a new tab', !!wins && wins[0].tabs.includes(`${WS}/src/deep/x.py`), JSON.stringify(await npWindows()));
+  await page.evaluate(() => window.platform.host.openNewWindow('ui.notepad', '/tmp/np-new/brand-new.txt'));
+  wins = await until(async () => { const w = await npWindows(); return w.length === 2 && w.every((x) => x.tabs.length) ? w : null; });
+  check('openNewWindow (Notepad\'s New Window) always opens another', !!wins, JSON.stringify(await npWindows()));
+  await page.evaluate((p) => window.platform.host.openWindow('ui.notepad', p), `${WS}/README.md`);
+  wins = await until(async () => { const w = await npWindows(); return w.length === 2 && w.find((x) => x.pid === first)?.top ? w : null; });
+  check('a file that is open already brings its window to the front', !!wins, JSON.stringify(await npWindows()));
+  await page.evaluate((p) => window.platform.host.openWindow('ui.notepad', p), WS);
+  await sleep(800);
+  wins = await npWindows();
+  check('a folder that is open already brings its window to the front', wins.length === 2 && !!wins.find((x) => x.pid === first)?.top, JSON.stringify(wins));
+  await page.evaluate(() => window.platform.host.openWindow('ui.notepad', '/tmp/np-new'));
+  wins = await until(async () => { const w = await npWindows(); return w.length === 3 && w.some((x) => x.ws === '/tmp/np-new') ? w : null; });
+  check('another folder opens a new window when no window is empty', !!wins && wins.some((x) => x.ws === '/tmp/np-new'), JSON.stringify(await npWindows()));
   await closeAll();
 
   // ── Files: Open in Notepad for folders ───────────────────────────────────────

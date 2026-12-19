@@ -3,8 +3,12 @@ import { removeRecursive, VFS, readJsonFile, writeJsonFile } from "@shared/fs-ut
 import { KEYBINDINGS_FILE, WIDGETS_DIR } from "@shared/constants";
 import { BehaviorSubject, Subject } from "rxjs";
 import { Module, modules } from "./modules/modules";
+// The one UI library copy: registered below as the 'React' / 'ReactDOM' services, which
+// every other bundle (src/shared/react-shim.js) and every vfs app uses. webpack.config.js
+// can point these imports at Preact instead.
 import React from "react";
-import { createRoot } from "react-dom/client";
+import * as ReactDOM from "react-dom";
+import * as ReactDOMClient from "react-dom/client";
 import * as utils from '@shared/utils'
 import { DESKTOP_CONTAINER_CLASS, WINDOWS_CONTAINER_CLASS } from './core/window-manager'
 import { startCronScheduler } from './core/cron'
@@ -13,6 +17,7 @@ import { startSystemd, startUnit, stopUnit, restartUnit, enableUnit, disableUnit
 import { initIpc } from './core/ipc'
 
 // The one copy of Babel standalone: Host.execString / Platform.require transpile vfs code with it.
+// webpack splits it into babel.bundle.js (cached across kernel deploys); src/index.ts loads both.
 provideBabel(require('./shared/babel.js'));
 
 class WindowService {
@@ -202,7 +207,7 @@ try { startAppearance(host) } catch (err) { console.error('[appearance] failed t
 platform.register('utils', utils)
 platform.register('window-manager', { DESKTOP_CONTAINER_CLASS, WINDOWS_CONTAINER_CLASS })
 platform.register('React', React)
-platform.register('ReactDOM', { createRoot })
+platform.register('ReactDOM', { ...ReactDOM, ...ReactDOMClient })
 
 // Init App
 platform.host.registerCommand('core.add-module', (namespace: string, mod: Module) => {
@@ -514,28 +519,10 @@ platform.host.registerCommand('ui.settings', (body: any, props: any, initialSect
     platform.host.getCommand('ui.iframe')?.exec(body, props, '/opt/apps/settings/main.html', initialSection)
 }, { icon: 'settings', title: 'Settings' })
 
-// Fallback 'explorer' command, delegating to the compiled ui.file-explorer module.
-// Registered with `fallback: true`: it is the one registration another owner
-// (file-explorer/main.js) may replace (audit KRN-10, decisions.md D9).
-// docs/public/mount/opt/apps/file-explorer/main.js registers the real 'explorer'
-// command when pkg-manager/loader.js loads it as a CORE_APP (prepended, so it takes
-// precedence). This fallback handles two cases:
-// 1. The brief window before that loads, or a stale/missing legacy copy from an old
-//    LocalStorage-backend fs (see CLAUDE.md's Storage backend switch gotcha) — ensures
-//    'explorer' always resolves.
-// 2. Called with no args (e.g. from a keybinding or Spotlight) — routes through
-//    open-window so the window manager sets up body/props correctly.
-// There is one file explorer. A `default_explorer` left in /user-preferences.json by the
-// retired Settings › Apps choice is ignored (that file is writable by any app, so it must
-// never route folder opens to another command: audit KRN-10).
-platform.host.registerCommand('explorer', (...args: unknown[]) => {
-    if (!args.length || args[0] == null) {
-        platform.host.openWindow('explorer')
-        return
-    }
-    const fileExplorer = platform.host.getCommand('ui.file-explorer')!
-    return fileExplorer.exec(...args)
-}, { icon: 'folder', title: 'Files', fallback: true })
+// There is no compiled file explorer: 'explorer' is Files (opt/apps/file-explorer/main.js),
+// which pkg-manager/loader.js loads first. Until then, host.openWindow('explorer', …)
+// waits for startup (setStartupPending). Folders open in the default file manager
+// (host.getFileManager, Settings › Managers).
 
 
 // `service('root', 'fs')('rm' | 'rmdir', ...paths)`: 'rm' unlinks files (it can't remove a

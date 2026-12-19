@@ -14,7 +14,7 @@ import type { IpcFramePolicy } from '../../kernel/ipc-bus'
 import { LayoutManager } from '../../system/layout-manager'
 import { DesktopManager } from '../../system/desktop-manager'
 import { FileType } from '../../shared/types'
-import { ListDirComponent } from '../../apps/file-explorer/desktop'
+import { ListDirComponent } from './desktop-fallback'
 import { Header } from './header'
 import { RESET_CSS, MATERIAL_SYMBOLS_CSS } from './styles/base'
 import { layoutCss } from './styles/layout'
@@ -1212,16 +1212,29 @@ export const render = (container: HTMLElement) => {
 
     const windowManager = new WindowManager(contentRef)
 
-    // Returns the new window's handle ({ pid, maximize }); host.openWindow passes it on.
-    const onCommandClick = (command: Command, ...args: unknown[]) => {
-        return windowManager.createWindow(command.name, ...args)
+    // Every window opens here (host.openWindow and the DSL's `open-window` service), which
+    // returns the window's handle ({ pid, maximize }); host.openWindow passes it on.
+    // - Folders: `explorer` with a folder goes to the default file manager (Settings ›
+    //   Managers; host.getFileManager), so every "open this folder" follows that choice.
+    //   Without one it is Files itself (the app icon).
+    // - An app with `meta.reuseWindow` may take the request into a window it has open.
+    const resolveOpen = (command: Command, args: unknown[]): Command => {
+        if (command.name !== 'explorer' || args[0] == null) return command
+        const chosen = platform.host.getFileManager()
+        return (chosen !== command.name && platform.host.getCommand(chosen)) || command
     }
+    const onCommandClick = (command: Command, ...args: unknown[]) => {
+        const target = resolveOpen(command, args)
+        return windowManager.reuseWindow(target.name, ...args) ?? windowManager.createWindow(target.name, ...args)
+    }
+    const onNewWindowClick = (command: Command, ...args: unknown[]) =>
+        windowManager.createWindow(resolveOpen(command, args).name, ...args)
 
     // Bridge WM handlers onto platform.window (the main window) so the remote
     // bundle's IPC listener — which runs in a different module instance — can
     // serve wm.getWindows / wm.toggleWindow requests from sandboxed dock iframes.
     const DEFAULT_ICON: Record<string, string> = {
-      'explorer': 'folder', 'ui.file-explorer': 'folder',
+      'explorer': 'folder',
       'ui.notepad': 'edit_note',
       'ui.task-manager': 'monitoring',
       'ui.terminal': 'terminal', 'ui.settings': 'settings',
@@ -1357,6 +1370,7 @@ export const render = (container: HTMLElement) => {
     platform.host.appearance$?.subscribe(a => postLayoutEvent('ui.appearance', a));
 
     platform.register('open-window', onCommandClick)
+    platform.register('open-new-window', onNewWindowClick)
 
     // Dock settings commands — read/write dock schema and persist to /etc/dock/{id}.json.
     // Dock ids name /opt/apps/dock/<id>.html and /etc/dock/<id>.json, so they

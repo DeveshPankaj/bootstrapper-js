@@ -1,7 +1,5 @@
-// Tests the file explorer's "Download" action and the right-side "Details"
-// panel, in BOTH parallel implementations (per CLAUDE.md's "File explorer"
-// section): the active runtime explorer (main.js, command "explorer") and
-// the compiled TS/TSX counterpart (index.tsx, command "ui.file-explorer").
+// Tests Files' "Download" action and the right-side "Details" panel
+// (opt/apps/file-explorer/main.js, command "explorer").
 // Run against the dev server on port 8104 (see CLAUDE.md testing
 // conventions).
 //
@@ -139,59 +137,6 @@ const downloadBtnClass = await expFrame.locator('[aria-label="download"]').getAt
 assert(downloadBtnClass.includes('disabled'), 'toolbar download button is disabled when a folder is selected');
 
 await page.screenshot({ path: 'testing/screenshots/explorer-download-details-folder.png' });
-
-// ─── Same checks against the compiled TS/TSX counterpart (ui.file-explorer) ───
-console.log('\nOpening ui.file-explorer (compiled TSX) at /tmp...');
-await page.evaluate(() => {
-  const fs = window.platform.host.getFS();
-  fs.writeFileSync('/tmp/dl-test-tsx.txt', 'B'.repeat(4096));
-});
-await page.evaluate(() => {
-  window.platform.host.execCommand("service('001-core.layout', 'open-window') (command('ui.file-explorer'), '/tmp')", window.platform);
-});
-await page.waitForTimeout(1500);
-
-// There are now TWO explorer windows open (the earlier main.js one plus this
-// new ui.file-explorer one), and both share the ".file-explorer" class - so
-// find the frame by a marker unique to the new one: "dl-test-tsx.txt" was
-// only just written, and the first (already-rendered) window has no reason
-// to have re-read the directory since, so it won't show that file.
-const findTsxFrame = () => findFrame('.file-item:has-text("dl-test-tsx.txt")');
-
-expFrame = await findTsxFrame();
-assert(!!expFrame, 'ui.file-explorer (tsx) window opened');
-
-if (expFrame) {
-  await expFrame.locator('[aria-label="details"]').click({ force: true });
-  await page.waitForTimeout(300);
-  expFrame = await findTsxFrame();
-  await expFrame.locator('.file-item', { hasText: 'dl-test-tsx.txt' }).first().click({ force: true });
-  await page.waitForTimeout(300);
-  expFrame = await findTsxFrame();
-  const tsxDetailsText = await expFrame.locator('.file-explorer-details').innerText();
-  console.log('Details panel (tsx, file):', tsxDetailsText.replace(/\n/g, ' | '));
-  assert(tsxDetailsText.includes('dl-test-tsx.txt'), 'tsx: details panel shows selected file name');
-  assert(tsxDetailsText.includes('4.0 KB'), 'tsx: details panel shows human-readable size (4.0 KB)');
-
-  await expFrame.locator('.file-item', { hasText: 'dl-test-tsx.txt' }).first().click({ button: 'right', force: true });
-  await page.waitForTimeout(500);
-  const tsxDownloadBtn = page.locator('.contextmenu button', { hasText: 'Download' }).first();
-  assert(await tsxDownloadBtn.count() > 0, 'tsx: context menu has a "Download" action for a file');
-  const [tsxDownload] = await Promise.all([
-    page.waitForEvent('download'),
-    tsxDownloadBtn.click({ force: true }),
-  ]);
-  assert(tsxDownload.suggestedFilename() === 'dl-test-tsx.txt', `tsx: download event filename is "dl-test-tsx.txt" (got "${tsxDownload.suggestedFilename()}")`);
-
-  expFrame = await findTsxFrame();
-  await expFrame.locator('.file-item', { hasText: 'dl-folder' }).first().click({ force: true });
-  await page.waitForTimeout(300);
-  expFrame = await findTsxFrame();
-  const tsxFolderDetails = await expFrame.locator('.file-explorer-details').innerText();
-  console.log('Details panel (tsx, folder):', tsxFolderDetails.replace(/\n/g, ' | '));
-  assert(tsxFolderDetails.includes('dl-folder'), 'tsx: details panel shows selected folder name');
-  assert(tsxFolderDetails.includes('3 items'), 'tsx: details panel shows folder item count (3 items)');
-}
 
 console.log('\nConsole/page errors:', errors.length ? errors : 'none');
 await browser.close();

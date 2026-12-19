@@ -51,6 +51,8 @@ const scripts = [
     'testing/scripts/test-dev-utils.mjs',
     'testing/scripts/test-task-manager.mjs',
     'testing/scripts/test-notepad.mjs',
+    'testing/scripts/test-xml-viewer.mjs',
+    'testing/scripts/test-file-manager-default.mjs',
     'testing/scripts/perf/test-boot-loading.mjs',
 ].filter(s => !filter || filter.test(s));
 

@@ -3,7 +3,7 @@ import { Platform } from "@shared/index";
 import { FileType } from "@shared/types";
 import { DESKTOP_PATH, appendStyleSheet, getFileExtension } from "@shared/utils";
 
-import { DESKTOP_CONTAINER_CLASS } from "../../core/window-manager";
+import { DESKTOP_CONTAINER_CLASS } from "../window-manager";
 
 const platform = Platform.getInstance()
 

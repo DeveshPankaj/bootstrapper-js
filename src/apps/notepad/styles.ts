@@ -1,6 +1,6 @@
 // Notepad's page CSS: a VS Code–style workbench (activity bar, side bar, tabs, breadcrumbs,
 // status bar) on the spatial glass material, light or dark.
-import { GLASS_SCROLLBAR_CSS, GLASS_TOKENS_CSS } from '@shared/glass'
+import { GLASS_SCROLLBAR_CSS, GLASS_TOKENS_CSS, ICON_FONT_CSS } from '@shared/glass'
 
 export const NOTEPAD_CSS = `
 ${GLASS_TOKENS_CSS}
@@ -28,17 +28,7 @@ ${GLASS_SCROLLBAR_CSS}
 html, body { margin: 0; padding: 0; height: 100%; background: transparent; color: var(--vs-text); font-family: var(--vs-font); font-size: 13px; -webkit-font-smoothing: antialiased; overflow: hidden; }
 *, *::before, *::after { box-sizing: border-box; }
 button, input, select { font: inherit; color: inherit; }
-@font-face {
-    font-family: 'Material Symbols Outlined';
-    font-style: normal;
-    font-weight: 100 700;
-    src: url(https://fonts.gstatic.com/s/materialsymbolsoutlined/v138/kJEhBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oFsLjBuVY.woff2) format('woff2');
-}
-.ms {
-    font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal; font-size: 18px; line-height: 1;
-    letter-spacing: normal; text-transform: none; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased;
-    font-variation-settings: 'FILL' 0, 'wght' 300; user-select: none; display: inline-block; width: 1em; height: 1em; overflow: hidden; flex-shrink: 0;
-}
+${ICON_FONT_CSS}
 
 .np { display: flex; flex-direction: column; height: 100%; position: relative; }
 .np-body { flex: 1; min-height: 0; display: flex; }

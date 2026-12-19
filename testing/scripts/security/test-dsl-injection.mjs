@@ -3,7 +3,7 @@
 // opened through every entry point a user (or a peer/SSH host that chose the name) reaches:
 //   Host.exec (txt/md/png/unknown ext/folder), ui.settings(initialSection),
 //   Files (vfs main.js): double-click + every context-menu action, multi-selection batch menu,
-//   compiled explorer (ui.file-explorer), desktop icons, Markdown "Edit in Notepad".
+//   desktop icons. (The compiled explorer and Markdown viewer these also covered are gone.)
 // Pass = the payload never runs (the sentinel stays unset) for that entry point.
 import {
   newSession, boot, openWindow, ensureApp, windowFrame, step, report, done, sleep, pollFor, sentinels,
@@ -186,45 +186,6 @@ try {
     }
     await hideMenu();
     return { pass: hits.length === 0, detail: `menu=${JSON.stringify(titles)} fired on: ${JSON.stringify(hits)}` };
-  });
-
-  // ── compiled explorer (ui.file-explorer, src/apps/file-explorer/index.tsx) ─
-  await step('WIN-2', 'compiled-explorer-double-click-audio', async () => {
-    await vfsWrite(page, FILES); // earlier menu loops end with Delete
-    const f = await openFiles('ui.file-explorer');
-    if (!f) return { pass: null, detail: 'ui.file-explorer did not list the folder' };
-    await item(f, 'k3mp3').dblclick({ force: true });
-    await sleep(1500);
-    const s = await fired();
-    return { pass: s.length === 0, detail: `sentinel=${JSON.stringify(s)}` };
-  });
-  await step('WIN-2', 'compiled-explorer-context-menu', async () => {
-    await vfsWrite(page, FILES); // earlier menu loops end with Delete
-    const f = await openFiles('ui.file-explorer');
-    if (!f) return { pass: null, detail: 'ui.file-explorer did not list the folder' };
-    const r = await everyMenuAction(() => openFiles('ui.file-explorer'), async () => { const ff = await windowFrame(page, 'ui.file-explorer'); await item(ff, 'k3txt').click({ button: 'right', force: true }); });
-    if (!r.titles.length) return { pass: null, detail: 'no context menu appeared' };
-    return { pass: r.hits.length === 0, detail: `fired on: ${JSON.stringify(r.hits)}; actions tried: ${JSON.stringify(r.ran)}` };
-  });
-
-  // ── compiled Markdown viewer: "Edit in Notepad" ────────────────────────────
-  await step('WIN-2', 'markdown-edit-in-notepad', async () => {
-    await vfsWrite(page, FILES); // earlier menu loops end with Delete
-    await closeAllWindows(page);
-    await openWindow(page, 'ui.markdown', `${DIR}/${P('k3md')}.md`);
-    await sleep(1200);
-    const clicked = await page.evaluate(() => {
-      const win = document.querySelector('.window[data-name="ui.markdown"]');
-      if (!win) return 'no window';
-      const btn = win.querySelector('[title="Edit in Notepad"], [aria-label="Edit in Notepad"]')
-        || [...win.querySelectorAll('*')].find((e) => e.textContent === 'edit_note' && e.children.length === 0);
-      if (!btn) return 'no button'; btn.click(); return 'clicked';
-    });
-    await sleep(1300);
-    const s = await fired();
-    await closeAllWindows(page);
-    if (clicked !== 'clicked') return { pass: null, detail: clicked };
-    return { pass: s.length === 0, detail: `sentinel=${JSON.stringify(s)}` };
   });
 
   // ── desktop icons (layout) — /home/user1 is the desktop folder ────────────

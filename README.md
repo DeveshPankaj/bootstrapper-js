@@ -40,11 +40,11 @@ isolated iframes/windows.
 - **File explorer** – browse, create and delete files/folders in the virtual file system,
   and mount a local folder from your computer (see below).
 - **Terminal (xterm.js)** – tabbed terminal with a built-in shell.
-- **Notepad** – simple text/code editor (CodeMirror based).
-- **Markdown viewer** – renders `.md` files.
+- **Notepad** – a VS Code–style editor (CodeMirror based): folders as workspaces, tabs, Quick Open,
+  Find in Files. Opening another file uses the Notepad window you were working in.
+- **Markdown viewer** – renders `.md` files (install it from App Manager).
 - **Task Manager** – view and kill running app processes.
-- **XML parser** – parse and inspect XML documents.
-- **Game of Life** – Conway's Game of Life demo app.
+- **XML Viewer** – an XML file's tree beside its source, with well-formedness problems, Format and Minify.
 - **Webamp** – Winamp-style music player; plays audio files from Files (Open with, drag and drop).
 - **Remote Machines** – machines reached over SSH through a bridge on your computer: saved
   connections, terminals on the machine or inside its LXD containers, and a file browser that copies

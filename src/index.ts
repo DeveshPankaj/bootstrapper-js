@@ -7,14 +7,18 @@ import { hardenWindow } from './kernel/ipc-bus'
 // The main bundle is fixed (audit KRN-9, decisions.md D12). It used to be
 // overridable through localStorage, which let any same-origin script swap
 // the kernel for its own on every boot; a leftover value is removed.
-const BOOTSTRAP_SCRIPT = '/remote.bundle.js'
+// Babel standalone is its own file (it rarely changes, so browsers keep their copy across
+// kernel deploys); the kernel starts once both have loaded, in either order.
+const BOOTSTRAP_SCRIPTS = ['/babel.bundle.js', '/remote.bundle.js']
 const LEGACY_BOOTSTRAP_OVERRIDE_KEY = '__BOOTSTRAP_SCRIPT_PATH__'
 
 const loadBootstrapScript = () => {
     try { localStorage.removeItem(LEGACY_BOOTSTRAP_OVERRIDE_KEY) } catch (_) {}
-    const script = window.document.createElement('script')
-    script.src = BOOTSTRAP_SCRIPT
-    window.document.head.appendChild(script)
+    for (const src of BOOTSTRAP_SCRIPTS) {
+        const script = window.document.createElement('script')
+        script.src = src
+        window.document.head.appendChild(script)
+    }
 }
 
 // True when any ancestor frame belongs to another origin (or can't be read,
@@ -95,8 +99,8 @@ if (isFramedByAnotherOrigin()) {
         // in control; this is usually resolved already (bounded wait otherwise)
         await swControlled
 
-        // Load the main app bundle (remote.bundle.js → Platform + Layout); index.html
-        // preloads it, so it downloads while the VFS comes up.
+        // Load the main app bundle (remote.bundle.js → Platform + Layout, plus Babel);
+        // index.html preloads both, so they download while the VFS comes up.
         loadBootstrapScript()
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { void boot() }, { once: true })

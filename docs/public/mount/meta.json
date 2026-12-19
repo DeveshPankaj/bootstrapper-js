@@ -671,7 +671,7 @@
     "path": "/etc/settings/14-dock.js",
     "file": "/etc/settings/14-dock.js",
     "force_reload": true,
-    "sha256": "5f93f5c009e7021757074810899e9b00e07a921f4222791a360128bead1f5407",
+    "sha256": "99f4ea033673450fde35e848df3069a1c946921784d97cacd359552485206b6e",
     "when": "background"
   },
   {
@@ -811,7 +811,7 @@
     "path": "/etc/settings/17-startup.js",
     "file": "/etc/settings/17-startup.js",
     "force_reload": true,
-    "sha256": "2ff06129306f732e70230cc2fdcc1916724ad307128160274e2b0c9e34c57c81",
+    "sha256": "afa024cb22cb5a6bcba42a7ca8908a58bd5c6c505efb6292706cfb3183a036ac",
     "when": "background"
   },
   {
@@ -937,7 +937,7 @@
     "path": "/opt/apps/settings/main.html",
     "file": "/opt/apps/settings/main.html",
     "force_reload": true,
-    "sha256": "5f96141d69f769076bd0de4599bf9c6c1f05752705a4573c2f76718dd2573711",
+    "sha256": "36acd127bbf87b23f8cc05290efb13b67d74554a334efcf77ff1aed82f167a2e",
     "when": "boot"
   },
   {
@@ -951,7 +951,7 @@
     "path": "/opt/apps/file-explorer/main.js",
     "file": "/opt/apps/file-explorer/main.js",
     "force_reload": true,
-    "sha256": "165d45080003fdc5bf667e31b1a651c7cffa98585a0b2f807e7334735ec85981",
+    "sha256": "cd6c3c52df638de208f15329771db959543f5d85a109041b22a62d30764ef42b",
     "when": "boot"
   },
   {
@@ -1143,14 +1143,14 @@
     "path": "/etc/settings/20-managers.js",
     "file": "/etc/settings/20-managers.js",
     "force_reload": true,
-    "sha256": "7fb536bd677a0a017fb31615b585d2e5ed587387c66a8c0e70c06ac495816756",
+    "sha256": "8c55618aba37bbc991452f85d2e593eceef1501ee19169faf279a095dbff63c2",
     "when": "background"
   },
   {
     "path": "/etc/settings/21-architecture.js",
     "file": "/etc/settings/21-architecture.js",
     "force_reload": true,
-    "sha256": "95e4af9602cb48ea70436eb215332b3a382a8a64b5a3e1fe161beef9f3ca2987",
+    "sha256": "1b9041c0362e4d00468929a84fd00ce163a0f5d66767ea02fc63cbeb33e1a7f8",
     "when": "background"
   },
   {

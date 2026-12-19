@@ -35,7 +35,7 @@ try {
   };
   let frame = await explorerFrame();
   check('Files (main.js) lists the folder', !!frame);
-  const expect = { 'notes.txt': 'ui.notepad', 'script.js': 'ui.notepad', 'pic.svg': 'ui.imageviewer', 'page.html': 'ui.sandboxed-app', 'readme.md': 'ui.markdown' };
+  const expect = { 'notes.txt': 'ui.notepad', 'script.js': 'ui.notepad', 'pic.svg': 'ui.imageviewer', 'page.html': 'ui.sandboxed-app', 'readme.md': 'ui.notepad' }; // Markdown is a registry app: without it, .md opens in Notepad
   for (const [name, win] of Object.entries(expect)) {
     frame = await explorerFrame();
     if (!frame) break;

@@ -10,7 +10,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Bootstrapper</title>
     <link rel="manifest" href="/public/manifest.json">
-    <!-- The kernel bundle (src/index.ts loads it once the VFS is up): download it meanwhile. -->
+    <!-- The kernel bundle and Babel (src/index.ts loads them once the VFS is up): download them meanwhile. -->
+    <link rel="preload" href="/babel.bundle.js" as="script">
     <link rel="preload" href="/remote.bundle.js" as="script">
     <style>
         body {

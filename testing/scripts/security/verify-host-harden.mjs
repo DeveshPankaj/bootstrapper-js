@@ -18,7 +18,7 @@ try {
   const page = await bootOS(context);
   const modules = await page.evaluate(() => {
     const out = {};
-    for (const name of ['001-core.layout', '003-core.iframe', '005-ui.notepad', '007-ui.file-explorer']) {
+    for (const name of ['001-core.layout', '003-core.iframe', '005-ui.notepad', '006-ui.xml']) {
       const p = platform.host.getModulePlatform(name);
       const frame = [...document.querySelectorAll('body > iframe')].find((f) => { try { return f.contentWindow.platform === p; } catch (_) { return false; } });
       const d = frame && Object.getOwnPropertyDescriptor(frame.contentWindow, 'open');

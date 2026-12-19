@@ -1,7 +1,5 @@
-// Tests standard file-manager multi-select behavior in BOTH parallel file
-// explorer implementations (per CLAUDE.md's "File explorer" section): the
-// active runtime explorer (main.js, command "explorer") and the compiled
-// TS/TSX counterpart (index.tsx, command "ui.file-explorer").
+// Tests standard file-manager multi-select behavior in Files
+// (opt/apps/file-explorer/main.js, command "explorer").
 //
 // Covers: Ctrl/Cmd-click toggle, Shift-click range select, click-empty-space
 // clear, Escape clear, multi-selection Details panel summary, batch download,
@@ -362,13 +360,6 @@ await runSuite(
   "service('001-core.layout', 'open-window') (command('explorer'), '/tmp/ms-test')",
   '/tmp/ms-test',
   '.breadcrumbs .crumb.current[title="/tmp/ms-test"]'
-);
-
-await runSuite(
-  'tsx-ui-file-explorer',
-  "service('001-core.layout', 'open-window') (command('ui.file-explorer'), '/tmp/ms-test-tsx')",
-  '/tmp/ms-test-tsx',
-  '.breadcrumbs .crumb.current[title="/tmp/ms-test-tsx"]'
 );
 
 console.log('\nConsole/page errors:', errors.length ? errors : 'none');

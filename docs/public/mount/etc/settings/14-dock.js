@@ -39,7 +39,7 @@ const BUILT_IN_APPS = [
 ]
 // What the dock shows for these apps when they don't name an icon (src/core/layout/index.tsx).
 const APP_ICONS = {
-  'explorer': 'folder', 'ui.file-explorer': 'folder', 'ui.notepad': 'edit_note', 'ui.task-manager': 'monitoring',
+  'explorer': 'folder', 'ui.notepad': 'edit_note', 'ui.task-manager': 'monitoring',
   'ui.terminal': 'terminal', 'ui.settings': 'settings', 'ui.pkg-manager': 'package_2', 'ui.app-drawer': 'apps',
 }
 

@@ -1,6 +1,6 @@
 // Spatial glass design tokens (visionOS-like), for compiled code: the layout's
 // desktop surfaces (context menus, toasts, widget cards) and compiled glass apps
-// (Notepad, Markdown). The same --vs-* values are copied into the vfs glass apps
+// (Notepad, XML Viewer). The same --vs-* values are copied into the vfs glass apps
 // (Settings, Files, App Manager, Terminal, Image Viewer, App Drawer, Spotlight,
 // Audio Player); keep them in step.
 //
@@ -63,6 +63,21 @@ export const GLASS_TOKENS_CSS = `
   --vs-danger: #d70015;
   --vs-success: #1f8a3b;
   --vs-warning: #a35200;
+}
+`
+
+/** Material Symbols as `<span class="ms">name</span>`, for compiled apps' own documents. */
+export const ICON_FONT_CSS = `
+@font-face {
+    font-family: 'Material Symbols Outlined';
+    font-style: normal;
+    font-weight: 100 700;
+    src: url(https://fonts.gstatic.com/s/materialsymbolsoutlined/v138/kJEhBvYX7BgnkSrUwT8OhrdQw4oELdPIeeII9v6oFsLjBuVY.woff2) format('woff2');
+}
+.ms {
+    font-family: 'Material Symbols Outlined'; font-weight: normal; font-style: normal; font-size: 18px; line-height: 1;
+    letter-spacing: normal; text-transform: none; white-space: nowrap; direction: ltr; -webkit-font-smoothing: antialiased;
+    font-variation-settings: 'FILL' 0, 'wght' 300; user-select: none; display: inline-block; width: 1em; height: 1em; overflow: hidden; flex-shrink: 0;
 }
 `
 

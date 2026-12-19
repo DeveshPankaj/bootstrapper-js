@@ -22,14 +22,39 @@ icons) and a set of bundled mini-apps that run inside iframe "windows".
   without a build, run `node scripts/gen-meta-manifest.mjs` (`--check` only verifies).
 - The webpack build always prints one pre-existing, unrelated warning about
   `src/shared/babel.js` critical dependency expression — ignore it.
-- Babel standalone lives **only in `remote.bundle.js`**. `src/shared/index.ts` doesn't
-  import it; `remote.ts` hands it over with `provideBabel()`. Don't `require` it from any
-  other entry, or every bundle grows by ~3 MB (it used to be in all of them, 49.6 MB total).
+- `webpack.config.js` returns two configs:
+  - **kernel**: `bootstrapper`, `remote`, `sw`. It holds the one copy of React and Babel.
+  - **apps**: `layout`, `iframe`, `notepad`, `xml-parser`, `modules`.
+- **One React.** The kernel registers React as the `React` and `ReactDOM` services before it
+  loads any bundle. ReactDOM is `react-dom` and `react-dom/client` merged.
+  - In the apps config, `react`, `react-dom` and `react-dom/client` are aliased to
+    `src/shared/react-shim.js` / `react-dom-shim.js`, which read those services. So every
+    bundle and every vfs app shares the kernel's copy. Before this, each bundle carried its
+    own (~180 KB each).
+  - Import React normally (`import React from 'react'`).
+  - **Preact:** `UI_LIBRARIES` in `webpack.config.js` aliases the kernel's imports to
+    `preact/compat`. Swap with `pnpm add preact`, then `npx webpack --env ui=preact`
+    (tried with Preact 11.3: the kernel is 96 KB instead of 290 KB).
+    - **Gotcha:** Preact runs `useEffect` after the next frame, React almost at once. Anything that
+      must happen before a frame's page loads (the Browser giving a first-party page its `platform`,
+      `src/core/iframe/index.tsx`) belongs in `useLayoutEffect`.
+- **Babel standalone** is needed only by the kernel. `remote.ts` hands it over with
+  `provideBabel()`; `src/shared/index.ts` doesn't import it.
+  - A `splitChunks` group puts it in its own `babel.bundle.js` (~2.7 MB). It changes only
+    when Babel does, so a kernel deploy doesn't make browsers download it again (GitHub
+    Pages revalidates by ETag).
+  - `src/index.ts` loads `babel.bundle.js` and `remote.bundle.js` (either order), and
+    `index.html` preloads both.
+  - Don't `require` Babel from any other entry: it used to be in every bundle (49.6 MB
+    total). How app files are transpiled (execString) is unchanged.
+- **No source maps** in the production build (`devtool: false`); they were ~20 MB of
+  `docs/`. `pnpm start` keeps cheap eval maps.
 
 ## Boot loading (what loads when)
 
 The landing page (desktop) comes first, and everything else loads in the background after it.
 `testing/scripts/perf/` measures this (`measure-boot.mjs`) and checks it (`test-boot-loading.mjs`).
+`debug-boot-repeat.mjs [port] [boots]` boots fresh profiles repeatedly and reports the ones that went wrong, for races.
 - **Service worker.** `registerServiceWorker()` (`src/kernel/sw-bridge.ts`) waits for
   `clients.claim()` instead of reloading on a first visit, so the boot runs once. A page
   that loaded while the worker was activating, after its claim (e.g. reloaded during the
@@ -39,7 +64,8 @@ The landing page (desktop) comes first, and everything else loads in the backgro
 - **meta.json sync** (`bootstrapMetaFiles`, `src/kernel/vfs.ts`). It fetches meta.json with
   `no-cache`, then downloads only files that are missing or whose `sha256` differs from the vfs
   copy (a repeat visit downloads nothing but meta.json). `when: "boot"` entries are awaited,
-  and `when: "background"` ones are synced after landing. A downloaded file whose hash doesn't
+  and `when: "background"` ones are synced after landing, then announced with a `vfs:changed`
+  event per folder written. A downloaded file whose hash doesn't
   match is refetched with `cache: 'reload'` (GitHub Pages caches for 10 minutes).
 - **Installed apps are the `/opt/apps` folders.** An app is installed when
   `/opt/apps/<id>/` holds a main file, so deleting the folder uninstalls it.
@@ -68,8 +94,8 @@ The landing page (desktop) comes first, and everything else loads in the backgro
   `docs/registry.json` (App Manager offers "Update"). The generator's `SYSTEM_APPS` (the shell's
   own apps) are the exception: they are `force_reload`, refreshed on hash change and restored if
   deleted.
-- **Bundles.** In `src/modules/modules.json`, `preload: true` bundles (layout, iframe,
-  file-explorer) load before the desktop, and the rest load after landing. `host.openWindow` on a
+- **Bundles.** In `src/modules/modules.json`, `preload: true` bundles (layout, iframe)
+  load before the desktop, and the rest (notepad, xml-parser, modules) load after landing. `host.openWindow` on a
   command that a pending bundle will register waits for it (`setModulesPending`), not "not found".
 - **Background work + spinner.** `src/kernel/background.ts`: `whenLandingReady()` (desktop
   rendered + idle), `trackBackground(work, label)` (shows the near-invisible 10px
@@ -102,6 +128,13 @@ The landing page (desktop) comes first, and everything else loads in the backgro
 - Lazy fetches: Spotlight fetches the registry the first time it opens.
 
 ## Security model (read before touching the kernel, app hosting or file opening)
+
+**Threat model (decided 2026-12-13).**
+- The OS is single-user, and every installed app is trusted.
+- Isolation between apps is for separating their environments (globals, env variables, library
+  versions), not for defending against them.
+- Still keep as much isolation as is practical: it is what allows untrusted apps later. The
+  invariants below stand.
 
 Docs: `documentation/security/` — README (trust levels, invariants I1–I8), `audit.md`
 (finding IDs such as KRN-1 / NET-1 used in code comments), `decisions.md` (D1–D18) and
@@ -174,8 +207,8 @@ Docs: `documentation/security/` — README (trust levels, invariants I1–I8), `
   - Parent directories are created with `mkdirSync(..., { recursive: true })`
     automatically, so a dir doesn't need to be in `defaultDirs` for a meta.json file to
     land there (e.g. `/opt` is not in `defaultDirs` but `/opt/window-manager.js` works).
-- `normalizePath()` (duplicated in `docs/public/mount/opt/apps/file-explorer/main.js` and
-  `src/apps/file-explorer/index.tsx`) resolves `.`/`..`/`//` manually — don't use
+- `normalizePath()` (in `docs/public/mount/opt/apps/file-explorer/main.js`; compiled code uses
+  `host.pathPolicy.normalizePath`) resolves `.`/`..`/`//` manually — don't use
   `fs.realpathSync`, it returns paths relative to the mounted filesystem's own root
   under `MountableFileSystem` (e.g. `realpathSync('/tmp')` → `/`, not the global path).
 
@@ -246,8 +279,7 @@ direct user editing (`force_reload: true`); files under `/home/user1` and `/etc/
   contain a stale copy of `/home/user1/apps/explorer.js` that never gets overwritten.
   If that stale copy calls `registerCommand("explorer", ...)` with an outdated
   implementation, it can shadow the real one. All apps now live under `/opt/apps/`
-  (`force_reload: true`, always refreshed) — new installs are unaffected. A fallback
-  `'explorer'` command still exists as a safety net — see Platform/Host section.
+  (`force_reload: true`, always refreshed) — new installs are unaffected.
 
 ## Platform / Host architecture (`src/shared/index.ts`)
 
@@ -307,13 +339,28 @@ direct user editing (`force_reload: true`); files under `/home/user1` and `/etc/
 - `platform.register(name, value)` / `platform.getService(moduleName, serviceName)` —
   cross-module service registry.
 - `UserPreference` — reads/writes `/user-preferences.json` (wallpaper, etc.).
-- `src/remote.ts` registers a fallback `'explorer'` command (delegates to the always-
-  available compiled `ui.file-explorer` command) at boot, before `initd.run` runs.
-  `docs/public/mount/opt/apps/file-explorer/main.js` registers its own `'explorer'`
-  command later, when `pkg-manager/loader.js` loads it as a `CORE_APP`, and takes
-  precedence when present (allowed because the fallback is registered with
-  `fallback: true`). The fallback only matters for the brief window before that loads,
-  or if it's ever missing (see Storage backend switch gotcha above).
+- **`explorer` is Files** (`opt/apps/file-explorer/main.js`, loaded first by
+  `pkg-manager/loader.js`). There is no compiled explorer and no kernel fallback, and
+  `openWindow('explorer', …)` before Files loads waits for startup.
+  - `RETIRED_COMMANDS` makes `getCommand('ui.file-explorer')` (the compiled copy's old name)
+    return `explorer`.
+- **Default file manager.** An app with `meta.fileManager: true` that takes `(body, props, folder?)`
+  is a file manager (`host.getFileManagers()`).
+  - Settings › Managers picks one (`fileManager` in `/etc/managers.json`).
+  - `host.getFileManager()` returns it while it's installed and still declares itself one,
+    else `explorer`. `getViewerCommand(folder)` uses it.
+  - The layout's `open-window` sends `explorer` *with a folder* to it. `explorer` with no
+    folder (the Files icon) is always Files.
+  - Test: `test-file-manager-default.mjs`.
+- **One window per app (opt-in).** A command's `meta.reuseWindow(...args)` runs before a new
+  window opens (`WindowManager.reuseWindow`).
+  - It returns the pid of one of that command's windows that took the request. The window
+    comes to the front and its handle is returned.
+  - Anything else opens a new window, and so does a pid whose container is no longer in the page.
+    Many tests close windows by removing `.window` elements, which never unmounts the app, so an
+    app's own window list must skip frames that are gone (Notepad: `attached()`).
+  - `host.openNewWindow(name, ...args)` (layout service `open-new-window`) always opens a new one.
+  - Notepad uses it (see "Notepad").
 
 ## Layout & window manager (`src/core/layout/index.tsx`, `src/core/window-manager.ts`)
 
@@ -444,9 +491,9 @@ override `--glass-window-bg`, `--glass-blur`, `--glass-shadow` and `--glass-radi
   there: App Drawer, Spotlight and the notifications panel. vfs apps embed the same `--vs-*`
   block, light set included; keep them in step.
 - **Glass apps.** Each sets `data-appearance` on its own document from `appearance$`:
-  - Settings (`main.html`) and both explorer copies.
+  - Settings (`main.html`) and Files.
   - App Manager (`pkg-manager/main.js`) and Terminal (`terminal/main.html`).
-  - Notepad and Markdown (compiled).
+  - Notepad and XML Viewer (compiled).
   - Image Viewer and Audio Player. Audio Player's launcher sets it on the nested `player.html`.
   - Sandboxed `.html` pages get it from `ui.sandboxed-app` (see "Sandboxed pages" above).
 - **Terminal** also swaps xterm's theme (`XTERM_THEMES`: transparent background, a light and a
@@ -487,31 +534,20 @@ Don't add theme or color controls there (it used to duplicate them). The dock ha
 customization means editing `docs/public/mount/opt/window-manager.js` in the repo (the
 shipped copy); the vfs copy is view-only.
 
-## File explorer (macOS Finder-style UI)
+## Files (macOS Finder-style UI)
 
-Two **parallel, hand-kept-in-sync** implementations (no shared module — this is the
-established convention in this repo, mirroring how `/opt/window-manager.js` vs.
-compiled TS are kept separate):
-
-- `docs/public/mount/opt/apps/file-explorer/main.js` — **the active runtime file
-  explorer**. Loaded as the first entry in `CORE_APPS`
-  (`docs/public/mount/opt/apps/pkg-manager/loader.js`), so it registers the `explorer`
-  command on every boot and (registrations are prepended) takes precedence over the
-  fallback below. This is what actually renders when you open "Files" from the desktop.
-  Local component name `ListDirConponent` (typo preserved intentionally — it's this
-  file's own copy, distinct from `desktop.tsx`'s `ListDirComponent`).
-- `src/apps/file-explorer/index.tsx` — compiled TS/TSX counterpart, registers
-  `ui.file-explorer`, kept structurally in sync with `main.js` above. Reached via
-  `src/remote.ts`'s fallback `'explorer'` command registration (a safety net for before
-  `main.js` loads, or if it's ever missing) and via direct `ui.file-explorer` calls
-  (layout icon map, "Open in explorer" context-menu actions). Has its own local
-  `ListDirComponent` (correctly spelled) — also a separate copy, not the one from
-  `./desktop`.
-- `src/apps/file-explorer/desktop.tsx` exports the `ListDirComponent` used for **desktop
-  icons** (rendered by `LayoutShell` in `src/core/layout/index.tsx`) — a third, distinct
-  usage. It's only the fallback for an unknown desktop variant or one that fails to load.
-  Its `.desktop-icons` class must stay `height: 100%` (not `100vh`) to avoid
-  overflowing the grid's `content-area` track (see "Desktop icon area" above).
+- `docs/public/mount/opt/apps/file-explorer/main.js` is **Files**, the one built-in file
+  explorer (command `explorer`, `meta.fileManager: true`).
+  - `pkg-manager/loader.js` loads it first, on every boot.
+  - Its component is named `ListDirConponent` (typo kept).
+  - Other installed file managers can be made the default; see "Default file manager" under
+    Platform / Host. Details: `documentation/apps/file-explorer.md`.
+  - The compiled copy (`src/apps/file-explorer/index.tsx`, `ui.file-explorer`), kept in sync
+    by hand, is gone.
+- `src/core/layout/desktop-fallback.tsx` exports the `ListDirComponent` used for desktop icons
+  when the chosen `/opt/desktop` variant is unknown or fails to load.
+  - Its `.desktop-icons` class must stay `height: 100%` (not `100vh`), or it overflows the grid's
+    `content-area` track (see "Desktop icon area" above).
 
 ### File-type icons
 
@@ -521,18 +557,18 @@ The icon images used for `extIconMap` (per-extension file icons, e.g. `.js`, `.j
 sourced from `docs/public/mount/usr/share/icons/*`, mirroring the existing
 `/usr/lib/ui/menuItem.js` "system dir" convention) rather than as `/public/*.png`
 webpack static assets.
-- In `main.js` and `index.tsx` (which render inside an `about:blank` iframe, so
+- In `main.js` (which renders inside an `about:blank` iframe, so
   `/(sw)/...` sub-resource URLs don't reach the SW — same reason thumbnails use blob
   URLs), `extIconMap` maps extensions to `/usr/share/icons/...` vfs paths, and a
   mount-only `useEffect` (`[]` deps) reads each via `fs.readFileSync` and converts to a
   blob URL (`iconUrls` state), revoked on unmount.
-- In `desktop.tsx` (renders in the main document, which the SW does control),
+- In `desktop-fallback.tsx` (renders in the main document, which the SW does control),
   `extIconMap` instead references `/(sw)/usr/share/icons/...` directly — no blob-URL
   conversion needed there.
 
-Both explorer copies share the same spatial glass look (glass window material, light/dark via
-`appearance$`, the same `--vs-*` tokens as Settings, round glass toolbar buttons, a capsule path
-bar, pill selection in the sidebar and grid). Keep the token block identical in both files:
+Files has the spatial glass look (glass window material, light/dark via `appearance$`, the same
+`--vs-*` tokens as Settings, round glass toolbar buttons, a capsule path bar, pill selection in
+the sidebar and grid):
 - Toolbar: round glass back/forward/up buttons (history-stack based; `chevron_left`/
   `chevron_right`/`arrow_upward`, aria-labels back/forward/up) and a clickable breadcrumb path
   bar (`getBreadcrumbs()`) in a recessed capsule.
@@ -545,9 +581,9 @@ bar, pill selection in the sidebar and grid). Keep the token block identical in 
 
 ### Drag and drop
 
-Both explorer copies support dragging files in two directions, implemented in `App`
+Files supports dragging files in two directions, implemented in `App`
 (handlers: `moveEntry`, `importDroppedEntry`/`importDroppedFile`, `importExternalDrop`,
-`handleDragOver`, `handleDrop`) and wired up in `ListDirConponent`/`ListDirComponent`:
+`handleDragOver`, `handleDrop`) and wired up in `ListDirConponent`:
 
 - **Within/between explorer windows** — every `.file-item` is `draggable`; `onDragStart`
   puts the item's vfs path in `dataTransfer` under the custom MIME type
@@ -569,7 +605,6 @@ Both explorer copies support dragging files in two directions, implemented in `A
   `handleDrop` so a drop on a folder item doesn't *also* fire the background drop on
   `<main>`.
 
-When changing one explorer file's structure/behavior, mirror the change in the other.
 
 ## Terminal (`docs/public/mount/opt/apps/terminal/main.html`)
 
@@ -600,16 +635,23 @@ A VS Code–style editor, compiled (webpack entry `notepad`, loaded after landin
     `languages.ts` a CodeMirror language per `LanguageId`, and `styles.ts` the page CSS.
   - `model.ts` holds the pure helpers (paths, file-type icons, languages, EOL and indent detection,
     fuzzy match, search), unit-tested in `model.test.ts`.
-- **React:** the platform's copy, set per window with `setReact` (`react.ts`). Every module imports
-  `React` from `./react` (a live binding), since `"jsx": "react"` compiles JSX to
-  `React.createElement`. Importing React from `'react'` there would bundle a second copy.
+- **React:** `import React from 'react'` like any bundle; webpack gives it the kernel's copy
+  (see "One React" at the top).
 - **Deps:** `@codemirror/{commands,search,language,lang-*,legacy-modes}` and `@lezer/highlight` are
   direct deps, pinned to the versions `codemirror` uses so there's one copy of each.
-- **Arguments** `(body, props, target?)`. Each `openWindow` still makes a new window.
+- **Arguments** `(body, props, target?)`.
   - A folder opens as the workspace and restores its editors.
   - A file opens alone. The workspace is the deepest recent folder that contains it, else none.
   - A missing path opens an empty editor that Save creates.
-  - Nothing restores the last workspace.
+  - No target restores the last workspace and its editors.
+- **One window** (`meta.reuseWindow` in `index.tsx`; open windows are `liveWindows` in `app.tsx`,
+  each with its pid and when it was last used):
+  - A file goes to the window that has it open, else the one whose workspace holds it, else the
+    last used one, as a tab.
+  - A folder goes to the window showing it, or takes over the last used window if that's empty;
+    otherwise it gets a new window.
+  - No target focuses the last used window.
+  - New Window (palette) and "Open Folder in New Window" use `host.openNewWindow`.
 - **Tabs:** one `EditorView`; each tab keeps its `EditorState`, swapped in with `view.setState`.
   - A single click opens a preview tab (italic), which the next single click replaces. A double click
     or an edit keeps it.
@@ -635,13 +677,32 @@ A VS Code–style editor, compiled (webpack entry `notepad`, loaded after landin
   ⇧⌘E, ⇧⌘F, ⌥Z, ⌥W, ⌥N, ⌥1–9, ⌘= / ⌘- / ⌘0. Chrome keeps ⌘W, ⌘T, ⌘N and ⌃Tab, hence the ⌥ ones.
 - **Performance:** the caret position lives in a small store that only the status bar's Ln/Col item
   subscribes to, so typing doesn't re-render the workbench. Keep per-keystroke state out of `App`.
-- **Files** has "Open in Notepad" on folders and "Open Folder in Notepad" on the background (both copies).
+- **Files** has "Open in Notepad" on folders and "Open Folder in Notepad" on the background.
 - **Tests:** `testing/scripts/test-notepad.mjs`.
   - `window.__notepad` in the window's frame has `view()`, `snapshot()` and `flush()`.
   - Title-bar buttons carry `data-action` (`save`, `run`, `open-in-browser`, `open-preview`), and
     status bar items `data-status`.
   - **Gotcha:** a click on `.cm-content` puts the caret after the last line. Set the selection through
     `__notepad.view()` before typing.
+
+## XML Viewer (`src/apps/xml-parser/`, command `ui.xml-parser`)
+
+A glass window with an XML file's tree beside its editable source, compiled (entry `xml-parser`,
+loaded after landing).
+- **Parser:** `parser.ts` (pure, unit-tested in `parser.test.ts`).
+  - It gives every node and attribute its source span, and keeps going after a well-formedness
+    error, so a broken document still shows a tree.
+  - `formatXml` / `minifyXml` keep attribute values, comments, CDATA and `xml:space="preserve"`
+    elements as written.
+- **The two panes are linked:** clicking a row selects its span in the source, and clicking in the
+  source selects its element (`pathAt`).
+- **Writing:** Format and Minify go through `execCommand('insertText')`, so ⌘Z undoes them. Save
+  (⌘S) asks before overwriting a file that changed on disk.
+- **File types:** `.xml`, `.xsd`, `.xsl(t)`, `.plist`, `.rss`, `.atom`, `.xhtml` (the default for
+  those, since they have no system handler) and `.svg` (Open with only).
+- **Tree rows:** a row's tag and attributes sit in one inline `.xv-label`. Whitespace between
+  flex items is dropped, so spaces between attributes would vanish otherwise.
+- Tests: `testing/scripts/test-xml-viewer.mjs` (selectors `.xv-row`, `data-action`, `data-status`).
 
 ## Deep links (`src/kernel/deeplink.ts`, `/usr/bin/deeplink.js`)
 
@@ -697,8 +758,8 @@ unfetched one throws `EAGAIN` (never wrong bytes) while it downloads. Writes go 
 machine in order. **Gotcha:** BaseFileSystem's truncating `openSync` calls `this.unlinkSync` first, so
 the wrapper's `openSync` must call `mem.openSync` directly or every save would become a remote delete.
 Since a lazy backend can't block, it announces finished listings/downloads with
-`window.top.dispatchEvent(new CustomEvent('vfs:changed', { detail: { path } }))`; both explorer copies
-(`opt/apps/file-explorer/main.js` and `src/apps/file-explorer/index.tsx`) re-read the folder they show
+`window.top.dispatchEvent(new CustomEvent('vfs:changed', { detail: { path } }))`; Files
+(`opt/apps/file-explorer/main.js`) re-reads the folder it shows
 when the change is in it, is it, or is its parent. Any future async-backed mount can use the same event.
 Details: `documentation/apps/remote-machines.md`.
 
@@ -956,6 +1017,8 @@ Affects any sufficiently wide modal content, not just one call site — fixed on
   mismatch costs a re-run, never a duplicate. To retire a section, delete its file and its
   meta.json entry, and add its name to `RETIRED_SECTIONS` in `main.html` (older vfs copies
   stay on disk). `testing/scripts/test-settings-sections.mjs` checks the sidebar.
+  The section files are `when: "background"`, so a Settings window opened on a first visit before
+  they arrive loads them on the `vfs:changed` for `/etc/settings` (it used to stay empty).
 - **Settings look** (spatial glass). The window uses `setWindowMaterial('glass')`, and the page is
   transparent with white text. Colors, fills and radii come from the `--vs-*` tokens at the top of
   the stylesheet in `main.html`: text levels `--vs-text/-2/-3`, platters `--vs-fill/-2/-3`, fields

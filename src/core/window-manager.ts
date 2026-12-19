@@ -366,9 +366,28 @@ export class WindowManager {
     string,
     Array<{ container: HTMLDivElement; pid: number }>
   > = {};
+  // Each open window's handle, so a reused window (reuseWindow) gives back the same one.
+  private readonly handles = new Map<number, WindowHandle>();
   constructor(private contentRef: { current: HTMLDivElement | null }) {
     registerProcessCommands();
     preloadWindowManagerCode();
+  }
+
+  // An app may take an open request into one of its open windows instead of a new one:
+  // its command meta has `reuseWindow(...args)`, which returns the pid of the window that
+  // took it (Notepad opens a file as a tab of its last window). That window comes to the
+  // front and its handle is returned. Anything else, or an error, means "open a new window".
+  public reuseWindow(command_name: string, ...args: unknown[]): WindowHandle | undefined {
+    const command = platform.host.getCommand(command_name);
+    const hook = (command?.meta as { reuseWindow?: unknown } | undefined)?.reuseWindow;
+    if (!command || typeof hook !== 'function') return undefined;
+    let pid: unknown;
+    try { pid = hook(...args); } catch (err) { console.error(`[wm] ${command_name}: reuseWindow failed`, err); return undefined; }
+    // Only a window this command opened that is still on the desktop (a container removed
+    // without closeWindow, as tests do, is gone for the user).
+    if (typeof pid !== 'number' || !this.windows[command.name]?.some((w) => w.pid === pid && w.container.isConnected)) return undefined;
+    processRegistry.get(pid)?.focus();
+    return this.handles.get(pid);
   }
 
   public createWindow(command_name: string, ...args: unknown[]) {
@@ -735,6 +754,7 @@ export class WindowManager {
     }
 
     const handle: WindowHandle = { pid, maximize };
+    this.handles.set(pid, handle);
     return handle;
   }
 
@@ -755,6 +775,7 @@ export class WindowManager {
     removeRecursive(platform.host.getFS(), `${PROC_DIR}/${windowRef.pid}`);
     processRegistry.get(windowRef.pid)?.messages$.complete();
     processRegistry.delete(windowRef.pid);
+    this.handles.delete(windowRef.pid);
     ProcessManager.getInstance().kill(windowRef.pid);
     windowsSubject.next(windowsSubject.getValue().filter(w => w.pid !== windowRef.pid));
   }

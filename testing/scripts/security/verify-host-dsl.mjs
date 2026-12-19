@@ -1,6 +1,6 @@
 // Verifies 1B.2 (audit KRN-3, BOOT-2, WIN-2, APP-1): file paths and other values never get
-// pasted into execCommand DSL source by Host.exec, src/remote.ts, the compiled explorer
-// (src/apps/file-explorer/index.tsx), Notepad or the compiled Markdown viewer.
+// pasted into execCommand DSL source by Host.exec, src/remote.ts or Notepad. (Files' own
+// entry points are covered by test-dsl-injection.mjs.)
 //
 //   static  — no execCommand(...) call with `${` interpolation in the host owner's files
 //   runtime — files/folders named like DSL breakouts are opened through every one of those
@@ -92,20 +92,6 @@ try {
   check('ui.settings(initialSection) opens Settings, payload inert', !!settings && (await pwned(page)).length === 0, JSON.stringify(await pwned(page)));
   await closeAll(page);
 
-  // Compiled Markdown viewer: "Edit in Notepad" action button
-  await page.evaluate(({ DIR, n }) => platform.host.openWindow('ui.markdown', `${DIR}/${n}`), { DIR, n: `${evil('md')}.md` });
-  await pollFor(page, () => document.querySelector('.window[data-name="ui.markdown"]'));
-  await page.waitForTimeout(500);
-  const clicked = await page.evaluate(() => {
-    const win = document.querySelector('.window[data-name="ui.markdown"]');
-    const btn = [...win.querySelectorAll('[title="Edit in Notepad"], [aria-label="Edit in Notepad"]')][0]
-      || [...win.querySelectorAll('*')].find((e) => e.textContent === 'edit_note' && e.children.length === 0);
-    if (!btn) return false; btn.click(); return true;
-  });
-  const mdNotepad = await pollFor(page, () => document.querySelectorAll('.window[data-name="ui.notepad"]').length > 0);
-  check('Markdown "Edit in Notepad" opens Notepad, payload inert', clicked && !!mdNotepad && (await pwned(page)).length === 0, `clicked=${clicked} ${JSON.stringify(await pwned(page))}`);
-  await closeAll(page);
-
   // Notepad "Open in Browser" button on an .html file
   await page.evaluate(({ DIR, n }) => platform.host.openWindow('ui.notepad', `${DIR}/${n}`), { DIR, n: `${evil('html')}.html` });
   await pollFor(page, () => document.querySelector('.window[data-name="ui.notepad"]'));
@@ -119,47 +105,6 @@ try {
   check('Notepad "Open in Browser" opens the Browser, payload inert', npClicked && !!browserWin && (await pwned(page)).length === 0, `clicked=${npClicked} ${JSON.stringify(await pwned(page))}`);
   await closeAll(page);
 
-  // Compiled explorer (ui.file-explorer): double-click an audio file + context-menu actions
-  await page.evaluate((DIR) => platform.host.openWindow('ui.file-explorer', DIR), DIR);
-  const feFrame = async () => {
-    for (let i = 0; i < 30; i++) {
-      for (const f of page.frames()) { if (await f.locator('.file-item').count().catch(() => 0)) return f; }
-      await page.waitForTimeout(300);
-    }
-    return null;
-  };
-  let frame = await feFrame();
-  check('compiled explorer opens and lists the folder', !!frame);
-  if (frame) {
-    await frame.locator('.file-item', { hasText: evil('mp3') }).first().dblclick({ force: true });
-    const audio = await pollFor(page, () => document.querySelectorAll('.window[data-name="ui.audioplayer"]').length > 0);
-    check('compiled explorer: double-click on audio opens the player, payload inert', !!audio && (await pwned(page)).length === 0, JSON.stringify(await pwned(page)));
-    await page.evaluate(() => document.querySelectorAll('.window[data-name="ui.audioplayer"]').forEach((w) => w.remove()));
-
-    const menuClick = async (title) => {
-      frame = await feFrame();
-      await frame.locator('.file-item', { hasText: evil('menu') }).first().click({ button: 'right', force: true });
-      await page.waitForTimeout(300);
-      return page.evaluate((t) => {
-        const btn = [...document.querySelectorAll('button, [role="menuitem"], .context-menu *')].find((b) => b.textContent.trim() === t && b.offsetParent !== null);
-        if (!btn) return false; btn.click(); return true;
-      }, title);
-    };
-    const editClicked = await menuClick('Edit');
-    const edit = await pollFor(page, () => document.querySelectorAll('.window[data-name="ui.notepad"]').length > 0);
-    check('compiled explorer menu "Edit" opens Notepad, payload inert', editClicked && !!edit && (await pwned(page)).length === 0, `clicked=${editClicked} ${JSON.stringify(await pwned(page))}`);
-    await page.evaluate(() => document.querySelectorAll('.window[data-name="ui.notepad"]').forEach((w) => w.remove()));
-
-    const copyClicked = await menuClick('Copy');
-    const clip = await page.evaluate(() => window.__vfsClipboard);
-    check('compiled explorer menu "Copy" passes the path as a value', copyClicked && clip?.op === 'copy' && clip.paths?.[0]?.endsWith(`.txt`) && clip.paths[0].includes("__pwned_menu"), JSON.stringify(clip));
-
-    const propsClicked = await menuClick('Properties');
-    frame = await feFrame();
-    await page.waitForTimeout(300);
-    const propsShown = propsClicked && (await frame.locator('text=/__pwned_menu/').count()) > 0;
-    check('compiled explorer menu "Properties" works, payload inert', propsShown && (await pwned(page)).length === 0, `clicked=${propsClicked} ${JSON.stringify(await pwned(page))}`);
-  }
 } finally {
   await context.close();
   await browser.close();

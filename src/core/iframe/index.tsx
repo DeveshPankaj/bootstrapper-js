@@ -335,7 +335,10 @@ const App = (props: UICallbackProps & { target: FramedTarget }) => {
     const iframeRef = React.useRef<HTMLIFrameElement>(null)
     const [key, setKey] = React.useState(1)
 
-    React.useEffect(() => {
+    // A layout effect, so the platform is on the frame's window in the same task that inserted
+    // the frame, before its page can load: a page reads it in its own load handler. A passive
+    // effect can run after that (Preact runs them after the next frame).
+    React.useLayoutEffect(() => {
         if (!iframeRef.current) return;
 
         // Only first-party pages (/opt/apps) get the platform, the parent's

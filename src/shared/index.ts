@@ -166,9 +166,19 @@ const SYSTEM_FILE_HANDLERS: Readonly<Record<string, string>> = Object.freeze({
   webp: 'ui.imageviewer', bmp: 'ui.imageviewer', avif: 'ui.imageviewer',
   svg: 'ui.imageviewer', ico: 'ui.imageviewer',
   md: 'ui.markdown', csv: 'ui.csv-viewer',
-  db: 'ui.sqlite', sqlite: 'ui.sqlite', sqlite3: 'ui.sqlite',
+  db: 'ui.sqlite-charts', sqlite: 'ui.sqlite-charts', sqlite3: 'ui.sqlite-charts',
   mmd: 'ui.mermaid', mermaid: 'ui.mermaid',
 });
+
+// Commands that are gone, and the one that does their job now. Names in the user's own
+// files (/.initd.run, /etc/taskbar.json, /etc/contextmenu.json) keep working.
+const RETIRED_COMMANDS: Readonly<Record<string, string>> = Object.freeze({
+  'ui.file-explorer': 'explorer', // the compiled copy of Files
+});
+
+// Files, the built-in file manager, and where the user's default one is kept (getFileManager).
+const DEFAULT_FILE_MANAGER = 'explorer';
+const MANAGERS_CONFIG_PATH = '/etc/managers.json';
 
 // Parsed `meta.urlPatterns` per registration (registrations are frozen, so this never goes stale).
 const linkPatternCache = new WeakMap<object, LinkPattern[]>();
@@ -319,10 +329,9 @@ export class Host {
     // one is shadowed. A name belongs to whoever registered it (the registering
     // platform: a module, or the script/page for code run by execString/ui.iframe):
     // another owner can replace it only when that registration is marked
-    // `meta.fallback === true` — the 'explorer' fallback in remote.ts, the
-    // compiled Markdown viewer (audit KRN-10, decisions.md D9).
+    // `meta.fallback === true` (audit KRN-10, decisions.md D9).
     const owner = this.platform.name;
-    const active = this.getCommand(command_name);
+    const active = this.commands.getValue().find((x) => x.name === command_name);
     if (active && active.servicePlatformName !== owner && (active.meta as any)?.fallback !== true) {
       console.error(`registerCommand: '${command_name}' belongs to ${active.servicePlatformName}; ${owner} can't replace it.`);
       return { remove: () => {} };
@@ -480,7 +489,40 @@ export class Host {
 
   public getCommand(command_name: string) {
     const allCommands = this.commands.getValue();
-    return allCommands.find((x) => x.name === command_name);
+    const found = allCommands.find((x) => x.name === command_name);
+    if (found || !Object.prototype.hasOwnProperty.call(RETIRED_COMMANDS, command_name)) return found;
+    const current = RETIRED_COMMANDS[command_name];
+    return allCommands.find((x) => x.name === current);
+  }
+
+  // File managers: apps whose command meta has `fileManager: true` and that take
+  // `(body, props, folder?)`. Files ('explorer') is the built-in one; another installed
+  // one can be made the default in Settings › Managers (`fileManager` in /etc/managers.json).
+  public getFileManagers(): Array<{ name: string; title: string; icon: string }> {
+    // The active registration of each name (the newest) decides; Files comes first.
+    const seen = new Set<string>();
+    const results: Array<{ name: string; title: string; icon: string }> = [];
+    for (const cmd of this.commands.getValue()) {
+      if (seen.has(cmd.name)) continue;
+      seen.add(cmd.name);
+      if ((cmd.meta as any)?.fileManager !== true) continue;
+      results.push({ name: cmd.name, title: (cmd.meta as any)?.title || cmd.name, icon: (cmd.meta as any)?.icon || 'folder' });
+    }
+    return results.sort((a, b) => Number(b.name === DEFAULT_FILE_MANAGER) - Number(a.name === DEFAULT_FILE_MANAGER) || a.title.localeCompare(b.title));
+  }
+
+  // The file manager that opens folders: the Settings › Managers choice while that app is
+  // installed and still declares itself a file manager, else Files ('explorer').
+  public getFileManager(): string {
+    try {
+      const fs = this.getFS();
+      if (!fs.existsSync(MANAGERS_CONFIG_PATH)) return DEFAULT_FILE_MANAGER;
+      const chosen = JSON.parse(fs.readFileSync(MANAGERS_CONFIG_PATH, 'utf-8') as string)?.fileManager;
+      if (typeof chosen !== 'string' || chosen === DEFAULT_FILE_MANAGER) return DEFAULT_FILE_MANAGER;
+      return (this.getCommand(chosen)?.meta as any)?.fileManager === true ? chosen : DEFAULT_FILE_MANAGER;
+    } catch (_) {
+      return DEFAULT_FILE_MANAGER;
+    }
   }
 
   public getCommandsForExtension(ext: string) {
@@ -627,12 +669,12 @@ export class Host {
   }
 
   // The command that shows a file without running anything (the open policy
-  // above minus system executables): the explorer for folders, the editor for
+  // above minus system executables): the default file manager for folders, the editor for
   // scripts, the first-party Browser for .html under /opt/apps and the opaque
   // `ui.sandboxed-app` for any other .html, else the extension's default.
   public getViewerCommand(filepath: string): string {
     const path = pathPolicy.normalizePath(filepath);
-    try { if (this.getFS().statSync(path).isDirectory()) return 'explorer'; } catch (_) { /* missing: by extension */ }
+    try { if (this.getFS().statSync(path).isDirectory()) return this.getFileManager(); } catch (_) { /* missing: by extension */ }
     const ext = fileExtOf(path);
     if (SCRIPT_EXTS.has(ext)) return EDITOR_COMMAND;
     if (ext === 'html') return pathPolicy.isInside(FIRST_PARTY_PAGES_DIR, path) ? 'ui.iframe' : 'ui.sandboxed-app';
@@ -693,20 +735,30 @@ export class Host {
   // Arguments travel as values, never as source code (audit KRN-2/KRN-3,
   // decisions.md D9) — use this wherever a file path, URL or other data is
   // passed to a window.
+  // An app that keeps one window for its documents (meta.reuseWindow, e.g. Notepad) may
+  // take the request into a window it already has; openNewWindow always opens another.
   public openWindow(commandName: string, ...args: unknown[]): unknown {
+    return this.openVia('open-window', commandName, args);
+  }
+
+  public openNewWindow(commandName: string, ...args: unknown[]): unknown {
+    return this.openVia('open-new-window', commandName, args);
+  }
+
+  private openVia(service: 'open-window' | 'open-new-window', commandName: string, args: unknown[]): unknown {
     const command = this.getCommand(commandName);
     if (!command) {
       // Bundles that aren't needed for the landing page load in the background
       // (src/remote.ts), and so do the installed apps; one of them may be about
       // to register this command.
       const pending = modulesPending ?? startupPending;
-      if (pending) return pending.then(() => this.openWindow(commandName, ...args));
+      if (pending) return pending.then(() => this.openVia(service, commandName, args));
       throw new Error(`Command: [${commandName}] not found`);
     }
-    const open = this.getService('001-core.layout', 'open-window') as
+    const open = this.getService('001-core.layout', service) as
       | ((command: Command, ...args: unknown[]) => unknown)
       | undefined;
-    if (typeof open !== 'function') throw new Error('open-window service is not available yet');
+    if (typeof open !== 'function') throw new Error(`${service} service is not available yet`);
     return open(command, ...args);
   }
 

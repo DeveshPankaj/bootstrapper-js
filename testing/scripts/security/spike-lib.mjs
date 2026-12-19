@@ -33,7 +33,7 @@ export const launchRealistic = (args = []) => chromium.launch({
 // test has uninstalled (/etc/pkg/uninstalled.json) are left alone. The real default
 // set is checked by testing/scripts/test-default-apps.mjs, which doesn't use this.
 export const LEGACY_TEST_APPS = [
-  'sqlite-browser', 'nn-ide', 'wamp-client', 'sqlite-charts', 'colleps', 'trainboard', 'model-builder',
+  'nn-ide', 'wamp-client', 'sqlite-charts', 'trainboard', 'model-builder',
   'snake-lstm', 'task-manager',
   'vector-store', 'ai-dom-lens', 'webrtc', 'remote-machines', 'youtube-player', 'distributed-compute', 'distributed-kv',
 ];

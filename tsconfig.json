@@ -31,8 +31,6 @@
     "paths": {
       "@shared/*": ["./src/shared/*"],
       "@layout/*": ["./src/core/layout/*"],
-      "@game-of-life/*": ["./src/apps/game-of-life/*"],
-      "@xml-parser/*": ["./src/apps/xml-parser/*"],
       "@modules/*": ["./src/modules/*"]
     },                                      /* Specify a set of entries that re-map imports to additional lookup locations. */
     // "rootDirs": [],                                   /* Allow multiple folders to be treated as one when resolving modules. */

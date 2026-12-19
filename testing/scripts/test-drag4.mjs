@@ -25,7 +25,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const cmds = window.platform?.host;
       if (!cmds) return 'no host';
       // List available commands
-      const cmd = cmds.getCommand('ui.file-explorer') || cmds.getCommand('explorer') || cmds.getCommand('ui.notepad');
+      const cmd = cmds.getCommand('explorer') || cmds.getCommand('ui.notepad');
       if (!cmd) return 'no command found';
       // Create window
       const wm = window.__wosWmBridge;

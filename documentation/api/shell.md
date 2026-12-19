@@ -251,7 +251,7 @@ List running processes in a table. Output columns: `PID`, `NAME`, `TITLE`, `UPTI
 ```
 root@pankajdevesh.com: ~/home/user1$ ps
 PID  NAME              TITLE       UPTIME    SERVICES
-1    ui.file-explorer  Files       0h 2m 14s fs, terminal
+1    explorer          Files       0h 2m 14s fs, terminal
 2    ui.notepad        notes.txt   0h 0m 5s  fs
 ```
 

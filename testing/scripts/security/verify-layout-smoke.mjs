@@ -72,14 +72,17 @@ try {
   let settings = await findFrame(page, async (f) => f.url().includes('/opt/apps/settings/main.html') && (await f.locator('text=Window Manager').count()) > 0);
   check('Settings opens', !!settings);
   if (settings) {
-    await settings.locator('text=Window Manager').first().click({ force: true });
+    await settings.locator('.settings-nav-item', { hasText: 'Window Manager' }).first().evaluate((el) => el.click());
     await page.waitForTimeout(800);
     settings = await findFrame(page, async (f) => f.url().includes('/opt/apps/settings/main.html') && (await f.locator('text=Themes').count()) > 0);
     const before = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wm-header-bg').trim());
     const card = settings && settings.locator('strong', { hasText: /^(Dark|Light|Sunset)$/ }).first();
-    if (card) await card.click({ force: true });
-    await page.waitForTimeout(500);
-    const after = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wm-header-bg').trim());
+    // Wait for the section, and click in the page: a click by coordinates can land beside the card
+    // while the window is still opening.
+    if (card) await card.waitFor({ timeout: 8000 }).then(() => card.evaluate((el) => el.click())).catch(() => {});
+    const headerBg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wm-header-bg').trim());
+    let after = await headerBg();
+    for (let i = 0; i < 20 && after === before; i++) { await page.waitForTimeout(150); after = await headerBg(); }
     check('Settings → Window Manager theme card applies', !!card && before !== after, `${before} → ${after}`);
 
     // ── Settings → Dock: the dock style

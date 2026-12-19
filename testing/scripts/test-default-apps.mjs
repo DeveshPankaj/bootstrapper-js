@@ -10,7 +10,7 @@ import { chromium } from 'playwright';
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
 const DEFAULT_APPS = ['app-drawer', 'audio-player', 'dock', 'file-explorer', 'image-viewer', 'pkg-manager', 'settings', 'spotlight', 'terminal'];
 const DEFAULT_COMMANDS = ['explorer', 'ui.app-drawer', 'spotlight', 'ui.terminal', 'ui.settings', 'ui.audioplayer', 'ui.pkg-manager', 'ui.imageviewer', 'ui.notepad'];
-const NOT_DEFAULT = ['ui.webrtc', 'ui.task-manager', 'ui.snake-lstm', 'webamp', 'ui.sqlite', 'ui.distributed-compute', 'ui.remote-machines', 'ui.youtube-player'];
+const NOT_DEFAULT = ['ui.webrtc', 'ui.task-manager', 'ui.snake-lstm', 'webamp', 'ui.sqlite-charts', 'ui.distributed-compute', 'ui.remote-machines', 'ui.youtube-player'];
 
 let failed = 0;
 const check = (name, ok, detail = '') => {

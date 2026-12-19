@@ -35,7 +35,7 @@ await page.evaluate(async () => {
         '  return <button onClick={() => setCount(count + 1)}>{label}</button>;',
         '}',
     ].join('\n'));
-    fs.writeFileSync('/home/user1/sample.md', '# Glass notes\n\nA **markdown** page with `inline code` and a [link](https://example.com).\n\n## A list\n\n- one\n- two\n\n> A quote on glass.\n\n```\nconst x = 1;\n```\n');
+    fs.writeFileSync('/home/user1/sample.xml', '<?xml version="1.0"?>\n<catalog>\n  <book id="1" lang="en"><title>Glass notes</title></book>\n  <!-- a comment -->\n</catalog>\n');
     const png = await (await fetch('/public/wp-12.webp')).arrayBuffer();
     fs.writeFileSync('/home/user1/sample.webp', window.Buffer.from(png));
 });
@@ -49,8 +49,8 @@ for (const mode of ['dark', 'light']) {
     await page.evaluate(() => window.platform.host.openWindow('ui.notepad', '/home/user1/sample.js'));
     await shot(`notepad-${mode}`);
     await closeAll();
-    await page.evaluate(() => window.platform.host.openWindow('ui.markdown', '/home/user1/sample.md'));
-    await shot(`markdown-${mode}`);
+    await page.evaluate(() => window.platform.host.openWindow('ui.xml-parser', '/home/user1/sample.xml'));
+    await shot(`xml-viewer-${mode}`);
     await closeAll();
     await page.evaluate(() => window.platform.host.openWindow('ui.imageviewer', '/home/user1/sample.webp'));
     await shot(`image-viewer-${mode}`);

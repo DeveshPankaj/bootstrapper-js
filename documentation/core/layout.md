@@ -48,7 +48,7 @@ Grid items default to `min-height: auto`, which lets content dictate track size 
 
 ## Desktop icons
 
-`ListDirComponent` from `src/apps/file-explorer/desktop.tsx` renders the desktop icon grid inside `.content-area`. Its `.desktop-icons` wrapper must use `height: 100%` (not `100vh`) to stay inside the grid track.
+`ListDirComponent` from `src/core/layout/desktop-fallback.tsx` renders the desktop icon grid inside `.content-area`. Its `.desktop-icons` wrapper must use `height: 100%` (not `100vh`) to stay inside the grid track.
 
 ## Wallpaper
 

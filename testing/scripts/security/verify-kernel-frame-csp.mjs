@@ -125,7 +125,7 @@ try {
   const opens = [
     ['Files', 'explorer', []], ['Terminal', 'ui.terminal', []], ['Settings', 'ui.settings', []], ['Notepad', 'ui.notepad', []],
     ['WebRTC', 'ui.webrtc', []], ['Remote Machines', 'ui.remote-machines', []], ['Task manager', 'ui.task-manager', []],
-    ['Image viewer', 'ui.imageviewer', ['/usr/share/icons/folder-icon.png']], ['SQLite', 'ui.sqlite', []],
+    ['Image viewer', 'ui.imageviewer', ['/usr/share/icons/folder-icon.png']], ['SQLite Charts', 'ui.sqlite-charts', []],
   ];
   for (const [label, cmd, args] of opens) {
     const before = await page.evaluate(() => document.querySelectorAll('.window').length);

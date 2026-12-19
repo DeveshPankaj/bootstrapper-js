@@ -1,6 +1,6 @@
 // Quick Open (⌘P: files; ">" commands; ":" go to line) and quick picks (language mode,
 // line endings, indentation, recent folders), drawn as a VS Code–style palette.
-import { React } from './react'
+import React from 'react'
 import { Kbd, NameIcon, Icon } from './ui'
 import { baseName, dirName, fuzzyMatch, relativeTo } from './model'
 import type { Appearance } from '@shared/index'

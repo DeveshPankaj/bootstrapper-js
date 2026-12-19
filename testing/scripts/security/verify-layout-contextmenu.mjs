@@ -6,6 +6,7 @@
 //   node testing/scripts/security/verify-layout-contextmenu.mjs
 import { readFileSync } from 'node:fs';
 import { launch, bootOS, writeVfs } from './spike-lib.mjs';
+import { ensureApp } from './lib/harness.mjs';
 
 const results = [];
 const check = (id, ok, detail = '') => {
@@ -26,7 +27,8 @@ for (const f of OWNED) {
 check('static: no interpolated execCommand / cmd strings in layout files', offenders.length === 0, offenders.join(', ') || 'none');
 
 const EVIL = "x'),(top.__pwnedCtx=1),('.txt";
-// A type with an "Open with" app (Markdown): a .txt file's only app is Notepad, which is Edit.
+// A type with an "Open with" app (Markdown, the registry app markdown-reader, installed below): a
+// .txt file's only app is Notepad, which is Edit.
 const EVIL_MD = "m'),(top.__pwnedCtx=2),('.md";
 const browser = await launch();
 try {
@@ -51,6 +53,7 @@ try {
     await page.waitForTimeout(400);
   };
 
+  await ensureApp(page, 'markdown-reader', 'ui.markdown');
   // Plant files on the desktop (/home/user1) and remount the desktop so it re-reads the folder.
   await writeVfs(page, { [`/home/user1/${EVIL}`]: 'hello', [`/home/user1/${EVIL_MD}`]: '# hello', '/home/user1/del-me.txt': 'bye' });
   await page.evaluate(() => window.platform.host.callCommand('open-vfs-desktop', 'none'));
@@ -103,7 +106,7 @@ try {
   check('desktop menu loads /etc/contextmenu.json', !!deskMenu && deskMenu.includes('Explorer') && deskMenu.includes('App Manager'), JSON.stringify(deskMenu));
   await clickMenu('Explorer');
   wins = await windows();
-  check('desktop menu entry opens Explorer', wins.some((w) => w.name === 'explorer' || w.name === 'ui.file-explorer'), JSON.stringify(wins));
+  check('desktop menu entry opens Explorer', wins.some((w) => w.name === 'explorer'), JSON.stringify(wins));
   await closeAll();
   await page.waitForTimeout(400);
   // The shipped menu is structured (command/open); a user's own DSL entry still runs.

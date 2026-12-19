@@ -254,16 +254,18 @@ Re-read `/etc/keybindings.json` and rewire the `keydown` event listener. Called 
 platform.host.callCommand('reload-keybindings');
 ```
 
-### `explorer(...args)`
+### `explorer(body, props, folder?)`
 
-Open the file explorer. This is a fallback registration — `docs/public/mount/opt/apps/file-explorer/main.js` registers a higher-priority `explorer` command when `pkg-manager/loader.js` loads it as a `CORE_APP`. The fallback ensures the command always resolves even if that's missing or hasn't loaded yet.
+Files, the built-in file manager (`docs/public/mount/opt/apps/file-explorer/main.js`, loaded first by `pkg-manager/loader.js`). There is no compiled copy and no kernel fallback: until Files has loaded, `platform.host.openWindow('explorer', …)` waits for startup.
 
-- Called with no args: opens a new explorer window at the default path via `open-window`.
-- Called with a path arg: delegates to `ui.file-explorer`.
+- Opened with a folder, the layout's `open-window` sends it to the **default file manager**: the one picked in Settings › Managers (`fileManager` in `/etc/managers.json`) while that app is installed, else Files. `platform.host.getViewerCommand(folder)` gives the same answer.
+- Opened with no folder (the Files icon in the dock, App Drawer, Spotlight), it is always Files.
+- An app becomes a file manager by registering with `meta.fileManager: true` and taking `(body, props, folder?)`. `platform.host.getFileManagers()` lists them; `platform.host.getFileManager()` is the current default.
+- The retired name `ui.file-explorer` (the compiled copy) still resolves to `explorer`, so old `/.initd.run`, dock and context-menu entries keep working.
 
 ```javascript
-platform.host.callCommand('explorer');           // open file explorer window
-platform.host.callCommand('explorer', '/home/user1/projects');
+platform.host.openWindow('explorer');                          // Files
+platform.host.openWindow('explorer', '/home/user1/projects');  // the default file manager
 ```
 
 ### `spotlight`
@@ -305,17 +307,13 @@ Open a URL or VFS HTML file in a sandboxed iframe window. The `url` can be:
 
 Source: `src/core/iframe/index.tsx`
 
-### `ui.notepad(body, props, file?)`
+### `ui.notepad(body, props, target?)`
 
-Plain text editor. Opens an empty buffer if no file is given. Supports viewing and editing any text file in the VFS.
+A VS Code–style editor. `target` is a file (opens it), a folder (opens it as the workspace) or nothing (restores the last workspace).
+
+Notepad keeps one window for your files (`meta.reuseWindow`): opening a file goes to the window that has it open, else the one whose folder holds it, else the last one you worked in, as a new tab, and that window comes to the front. A folder that's open already brings its window to the front; another folder takes over the last window only when it's empty. `platform.host.openNewWindow('ui.notepad', …)` (Notepad's New Window) always opens another window.
 
 Source: `src/apps/notepad/index.tsx`
-
-### `ui.file-explorer(body, props, path?)`
-
-The compiled file explorer (TypeScript counterpart of `explorer.js`). Opens at `path` or defaults to `/home/user1`.
-
-Source: `src/apps/file-explorer/index.tsx`
 
 ### `ui.terminal`
 
@@ -327,7 +325,7 @@ Open the Settings window. Registered in `src/remote.ts`. Bound to `Alt+S` by def
 
 ### `ui.markdown(body, props, path?)`
 
-Markdown reader. Renders a `.md` file from the VFS.
+Markdown reader, from the registry app `markdown-reader` (install it in App Manager). Renders a `.md` file from the VFS. Without it, `.md` files open in Notepad.
 
 Source: VFS app (markdown.js)
 
@@ -392,17 +390,11 @@ Image viewer. Opens an image file from the VFS.
 
 Source: VFS app (imageviewer.js)
 
-### `ui.xml-parser(body, props)`
+### `ui.xml-parser(body, props, file?)`
 
-XML parser and tree viewer.
+XML Viewer: the file's tree beside its source (editable), linked both ways, with well-formedness problems (line and column), a tree filter, Format, Minify and Save. Without a file it starts empty for pasting. Declares `.xml`, `.xsd`, `.xsl`, `.xslt`, `.plist`, `.rss`, `.atom`, `.svg` and `.xhtml`.
 
-Source: `src/apps/xml-parser/index.tsx`
-
-### `ui.game-of-life(body, props)`
-
-Conway's Game of Life simulation.
-
-Source: `src/apps/game-of-life/index.tsx`
+Source: `src/apps/xml-parser/` (`parser.ts` is the parser, unit-tested in `parser.test.ts`)
 
 ### `ui.view-commands(body, props)`
 

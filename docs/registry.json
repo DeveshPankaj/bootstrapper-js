@@ -16,7 +16,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/file-explorer/main.js",
-          "sha256": "165d45080003fdc5bf667e31b1a651c7cffa98585a0b2f807e7334735ec85981"
+          "sha256": "cd6c3c52df638de208f15329771db959543f5d85a109041b22a62d30764ef42b"
         }
       ],
       "main": "main.js"
@@ -70,7 +70,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/settings/main.html",
-          "sha256": "5f96141d69f769076bd0de4599bf9c6c1f05752705a4573c2f76718dd2573711"
+          "sha256": "36acd127bbf87b23f8cc05290efb13b67d74554a334efcf77ff1aed82f167a2e"
         }
       ],
       "main": "main.html"
@@ -166,24 +166,6 @@
           "dest": "main.js",
           "src": "/public/mount/opt/apps/dev-utils/main.js",
           "sha256": "d1b9e09cbec799166f4cb25a5db0a31e950b2ea86dbd381cd84574ed377944a7"
-        }
-      ],
-      "main": "main.js"
-    },
-    {
-      "id": "sqlite-browser",
-      "name": "SQLite Browser",
-      "description": "Browse and query SQLite .db files stored in the VFS. Powered by sql.js (WASM).",
-      "version": "1.0.0",
-      "icon": "database",
-      "category": "Dev",
-      "author": "bootstrapper-js",
-      "commandName": "ui.sqlite",
-      "files": [
-        {
-          "dest": "main.js",
-          "src": "/public/mount/opt/apps/sqlite-browser/main.js",
-          "sha256": "cb816622cfa8eef3ee8d747164a6b454fbadd2e40ee3fad5180fa4fd0c77ebe7"
         }
       ],
       "main": "main.js"
@@ -347,7 +329,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/todo-python/main.js",
-          "sha256": "51187a0a2ffb2119cf9f9b9a8381f25d686ad6993b6fd2051acf43355d183472"
+          "sha256": "9012110dd6ba4549b0d499c20b75ca4ce54e8624eb0a726b832ce06c621b3b99"
         },
         {
           "dest": "todo.html",
@@ -408,7 +390,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/model-builder/main.html",
-          "sha256": "38abd8939d4996f307868a808e173f78f51a2facb36931e3727c8c72f7e2327a"
+          "sha256": "527171d19a93d087090b625e419c8c611df8085ab7c26463a1e76933f2510df6"
         },
         {
           "dest": "mnist-data.json",
@@ -854,7 +836,7 @@
       "id": "sqlite-charts",
       "name": "SQLite Charts",
       "description": "Query a SQLite database, chart the result as bars, lines, shares or a single number, and keep live charts on the desktop.",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "icon": "bar_chart",
       "category": "Data",
       "author": "bootstrapper-js",
@@ -863,7 +845,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/sqlite-charts/main.js",
-          "sha256": "219e56ad73e7443abfb49c10be5c2b73dbebc70911b9fe804f4318992bd20efc"
+          "sha256": "f9596e02566942ce7b82a0c4d40397728c25a3da9b21948f491ac537fc3d9c2b"
         }
       ],
       "main": "main.js"
@@ -956,29 +938,6 @@
           "dest": "player.html",
           "src": "/public/mount/opt/apps/audio-player/player.html",
           "sha256": "7d0c6cf6a1e95c9c4829a144d56c2d166cc946f3a1150dcdce5b3eb95de29de2"
-        }
-      ],
-      "main": "main.js"
-    },
-    {
-      "id": "colleps",
-      "name": "Colleps",
-      "description": "Wave Function Collapse generator. Define tile/block adjacency rules with a live editor and generate procedural 2D grids or 3D voxel structures.",
-      "version": "1.0.0",
-      "icon": "grid_view",
-      "category": "Tools",
-      "author": "bootstrapper-js",
-      "commandName": "ui.colleps",
-      "files": [
-        {
-          "dest": "main.js",
-          "src": "/public/mount/opt/apps/colleps/main.js",
-          "sha256": "efae414eaac80983bf46de2ab96efbdfb2120a64a0bc712b095412ef6c4d62bf"
-        },
-        {
-          "dest": "colleps.html",
-          "src": "/public/mount/opt/apps/colleps/colleps.html",
-          "sha256": "30153cc9e068138f83d14bcb5ad7700c1eb6d9a89af0df480a6a2d1b7ebafb8b"
         }
       ],
       "main": "main.js"

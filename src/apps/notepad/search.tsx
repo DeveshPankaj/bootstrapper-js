@@ -1,7 +1,7 @@
 // The Search side bar view (Find in Files): the workspace (or one of its folders, or the
 // open editors when there's no folder), plain text, whole word or a regular expression.
 // Open editors are searched as they are, unsaved edits included.
-import { React } from './react'
+import React from 'react'
 import { Icon, IconButton, NameIcon } from './ui'
 import { LineMatch, baseName, dirName, findInText, isBinaryName, looksBinary, relativeTo, searchPattern, tildify } from './model'
 import { walkFiles } from './vfs'

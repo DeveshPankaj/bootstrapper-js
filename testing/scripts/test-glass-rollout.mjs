@@ -43,14 +43,14 @@ try {
     await until(() => page.evaluate(() => { const s = document.getElementById('wos-background-spinner'); return s && !s.classList.contains('active'); }), 60000);
     await page.evaluate(async () => {
         window.fs.writeFileSync('/home/user1/g.js', 'const a = 1; // hi');
-        window.fs.writeFileSync('/home/user1/g.md', '# Title\n\ntext');
+        window.fs.writeFileSync('/home/user1/g.xml', '<root><item id="1">text</item></root>');
         window.fs.writeFileSync('/home/user1/g.webp', window.Buffer.from(await (await fetch('/public/wp-12.webp')).arrayBuffer()));
     });
 
     // ── App windows ──
     const apps = [
         { name: 'Notepad', open: ['ui.notepad', '/home/user1/g.js'], sel: '.cm-content', text: '.cm-line' },
-        { name: 'Markdown', open: ['ui.markdown', '/home/user1/g.md'], sel: '.md-body', text: '.md-body p' },
+        { name: 'XML Viewer', open: ['ui.xml-parser', '/home/user1/g.xml'], sel: '.xv-tree .xv-row', text: '.xv-name' },
         { name: 'Image Viewer', open: ['ui.imageviewer', '/home/user1/g.webp'], sel: '.iv-toolbar', text: '.iv-name' },
         { name: 'Audio Player', open: ['ui.audioplayer'], sel: '.player-layout', text: '.playlist-header' },
     ];

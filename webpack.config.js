@@ -1,6 +1,5 @@
 const path = require("path");
 const HtmlWebpackPlugin = require("html-webpack-plugin");
-const { ModuleFederationPlugin } = require('webpack').container;
 const { execFileSync } = require("child_process");
 
 // Keeps the hashes in docs/public/mount/meta.json (boot-time vfs sync) and
@@ -22,100 +21,122 @@ class ManifestHashesPlugin {
   }
 }
 
-// const CopyWebpackPlugin = require("copy-webpack-plugin");
+// The UI library. Only the kernel bundle (remote) carries it: it registers it as the
+// 'React' and 'ReactDOM' services, and every other bundle and every vfs app uses that
+// one copy (see `shared` below). To run on Preact instead: `pnpm add preact`, then
+// build with `npx webpack --env ui=preact` (or change the default here).
+const UI_LIBRARIES = {
+  react: {},
+  preact: {
+    react$: "preact/compat",
+    "react-dom$": "preact/compat",
+    "react-dom/client$": "preact/compat/client",
+  },
+};
 
 // `npx webpack` builds what GitHub Pages serves from docs/: production mode
 // (minified, production React). `pnpm start` (webpack serve) stays in
 // development mode. `--mode` on the command line still overrides both.
-/** @returns {import('webpack').Configuration} */
-module.exports = (env = {}, argv = {}) => ({
-  mode: argv.mode || (env.WEBPACK_SERVE ? "development" : "production"),
-  devtool: "source-map",
-  // remote.bundle.js carries the one copy of Babel standalone (needed to run vfs
-  // scripts at boot), ~2.9 MiB minified; warn only if a bundle grows beyond that.
-  performance: { maxAssetSize: 3.5 * 1024 * 1024, maxEntrypointSize: 3.5 * 1024 * 1024 },
-  // Minify JS only. index.html stays as written: it is tiny, and its CSP <meta> is
-  // reviewed by eye and checked by testing/scripts/security (KRN-11).
-  optimization: { minimize: { html: false } },
-  entry: {
-    bootstrapper: "./src/index.ts",
-    remote: "./src/remote.ts",
-    layout: "./src/core/layout/",
-    sw: "./src/sw.ts",
-    iframe: "./src/core/iframe/",
-    notepad: "./src/apps/notepad/",
-    "game-of-life": "./src/apps/game-of-life/",
-    "file-explorer": "./src/apps/file-explorer/",
-    "xml-parser": "./src/apps/xml-parser/",
-    markdown: "./src/apps/markdown/",
-    modules: "./src/modules/",
-  },
-  output: {
-    filename: "[name].bundle.js",
-    path: path.resolve(__dirname, "docs"),
-    // publicPath: "docs/", // Adjust the public path to match the final location of the assets
-  },
-  devServer: {
-    webSocketServer: false,
-    client: false,
-    static: {
-      directory: path.join(__dirname, 'docs'),
+module.exports = (env = {}, argv = {}) => {
+  const mode = argv.mode || (env.WEBPACK_SERVE ? "development" : "production");
+  const ui = env.ui || "react";
+  if (!UI_LIBRARIES[ui]) throw new Error(`Unknown --env ui=${ui} (one of: ${Object.keys(UI_LIBRARIES).join(", ")})`);
+
+  /** @returns {import('webpack').Configuration} */
+  const base = (name, entry, alias) => ({
+    name,
+    mode,
+    // No source maps: they were ~20 MB of docs/ and GitHub Pages served them to anyone.
+    // The development build (pnpm start) keeps cheap ones for debugging.
+    devtool: mode === "development" ? "eval-cheap-module-source-map" : false,
+    entry,
+    output: {
+      filename: "[name].bundle.js",
+      path: path.resolve(__dirname, "docs"),
+      // Bundles that share a window must not share a chunk-loading global.
+      uniqueName: `wos-${name}`,
     },
-    compress: true,
-    allowedHosts: ["all"],
-    https: false,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, PATCH, OPTIONS",
-      "Access-Control-Allow-Headers":
-        "X-Requested-With, content-type, Authorization",
+    module: {
+      rules: [{ test: /\.tsx?$/, use: "ts-loader", exclude: /node_modules/ }],
     },
-  },
-  module: {
-    rules: [
-      {
-        test: /\.tsx?$/,
-        use: "ts-loader",
-        exclude: /node_modules/,
+    resolve: {
+      extensions: [".tsx", ".ts", ".js", ".json"],
+      alias: {
+        "@shared": path.resolve(__dirname, "src/shared/"),
+        "@layout": path.resolve(__dirname, "src/core/layout/"),
+        "@modules": path.resolve(__dirname, "src/modules"),
+        ...alias,
       },
-    ],
-  },
-  resolve: {
-    extensions: [".tsx", ".ts", ".js", ".json"],
-    alias: {
-      "@shared": path.resolve(__dirname, "src/shared/"),
-      "@layout": path.resolve(__dirname, "src/layout/"),
-      "@game-of-life": path.resolve(__dirname, "src/projects/game-of-life/"),
-      "@xml-parser": path.resolve(__dirname, "src/projects/xml-parser/"),
-      "@modules": path.resolve(__dirname, "src/modules"),
     },
-    
-  },
-  plugins: [
-    new ManifestHashesPlugin(),
-    // new ModuleFederationPlugin({
-    //   // adds date-fns as shared module
-    //   shared: ['@shared', 'react'],
-    // }),
-    new HtmlWebpackPlugin({
-      filename: "index.html", // Generates index.html inside the docs folder
-      template: "/docs/public/index.html",
-      minify: false,
-      chunks: ["bootstrapper"],
-      // publicPath: "./docs", // This ensures the JS paths are relative to the current directory
+    // Minify JS only. index.html stays as written: it is tiny, and its CSP <meta> is
+    // reviewed by eye and checked by testing/scripts/security (KRN-11).
+    optimization: { minimize: mode === "production" ? { html: false } : false },
+  });
+
+  // The kernel: the page's own loader, the service worker and the remote bundle (Platform,
+  // Host, window loading). Babel standalone is split into babel.bundle.js: it is ~2.7 MB and
+  // changes only when Babel does, so a kernel deploy no longer makes browsers download it
+  // again (GitHub Pages revalidates it by ETag). src/index.ts loads both files.
+  const kernel = {
+    ...base("kernel", {
+      bootstrapper: "./src/index.ts",
+      remote: "./src/remote.ts",
+      sw: "./src/sw.ts",
+    }, UI_LIBRARIES[ui]),
+    performance: { maxAssetSize: 3 * 1024 * 1024, maxEntrypointSize: 3.5 * 1024 * 1024 },
+    devServer: {
+      webSocketServer: false,
+      client: false,
+      static: { directory: path.join(__dirname, "docs") },
+      compress: true,
+      allowedHosts: ["all"],
+      https: false,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+        "Access-Control-Allow-Headers": "X-Requested-With, content-type, Authorization",
+      },
+    },
+    plugins: [
+      new ManifestHashesPlugin(),
+      new HtmlWebpackPlugin({
+        filename: "index.html", // Generates index.html inside the docs folder
+        template: "/docs/public/index.html",
+        minify: false,
+        chunks: ["bootstrapper"],
+      }),
+    ],
+  };
+  kernel.optimization = {
+    ...kernel.optimization,
+    splitChunks: {
+      cacheGroups: {
+        babel: {
+          test: /[\\/]src[\\/]shared[\\/]babel\.js$/,
+          name: "babel",
+          chunks: "all",
+          enforce: true,
+        },
+      },
+    },
+  };
+
+  // The shell and app bundles. Each runs in its own hidden frame whose `window.platform` is
+  // set before the bundle loads, and takes React from the kernel through the shims.
+  const shared = {
+    ...base("apps", {
+      layout: "./src/core/layout/",
+      iframe: "./src/core/iframe/",
+      notepad: "./src/apps/notepad/",
+      "xml-parser": "./src/apps/xml-parser/",
+      modules: "./src/modules/",
+    }, {
+      react$: path.resolve(__dirname, "src/shared/react-shim.js"),
+      "react-dom$": path.resolve(__dirname, "src/shared/react-dom-shim.js"),
+      "react-dom/client$": path.resolve(__dirname, "src/shared/react-dom-shim.js"),
     }),
-    // new CopyWebpackPlugin({
-    //   patterns: [
-    //     {
-    //       from: path.resolve(__dirname, "docs/index.html"),
-    //       to: path.resolve(__dirname, "index.html"),
-    //       transform(content) {
-    //         // Adjust paths in the copied index.html file
-    //         return content.toString().replace(/src="\//g, 'src="docs/');
-    //       },
-    //       noErrorOnMissing: true,
-    //     },
-    //   ],
-    // }),
-  ],
-});
+    performance: { maxAssetSize: 1.5 * 1024 * 1024, maxEntrypointSize: 1.5 * 1024 * 1024 },
+  };
+
+  return [kernel, shared];
+};

@@ -49,7 +49,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // Open file explorer
   await page.evaluate(() => {
-    window.__wosWmBridge?.launch?.('ui.file-explorer');
+    window.__wosWmBridge?.launch?.('explorer');
   });
   await page.waitForTimeout(2000);
 

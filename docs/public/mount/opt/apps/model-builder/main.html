@@ -844,12 +844,10 @@ function parseJSONDataset(text) {
 }
 
 // ---------- SQLite (.db) ----------
-// Loaded directly with no extra indirection — unlike sqlite-browser/main.js
-// (a React component living inside the TOP document's own webpack bundle,
-// which confuses sql.js's Node-environment detection and needs a hidden
-// helper iframe to dodge it), this file IS ALREADY its own separate HTML
-// document with no webpack bundle in it, so that confusion never happens
-// here. Same cdnjs version as sqlite-browser/sqlite-charts, for consistency.
+// Loaded directly: this page is its own HTML document with no webpack bundle in it,
+// so sql.js's Node-environment detection isn't confused (SQLite Charts, which runs
+// in the top document, needs a hidden helper frame for that). Same cdnjs version
+// as SQLite Charts.
 const SQL_JS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js';
 const SQL_WASM_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.wasm';
 const SQL_JS_SRI = 'sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu'; // the .wasm is fetched by sql.js itself (no SRI possible)

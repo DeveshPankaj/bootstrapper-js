@@ -10,7 +10,7 @@ import { Subject } from 'rxjs'
 import { Annotation, EditorSelection, StateEffect, Text } from '@codemirror/state'
 import { openSearchPanel } from '@codemirror/search'
 import type { Appearance, Platform, UICallbackProps } from '@shared/index'
-import { React } from './react'
+import React from 'react'
 import { EditorState, EditorView, indentComp, indentExtension, langComp, makeState, wrapComp, wrapExtension } from './editor-setup'
 import { languageSupport } from './languages'
 import {
@@ -85,8 +85,21 @@ const readBackup = (fs: any, id: string): Backup | null => {
 }
 const deleteBackup = (fs: any, id: string) => { try { fs.unlinkSync(backupPath(id)) } catch (_) { /* none */ } }
 
-// Every open Notepad window, so one window doesn't restore another's unsaved buffer.
-const liveWindows = new Set<{ has: (id: string) => boolean }>()
+// Every open Notepad window: so one window doesn't restore another's unsaved buffer, and
+// so an open request can go to a window that's already open (reuseWindow in index.tsx).
+export type LiveWindow = {
+    pid: number
+    /** When the user last worked in it. */
+    lastActive: number
+    has: (id: string) => boolean
+    workspace: () => string | null
+    /** No folder and no editors: a fresh window a folder can take over. */
+    isEmpty: () => boolean
+    /** Its frame is still on the desktop (a window removed without closing never unmounts). */
+    attached: () => boolean
+    open: (launch: Launch) => void
+}
+export const liveWindows = new Set<LiveWindow>()
 
 // ── Documents ────────────────────────────────────────────────────────────────
 type DocKind = 'text' | 'image' | 'binary' | 'large'
@@ -193,7 +206,16 @@ export const App = ({ platform, props, win, launch }: { platform: Platform; prop
     const backupTimer = React.useRef<any>(null)
     const toastTimer = React.useRef<any>(null)
     const stateTimer = React.useRef<any>(null)
-    const self = React.useRef({ has: (id: string) => docs.has(id) })
+    const openLaunchRef = React.useRef<(launch: Launch) => void>(() => { })
+    const self = React.useRef<LiveWindow>({
+        pid: props.pid,
+        lastActive: Date.now(),
+        has: (id: string) => docs.has(id),
+        workspace: () => wsRef.current,
+        isEmpty: () => !wsRef.current && !tabsRef.current.length,
+        attached: () => !!win.frameElement?.isConnected,
+        open: (l: Launch) => openLaunchRef.current(l),
+    })
     const titleRef = React.useRef('')
     const keyRef = React.useRef<(e: KeyboardEvent) => void>(() => { })
 
@@ -292,7 +314,7 @@ export const App = ({ platform, props, win, launch }: { platform: Platform; prop
     }
     const restoreBackup = (d: Doc) => {
         if (d.kind !== 'text' || !d.state) return
-        for (const w of liveWindows) if (w !== self.current && w.has(d.id)) return
+        for (const w of liveWindows) if (w !== self.current && w.attached() && w.has(d.id)) return
         const b = readBackup(fs, d.id)
         if (!b) return
         if (b.text === d.state.doc.toString() && b.eol === d.eol) { deleteBackup(fs, d.id); return }
@@ -868,7 +890,7 @@ export const App = ({ platform, props, win, launch }: { platform: Platform; prop
                     act('New Folder…', 'create_new_folder', () => { toggleDir(path, true); setCreating({ parent: path, kind: 'folder' }) }),
                     divider(),
                 ] : []),
-                act('Open Folder in New Window', 'open_in_new', () => platform.host.openWindow('ui.notepad', path)),
+                act('Open Folder in New Window', 'open_in_new', () => platform.host.openNewWindow('ui.notepad', path)),
                 act('Reveal in Files', 'folder_open', () => revealInFiles(path, true)),
                 ...(inWs ? [act('Find in Folder…', 'search', () => showSearch({ scope: path }))] : []),
                 divider(),
@@ -1026,6 +1048,7 @@ export const App = ({ platform, props, win, launch }: { platform: Platform; prop
         const list: Array<PaletteItem | false | undefined> = [
             { id: 'new', label: 'File: New Untitled File', icon: 'note_add', keys: keys.newFile, run: () => newUntitled() },
             { id: 'open-folder', label: 'File: Open Folder…', icon: 'folder_open', run: () => openFolderDialog() },
+            { id: 'new-window', label: 'New Window', icon: 'open_in_new', run: () => platform.host.openNewWindow('ui.notepad') },
             { id: 'open-recent', label: 'File: Open Recent Folder…', icon: 'history', run: () => setTimeout(pickRecent, 0) },
             !!ws && { id: 'close-folder', label: 'Workspaces: Close Folder', icon: 'folder_off', run: () => openFolder(null) },
             text && { id: 'save', label: 'File: Save', icon: 'save', keys: keys.save, run: () => save(d!.id) },
@@ -1118,6 +1141,19 @@ export const App = ({ platform, props, win, launch }: { platform: Platform; prop
         }
         if (u.docChanged || u.selectionSet) updateCursor(u.state)
     }
+
+    // Another open request, handed to this window (reuseWindow in index.tsx).
+    openLaunchRef.current = (l: Launch) => {
+        if (l.kind === 'folder') openFolder(l.path)
+        else if (l.kind === 'file') openFile(l.path, { preview: false, focus: true })
+        else focusEditor()
+    }
+    React.useEffect(() => {
+        const touch = () => { self.current.lastActive = Date.now() }
+        win.addEventListener('focus', touch)
+        win.document.addEventListener('pointerdown', touch, true)
+        return () => { win.removeEventListener('focus', touch); win.document.removeEventListener('pointerdown', touch, true) }
+    }, [])
 
     // ── Mount: editor, launch, polling ───────────────────────────────────────
     React.useLayoutEffect(() => {

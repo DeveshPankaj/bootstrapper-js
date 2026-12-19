@@ -5,6 +5,7 @@
 //
 //   node testing/scripts/security/verify-layout-chrome.mjs
 import { launch, bootOS } from './spike-lib.mjs';
+import { ensureApp } from './lib/harness.mjs';
 
 const results = [];
 const check = (id, ok, detail = '') => {
@@ -126,11 +127,12 @@ try {
 
   // ── Real apps: header styles + geometry they set still apply
   // (App Manager now uses the glass window material instead of its own header colours;
-  // SQLite Browser still sets them.)
-  await page.evaluate(() => window.platform.host.openWindow('ui.sqlite'));
+  // Graph Editor still sets them.)
+  await ensureApp(page, 'graph-editor', 'ui.graph-editor');
+  await page.evaluate(() => window.platform.host.openWindow('ui.graph-editor'));
   await page.waitForTimeout(2500);
   const pkgHead = await page.evaluate(() => {
-    const w = [...document.querySelectorAll('.window')].find((x) => x.dataset.name === 'ui.sqlite');
+    const w = [...document.querySelectorAll('.window')].find((x) => x.dataset.name === 'ui.graph-editor');
     const h = w?.querySelector('.window-header');
     return h ? { bg: h.style.background || h.style.backgroundColor, color: h.style.color, border: h.style.borderBottom } : null;
   });

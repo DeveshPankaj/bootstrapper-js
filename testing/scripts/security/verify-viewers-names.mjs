@@ -1,7 +1,7 @@
 // TODO 1F.7 / audit APP-14 (+ the WIN-7 dock leg) — file names, folder names, window titles
 // and file-supplied labels are rendered as text by every viewer/tool that used templated
 // innerHTML: audio-player playlist, fs-inspector tree + breadcrumb, all six docks, vector-store
-// VFS/upload lists, ts-ide + cpp-ide sidebars (were inline onclick="f('<name>')"), colleps tile
+// VFS/upload lists, ts-ide + cpp-ide sidebars (were inline onclick="f('<name>')")
 // sets, model-builder dataset modal, ai-dom-lens VFS browser and the sqlite-charts desktop
 // widget legend. Each section plants a hostile name, opens the app the
 // normal way, checks the name shows up as literal text, that a `__pwned*` sentinel stays unset,
@@ -177,22 +177,6 @@ try {
     await f.evaluate(() => loadExample(0));
     check('cpp-ide: smoke — example loads into the editor', await f.evaluate(() => /Hello, World!/.test(editor.getValue())));
     await noPwn('cpp-ide');
-  });
-
-  // ── colleps: hostile tile set (default.json) ────────────────────────────────────────
-  await section('colleps', async () => {
-    const tile = { id: A('col1'), name: H('col2'), color: '#f00" onmouseover="top.__pwned_col3=1', weight: 1, rotate: false, solid: true,
-      sockets: { N: A('col4'), E: 'a', S: 'a', W: 'a', U: '*', D: '*' } };
-    await writeFiles(page, { '/home/user1/colleps/tilesets/default.json': JSON.stringify({ tiles: [tile] }) });
-    await openApp(page, 'ui.colleps');
-    const f = await findFrame(page, { urlPart: 'colleps.html', selector: '.tile-chip', timeout: 30000 });
-    const chip = await f.evaluate(() => document.querySelector('.tile-chip-name')?.textContent);
-    check('colleps: hostile tile name rendered as text', chip === tile.name, chip);
-    await f.locator('.tile-chip').first().click({ force: true });
-    const ed = await pollFor(() => f.evaluate(() => document.getElementById('ed-N') && { n: document.getElementById('ed-N').value, name: document.getElementById('ed-name').value }), 5000);
-    check('colleps: editor fields hold the literal values (select works)', !!ed && ed.n === tile.sockets.N && ed.name === tile.name, ed);
-    check('colleps: no markup / handlers injected', await f.evaluate(() => !document.querySelector('#tile-list img, #editor-slot img, [onmouseover]')));
-    await noPwn('colleps');
   });
 
   // ── model-builder: uploaded dataset with hostile file + column names ────────────────

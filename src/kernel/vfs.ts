@@ -318,6 +318,9 @@ async function bootstrapMetaFiles(fs: typeof _fs, bootLog: (label: string, t0: n
         const written = await sync(background, 6)
         recordSeeded(background)
         bootLog(`meta.json bootstrap: background sync (${written.length} of ${background.length} files fetched)`, t2, problems() || undefined)
+        // Open windows re-read a folder that changed (Files, the desktop, Settings' sections).
+        for (const dir of new Set(written.map(j => j.target.slice(0, j.target.lastIndexOf('/')) || '/')))
+            window.dispatchEvent(new CustomEvent('vfs:changed', { detail: { path: dir } }))
         // Preinstalled apps whose files just arrived (a first visit): the boot loader
         // registers them now (docs/public/mount/opt/apps/pkg-manager/loader.js).
         const ids = [...new Set(written.map(j => j.app).filter((id): id is string => !!id))]

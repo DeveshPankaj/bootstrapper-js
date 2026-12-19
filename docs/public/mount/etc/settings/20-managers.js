@@ -1,4 +1,4 @@
-// Settings > Managers — window title bar style and desktop icons.
+// Settings > Managers — window title bar style, desktop icons and the file manager.
 // (Themes, colors and window behavior: 06-window-manager.js; the dock: 14-dock.js.)
 const React = platform.getService('React')
 const ReactDOM = platform.getService('ReactDOM')
@@ -79,6 +79,30 @@ const OptionList = ({ options, activeId, onSelect }) =>
             )
         )
     )
+
+// ─── File manager ───────────────────────────────────────────────────────────────
+// Apps that declare `fileManager: true` in their command meta (platform.host.getFileManagers);
+// Files ('explorer') is the built-in one. The choice is `fileManager` in /etc/managers.json,
+// and folders open with it while it is installed (platform.host.getFileManager).
+
+const FileManagerList = ({ activeId, onSelect }) => {
+    const [managers, setManagers] = React.useState(() => platform.host.getFileManagers())
+    React.useEffect(() => {
+        // An app installed or removed while Settings is open shows up at once.
+        const sub = platform.host.commands$.subscribe(() => setManagers(platform.host.getFileManagers()))
+        return () => sub.unsubscribe()
+    }, [])
+    // A chosen app that is no longer installed: folders open in Files meanwhile.
+    const effective = managers.some(m => m.name === activeId) ? activeId : 'explorer'
+    return React.createElement(OptionList, {
+        options: managers.map(m => ({
+            id: m.name, label: m.title, icon: m.icon,
+            desc: m.name === 'explorer' ? 'Built in.' : `Installed app (${m.name}).`,
+        })),
+        activeId: effective,
+        onSelect,
+    })
+}
 
 // ─── Per-variant settings panel ─────────────────────────────────────────────────
 // Polls `getCmd` for the active desktop-icon variant's live schema (an array of
@@ -170,7 +194,7 @@ const ManagersSettings = () => {
     return React.createElement('div', { className: 'settings-page', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
         React.createElement('h1', { className: 'settings-page-title' }, 'Managers'),
         React.createElement('p', { className: 'settings-page-subtitle' },
-            'Pick the window title bar style and the desktop icons. Colors and themes are under Window Manager, and the dock has its own page, Dock.'
+            'Pick the window title bar style, the desktop icons and the file manager. Colors and themes are under Window Manager, and the dock has its own page, Dock.'
         ),
 
         // ── Window Manager style ──
@@ -193,6 +217,16 @@ const ManagersSettings = () => {
             options: DESKTOP_OPTIONS,
             activeId: cfg.desktopManager || 'default',
             onSelect: (id) => { update({ desktopManager: id }); openDesktop(id) },
+        }),
+
+        // ── File manager ──
+        React.createElement('p', { className: 'muted-small', style: { margin: '16px 0 4px' } }, 'FILE MANAGER'),
+        React.createElement('p', { className: 'hint', style: { margin: '0 0 6px' } },
+            'Opens folders everywhere: the desktop, Spotlight, links and "Open in Files". Installed apps that are file managers appear here.'
+        ),
+        React.createElement(FileManagerList, {
+            activeId: cfg.fileManager || 'explorer',
+            onSelect: (id) => update({ fileManager: id }),
         }),
 
         // ── Active desktop-icon variant settings ──

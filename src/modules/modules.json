@@ -22,13 +22,6 @@
         },
         "preload": true
     },
-    "004-ui.game-of-life": {
-        "url": "/game-of-life.bundle.js",
-        "metadata": {
-            "version": "0.0.1"
-        },
-        "preload": false
-    },
     "005-ui.notepad": {
         "url": "/notepad.bundle.js",
         "metadata": {
@@ -38,20 +31,6 @@
     },
     "006-ui.xml": {
         "url": "/xml-parser.bundle.js",
-        "metadata": {
-            "version": "0.0.1"
-        },
-        "preload": false
-    },
-    "007-ui.file-explorer": {
-        "url": "/file-explorer.bundle.js",
-        "metadata": {
-            "version": "0.0.1"
-        },
-        "preload": true
-    },
-    "009-ui.markdown": {
-        "url": "/markdown.bundle.js",
         "metadata": {
             "version": "0.0.1"
         },

@@ -68,7 +68,7 @@ try {
     check('spinner hides when background loading is done', !!idle);
 
     const commands = await page.evaluate(() => Object.fromEntries(
-        ['ui.notepad', 'ui.markdown', 'ui.audioplayer', 'ui.imageviewer', 'ui.app-drawer', 'explorer', 'ui.pkg-manager']
+        ['ui.notepad', 'ui.xml-parser', 'ui.audioplayer', 'ui.imageviewer', 'ui.app-drawer', 'explorer', 'ui.pkg-manager']
             .map(n => [n, !!window.platform.host.getCommand(n)])));
     check('deferred bundles and background-installed apps registered', Object.values(commands).every(Boolean), JSON.stringify(commands));
 

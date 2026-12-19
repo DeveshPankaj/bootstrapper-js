@@ -53,7 +53,7 @@ const ModulesComponent = () => {
 
 
     const configPlaceholder = `{
-        "url": "https://deveshpankaj.github.io/bootstrapper-js/docs/game-of-life.bundle.js",
+        "url": "/my-app.bundle.js",
         "metadata": {
             "version": "0.0.1"
         },

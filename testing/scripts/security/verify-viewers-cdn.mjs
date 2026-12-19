@@ -7,7 +7,7 @@
 // compares its hash with the integrity attribute (also for the vendored DOMPurify).
 // Browser part: loads each page from its static copy and checks the libraries actually load with
 // SRI enforced (no "integrity" console errors), then exercises the dynamic loaders in the OS:
-// dashboard Chart.js, dev-utils jsPDF + pdf-lib + CodeMirror, sqlite-charts/sqlite-browser sql.js, nn-ide TF.js,
+// dashboard Chart.js, dev-utils jsPDF + pdf-lib + CodeMirror, sqlite-charts sql.js, nn-ide TF.js,
 // and runs the C++ IDE's Hello World (JSCPP was pinned to a version that never existed).
 //
 // Not SRI-able (reported, pinned only): ES-module imports (three, @xenova/transformers, esm.sh
@@ -100,7 +100,6 @@ const DYNAMIC = [
   ['opt/apps/dashboard/dashboard.html', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js'],
   ['opt/apps/nn-ide/nn-ide.html', 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js'],
   ['opt/apps/robot-sim/main.html', 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.15.0/dist/tf.min.js'],
-  ['opt/apps/sqlite-browser/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js'],
   ['opt/apps/sqlite-charts/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js'],
   ['opt/apps/model-builder/main.html', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js'],
   ['opt/apps/dev-utils/main.js', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js'],
@@ -222,7 +221,7 @@ try {
   check('dev-utils: Join PDFs works (pdf-lib 1.17.1 with SRI)', !!merged);
   await closeAllWindows(page);
 
-  // sqlite-charts desktop widget + sqlite-browser: sql.js 1.10.3 with SRI
+  // sqlite-charts desktop widget and window: sql.js 1.10.3 with SRI
   const dir = fsNode.mkdtempSync(path.join(os.tmpdir(), 'wos-cdn-'));
   const dbFile = path.join(dir, 't.db');
   const db = new DatabaseSync(dbFile);
@@ -236,9 +235,9 @@ try {
   }, dbBytes);
   const widget = await pollFor(() => page.evaluate(() => [...document.querySelectorAll('div')].some((d) => d.textContent === 'pear') || null), 30000, 500);
   check('sqlite-charts widget: sql.js 1.10.3 loads with SRI and queries the db', !!widget);
-  await openApp(page, 'ui.sqlite', '/home/user1/cdntest/t.db');
-  const sb = await findFrame(page, { selector: '*', text: 'fruit', timeout: 30000 });
-  check('sqlite-browser: opens the db (sql.js with SRI)', !!sb);
+  await openApp(page, 'ui.sqlite-charts', '/home/user1/cdntest/t.db');
+  const sc = await findFrame(page, { selector: '*', text: 'fruit', timeout: 30000 });
+  check('sqlite-charts: opens the db (sql.js with SRI)', !!sc);
   check('OS: no SRI errors from the dynamic loaders', osSri.length === 0, osSri);
   check('OS: nothing ran', (await pwnedKeys(page)).length === 0);
 } catch (e) {

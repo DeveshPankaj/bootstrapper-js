@@ -81,7 +81,7 @@ console.log('Screenshot 04: after notepad open attempt');
 await page.evaluate(() => {
   try {
     const h = window?.platform?.host;
-    const cmd = h?.getCommand('explorer') || h?.getCommand('ui.file-explorer');
+    const cmd = h?.getCommand('explorer');
     const svc = window?.platform?.getService('001-core.layout', 'open-window');
     if (cmd && typeof svc === 'function') svc(cmd);
   } catch(e) { console.error('open explorer failed:', e.message); }

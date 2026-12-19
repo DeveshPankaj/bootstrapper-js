@@ -414,6 +414,39 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
     `verify-host-dsl` and `test-webrtc-mount` point at the new controls.
   - **Found, not fixed:** `verify-files-dsl` fails at its App Manager step on the previous commit too.
     `test-webrtc-mount` can't run since the default-apps change, because it never installs WebRTC Chat.
+- **2026-12-14** — Cleanup and shared bundles. Threat model written down (CLAUDE.md, security section):
+  single user, every installed app trusted; isolation stays, for separating app environments. No invariant
+  changes: nothing new runs vfs code, and the D1 boundary is the same.
+  - **Removed:**
+    - the compiled file explorer (`ui.file-explorer`, now an alias of `explorer`) and its kernel fallback;
+    - Game of Life, the compiled Markdown (the registry app `markdown-reader` keeps `ui.markdown`);
+    - the registry apps SQLite Browser and Colleps (`.db` files open in SQLite Charts);
+    - source maps (~20 MB of `docs/`).
+  - **Default file manager:** Files is the only built-in one. An installed app with `meta.fileManager: true`
+    shows in Settings › Managers, and the choice (`fileManager` in `/etc/managers.json`) opens folders.
+    `explorer` with no folder is always Files.
+  - **One React:** the app bundles read the kernel's React through `src/shared/react-shim.js`, and
+    `--env ui=preact` aliases the kernel to `preact/compat`. Sizes: layout 347 → 130 KB, iframe 236 → 19 KB,
+    modules 241 → 24 KB.
+    - **Preact tried** (11.3, not kept): the kernel is 96 KB, and boot and the app tests pass. It showed two
+      races, both fixed for React too. The Browser gave a first-party page its `platform` in a passive effect,
+      which Preact runs after the page's `load` (now a layout effect). And Settings opened on a first visit,
+      before the background sync delivered `/etc/settings`, stayed empty (the sync now announces each folder
+      with `vfs:changed`, and Settings loads late sections). `perf/debug-boot-repeat.mjs` boots N times and
+      reports such races.
+  - **Babel** is its own `babel.bundle.js` (2.7 MB), so a kernel change doesn't download it again;
+    `remote.bundle.js` is 3.0 MB → 290 KB. How app files are transpiled is unchanged.
+  - **Notepad reuses its window** (`meta.reuseWindow`, `WindowManager.reuseWindow`): a file goes to the
+    window that has it or whose folder holds it, else the last used one. New Window opens another
+    (`host.openNewWindow`). A window whose element was removed without closing (many tests do this) is
+    never reused.
+  - **XML Viewer** (`ui.xml-parser`, rewritten): glass window, tree and editable source linked both ways, a
+    recovering parser with problems listed, Format / Minify (undoable), Save.
+  - **Tests:** `test-xml-viewer.mjs`, `test-file-manager-default.mjs` and `parser.test.ts` are new;
+    `test-notepad.mjs` checks window reuse. Tests of the removed apps are gone, and the others point at
+    Files, SQLite Charts or an installed `markdown-reader`.
+  - **Fixed:** `verify-files-dsl`'s App Manager step (found 2026-12-13). Its clicks by coordinates could land
+    beside the item while the window was still opening; it clicks in the page now.
 
 ---
 

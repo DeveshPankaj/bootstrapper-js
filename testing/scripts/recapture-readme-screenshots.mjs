@@ -17,7 +17,7 @@ await page.waitForTimeout(2000);
 {
   const t0 = Date.now();
   while (Date.now() - t0 < 30000) {
-    const ok = await page.evaluate(() => !!window.platform?.host?.getCommand?.('ui.file-explorer')).catch(() => false);
+    const ok = await page.evaluate(() => !!window.platform?.host?.getCommand?.('explorer')).catch(() => false);
     if (ok) break;
     await page.waitForTimeout(1000);
   }

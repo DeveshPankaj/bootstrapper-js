@@ -930,7 +930,6 @@ const Welcome = ({ engine, onOpen, onSample, onOpenPath, onRetry }) => {
   const recent = recentFiles().filter((r) => exists(r.path)).slice(0, 6);
   const others = found.filter((p) => !recent.some((r) => r.path === p)).slice(0, 8);
   const ready = engine.state === 'ready';
-  const browserInstalled = !!platform.host.getCommand('ui.sqlite');
   const Row = ({ path, when }) => (
     <button type="button" className="sc-list-item" disabled={!ready} onClick={() => onOpenPath(path)} data-path={path}>
       <Icon name="database" className="sc-list-icon" />
@@ -968,11 +967,6 @@ const Welcome = ({ engine, onOpen, onSample, onOpenPath, onRetry }) => {
           <h2 className="sc-h">On this computer</h2>
           {others.map((p) => <Row key={p} path={p} />)}
         </div>
-      )}
-      {!browserInstalled && (
-        <p className="sc-foot-note">
-          To edit tables row by row, get <button type="button" className="sc-link" onClick={() => platform.host.openWindow('ui.pkg-manager', 'sqlite-browser')}>SQLite Browser</button> in App Manager.
-        </p>
       )}
     </div>
   );
@@ -1438,7 +1432,6 @@ const App = ({ props, initialPath }) => {
     else if (k === 's' && dirty) { e.preventDefault(); save(); }
   };
 
-  const browserInstalled = !!platform.host.getCommand('ui.sqlite');
   const tables = schema.filter((t) => t.kind === 'table');
   const views = schema.filter((t) => t.kind === 'view');
   const sample = isSampleSchema(schema);
@@ -1467,7 +1460,6 @@ const App = ({ props, initialPath }) => {
                 <button type="button" className="sc-btn primary" onClick={save} data-testid="sc-save"><Icon name="save" />Save</button>
               </>
             )}
-            {browserInstalled && <IconBtn icon="open_in_new" label="Open in SQLite Browser" onClick={() => platform.host.openWindow('ui.sqlite', dbPath)} />}
             <IconBtn icon="folder_open" label={`Open a Database… (${MOD}O)`} onClick={() => setDialog('open')} testId="sc-open-other" />
             <IconBtn icon="grid_view" label="All Databases" onClick={closeDb} testId="sc-close-db" />
           </header>
@@ -1664,8 +1656,6 @@ button, input, select, textarea { font-family: inherit; font-size: 13px; color: 
 .sc-icon-btn .ms { font-size: 17px; }
 .sc-icon-btn:hover:not(:disabled), .sc-icon-btn.on { background: var(--vs-fill-3); }
 .sc-icon-btn:disabled { opacity: 0.35; cursor: default; }
-.sc-link { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
-.sc-link:hover { text-decoration: underline; }
 
 /* Welcome */
 .sc-welcome { flex: 1; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 56px 24px 28px; }
@@ -1689,7 +1679,6 @@ button, input, select, textarea { font-family: inherit; font-size: 13px; color: 
 .sc-list-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-list-path { font-size: 12px; color: var(--vs-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-list-when { font-size: 12px; color: var(--vs-text-3); flex-shrink: 0; }
-.sc-foot-note { margin: 34px 0 0; font-size: 12.5px; color: var(--vs-text-3); text-align: center; }
 
 /* Toolbar */
 .sc-toolbar { display: flex; align-items: center; gap: 8px; padding: 12px 16px 10px; flex-shrink: 0; }

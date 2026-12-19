@@ -43,8 +43,7 @@ const getBreadcrumbs = (path) => {
 
 // Context-menu entries (audit KRN-3/WIN-2/APP-1, decisions.md D9): what an entry
 // does is a function over values — the layout's ContextMenuItem `onSelect` —
-// so no file name is ever turned into DSL source. Mirrored in
-// src/apps/file-explorer/index.tsx; `children` makes an "Open with" group.
+// so no file name is ever turned into DSL source. `children` makes an "Open with" group.
 const toContextMenuItems = (entries) => entries.map((entry) =>
   entry.divider ? { id: entry.id, type: 'divider', title: '' }
     : entry.children ? { id: entry.id, type: 'group', title: entry.title, children: toContextMenuItems(entry.children) }
@@ -903,7 +902,7 @@ const App = (props) => {
 
   // Backends that fill in asynchronously (e.g. Remote Machines' /mnt/ssh/<machine> mirror) announce
   // changes with a 'vfs:changed' event on the top window ({ detail: { path } }); re-read the shown
-  // folder when the change is in it, is it, or is its parent. Mirrored in src/apps/file-explorer/index.tsx.
+  // folder when the change is in it, is it, or is its parent.
   React.useEffect(() => {
     const top = window.top;
     if (!top) return;
@@ -1971,10 +1970,13 @@ const ListDirConponent = ({ dir, openFile, showFileActions, showDirActions, hand
   );
 };
 
+// The built-in file manager (`fileManager: true`: listed in Settings › Managers, where
+// another installed one can be made the default for opening folders).
 const { remove } = platform.host.registerCommand("explorer", run, {
   callable: false,
   icon: "folder",
   title: "Files",
+  fileManager: true,
   fullScreen: false,
   header: {style: {backgroundColor: ''}}
 });

@@ -8,7 +8,7 @@ const DATA_FILE = DATA_DIR + '/todos.json';
 // BrowserFS's mkdirSync(dir, {recursive:true}) doesn't reliably create
 // multi-level paths (confirmed: throws ENOENT on '/home/user1/.local' when
 // both it and 'share' are missing) — create each segment by hand instead,
-// same workaround used by colleps/pkg-manager's main.js.
+// same workaround used by pkg-manager's main.js.
 const fs = platform.host.getFS();
 const mkdirpSync = (dirPath) => {
   const parts = dirPath.split('/').filter(Boolean);

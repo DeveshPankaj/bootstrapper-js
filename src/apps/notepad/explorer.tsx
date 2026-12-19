@@ -1,6 +1,6 @@
 // The Explorer side bar view: OPEN EDITORS, then the workspace folder as a tree (VS Code
 // style), or "No Folder Opened" with Open Folder and recent folders.
-import { React } from './react'
+import React from 'react'
 import { Icon, IconButton, NameIcon } from './ui'
 import { HOME, baseName, dirName, isInside, isValidName, relativeTo, tildify } from './model'
 import type { Bench } from './types'

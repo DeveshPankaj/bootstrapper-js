@@ -1,7 +1,7 @@
 // Verifies 1B.6 (audit KRN-10, decisions.md D9): the command registry records an owner — the
 // registering module, or the script/page for code run by execString / framed by ui.iframe —
 // and a different owner can't replace a name unless the registration it replaces is marked
-// `fallback: true` (remote.ts's 'explorer', the compiled Markdown viewer).
+// `fallback: true` (none of the shipped ones is, now).
 //
 // Run: node testing/scripts/security/verify-host-commands.mjs   (OS dev server on :8080)
 // Exit code: 0 = all checks pass, 1 = a check failed.
@@ -30,7 +30,7 @@ try {
   });
   console.log('   owners:', JSON.stringify(owners));
   check('owners recorded per module / script', owners.notepad === '005-ui.notepad' && owners.notify === 'root' && owners.rm === '/(sw)/opt/apps/remote-machines/main.js', JSON.stringify(owners));
-  check("file-explorer/main.js replaced remote.ts's 'explorer' fallback", owners.explorer === '/(sw)/opt/apps/file-explorer/main.js' && owners.explorerFallback.includes('root (fallback)'), JSON.stringify(owners.explorerFallback));
+  check("'explorer' is Files (file-explorer/main.js), with no kernel fallback", owners.explorer === '/(sw)/opt/apps/file-explorer/main.js' && !owners.explorerFallback.some((x) => x.includes('(fallback)')), JSON.stringify(owners.explorerFallback));
 
   // A script (any app's main.js) tries to take over system and app commands.
   await page.evaluate((D) => {
@@ -58,10 +58,10 @@ try {
   const otherOwner = await page.evaluate(() => platform.host.getCommand('zz.mine')?.servicePlatformName);
   check('the same owner may re-register; another script may not take it', sameOwner === 2 && otherOwner === `/(sw)${D}/evil.js`, `registrations=${sameOwner} owner=${otherOwner}`);
 
-  // The Markdown app from the registry replaces the compiled viewer (fallback) and becomes the .md default.
+  // The Markdown app from the registry registers ui.markdown (there's no compiled viewer).
   await installApp(page, 'markdown-reader'); // not preinstalled: installs from the registry, then loads main.js
   const md = await page.evaluate(() => platform.host.getCommand('ui.markdown')?.servicePlatformName);
-  check('markdown-reader replaces the compiled ui.markdown (fallback)', md === '/(sw)/opt/apps/markdown-reader/main.js', md);
+  check('markdown-reader owns ui.markdown', md === '/(sw)/opt/apps/markdown-reader/main.js', md);
 
   // First-party pages own what they register (not the shared iframe module).
   await page.evaluate(() => platform.host.openWindow('ui.terminal'));
