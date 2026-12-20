@@ -989,6 +989,34 @@
       "main": "main.js"
     },
     {
+      "id": "claude",
+      "name": "Claude",
+      "description": "Chat with Claude using your own API key from the Claude Console (kept encrypted on this computer), or through a bridge, where an AI agent on your computer such as Claude Code answers instead. With Screen on, it can also see this tab, click things after you approve, and show you guiding overlays. Claude can read your files and folders, see the desktop and search the web; it writes files or opens apps only after you approve, and never changes system folders. Replies stream in with Markdown, code and citations.",
+      "version": "1.0.0",
+      "icon": "auto_awesome",
+      "category": "AI",
+      "author": "bootstrapper-js",
+      "commandName": "ui.claude",
+      "files": [
+        {
+          "dest": "main.js",
+          "src": "/public/mount/opt/apps/claude/main.js",
+          "sha256": "715cefaefc549fb1fb9b4e7e594bc1da6b14e06ea9be1f684cf9706ffa94342c"
+        },
+        {
+          "dest": "agent.js",
+          "src": "/public/mount/opt/apps/claude/agent.js",
+          "sha256": "460d0d0c148bde49080641aa1fc6a9ea9074792cb3e937c412b2beb9ee7bacb2"
+        },
+        {
+          "dest": "screen.js",
+          "src": "/public/mount/opt/apps/claude/screen.js",
+          "sha256": "23df2b66779fcefa7319f95728457f6d45d1f964409ee00812a89341a93d17ab"
+        }
+      ],
+      "main": "main.js"
+    },
+    {
       "id": "alpine-wasm",
       "name": "Alpine WASM",
       "description": "Boot Linux (Buildroot) or KolibriOS in an x86 PC emulated in WebAssembly (v86), with a terminal and a serial bridge for talking to programs in the VM.",

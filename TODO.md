@@ -474,6 +474,29 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
     terminal replays keys typed meanwhile.
   - **Tests:** `test-terminal-python.mjs` is new and in `run-regressions`. `test-htop.mjs` is still stale (it
     opens `/home/user1/apps/xtermjs.html`, from before `/opt/apps`).
+- **2026-12-20** — Claude (registry app `claude`, command `ui.claude`; `documentation/apps/claude-app.md`).
+  No invariant changes: the SDK and the Markdown parser load from static copies (D1, SRI for the SDK),
+  tools open files only in their viewer (D10), app arguments are values (KRN-3), and changes to
+  kernel-owned paths are refused.
+  - **API:** the user's own Console key, called from the browser through the vendored Anthropic SDK
+    1.23.0 (`scripts/vendor-anthropic-sdk.mjs`). Opus 5.5 by default, adaptive thinking, effort, prompt
+    caching, server-side fallbacks, web search and fetch.
+  - **Key:** encrypted with a passphrase in `~/.local/share/claude/key.json` (the TOTP vault's recipe),
+    or kept in memory only.
+  - **Bridge:** for use without API credit. `claude-bridge.mjs` (Node 18+, offered as a download)
+    runs a 127.0.0.1-only server with a pairing code. An agent on the computer (Claude Code or any LLM
+    with a shell) takes messages with `next` and answers with `reply`, text or tool calls. The app runs
+    those tools behind the same approvals.
+  - **Tools:** reads run at once. Writes, edits, moves and opening files or apps wait for Allow, with a
+    diff for changes.
+  - **Screen** (per chat, this tab only; `screen.js`): screenshot (the user shares the tab, and Region
+    Capture confirms it's this tab), find_elements, click (each one approved; refused in the Claude
+    window and sandboxed frames) and guiding overlays (callout, arrow, ring, circle, spotlight, badge,
+    banner). `test-claude-screen.mjs`.
+  - **Tests:** `testing/unit/claude-agent.test.ts`; `test-claude.mjs` against a mocked
+    `api.anthropic.com`; `test-claude-bridge.mjs` (the script alone) and `test-claude-bridge-app.mjs`
+    (bridge mode end to end), all three in `run-regressions`; `check-claude-request-types.mjs` (request
+    vs. the SDK's types); `check-vfs-app-compiles.mjs` (any vfs app file through the kernel's Babel).
 
 ---
 

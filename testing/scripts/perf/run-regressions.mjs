@@ -56,6 +56,10 @@ const scripts = [
     'testing/scripts/test-file-dialog.mjs',
     'testing/scripts/test-markdown-reader.mjs',
     'testing/scripts/test-terminal-python.mjs',
+    'testing/scripts/test-claude.mjs',
+    'testing/scripts/test-claude-bridge.mjs',
+    'testing/scripts/test-claude-bridge-app.mjs',
+    'testing/scripts/test-claude-screen.mjs',
     'testing/scripts/perf/test-boot-loading.mjs',
 ].filter(s => !filter || filter.test(s));
 
