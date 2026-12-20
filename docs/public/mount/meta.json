@@ -10,14 +10,14 @@
     "path": "/bin/help.run",
     "file": "/bin/help.run",
     "force_reload": true,
-    "sha256": "2e78ddb93148dc71450e2c0a81579dfb580e7ec32a8adcfe2b4bfda91346f34b",
+    "sha256": "f69830124f87b2d68bff0c1ebe1ed76f5053bfe077675522cc699c55a3e10cef",
     "when": "background"
   },
   {
     "path": "/bin/info.run",
     "file": "/bin/info.run",
     "force_reload": true,
-    "sha256": "b1c7bd5bc1ec09cee0b6024a9be01f9fb80bc16d34c48d6b0c8c8127b9434c3e",
+    "sha256": "c9842b86dbb3670d9c7e5f1fbb86d8f0a7cebe002c61c5e28dca9fcf8547de9b",
     "when": "background"
   },
   {
@@ -839,14 +839,14 @@
     "path": "/home/user1/projects/hello.py",
     "file": "/home/user1/projects/hello.py",
     "force_reload": false,
-    "sha256": "f4c09b9e2ce9f0293d5577a88605e56c1bddb1abef840abb1e7fc37dee85a3f0",
+    "sha256": "90abd308790924abad914d1f50df0955a44428fb5bec268414d3465b0836414c",
     "when": "boot"
   },
   {
     "path": "/bin/python.run",
     "file": "/bin/python.run",
     "force_reload": true,
-    "sha256": "44e60bab518b6217fcc140ef8796c532791a30ea6c56904cb30ba69770b40eab",
+    "sha256": "1f7d69ac13321aeeb0ab6468733f1840e1a82fa59b0bc08fb4c81a1319c2845c",
     "when": "background"
   },
   {
@@ -923,7 +923,7 @@
     "path": "/opt/apps/terminal/main.html",
     "file": "/opt/apps/terminal/main.html",
     "force_reload": true,
-    "sha256": "22bf7bccdf040874ba40b6cf1bf9036c5c8ec328a44ebccf974826586912720d",
+    "sha256": "f232cfbc1c63924dde8b90073ead3856083234be8a3866b17389cc9519ceacfa",
     "when": "boot"
   },
   {
@@ -988,6 +988,13 @@
     "force_reload": true,
     "sha256": "8db9d1123361d1906d0f7b92a8f6f496e178bb6c2b8ce5d7c8f04ec561aea78d",
     "when": "boot"
+  },
+  {
+    "path": "/usr/lib/py/terminal-worker.js",
+    "file": "/usr/lib/py/terminal-worker.js",
+    "force_reload": true,
+    "sha256": "6d31755980bd9aafe5397fc9d0bf85e1fa550315fe4e6debef1b0adfb1f5a0ed",
+    "when": "background"
   },
   {
     "path": "/usr/lib/py/mini_torch.py",

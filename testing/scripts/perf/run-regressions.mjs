@@ -55,6 +55,7 @@ const scripts = [
     'testing/scripts/test-file-manager-default.mjs',
     'testing/scripts/test-file-dialog.mjs',
     'testing/scripts/test-markdown-reader.mjs',
+    'testing/scripts/test-terminal-python.mjs',
     'testing/scripts/perf/test-boot-loading.mjs',
 ].filter(s => !filter || filter.test(s));
 

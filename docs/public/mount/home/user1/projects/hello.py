@@ -1,6 +1,6 @@
 """
 hello.py — Python example script for bootstrapper-js
-Open in the Python REPL via: double-click in Files, or type  python hello.py  in the terminal.
+Run it: type  python hello.py  in the terminal.
 """
 import sys
 import math
@@ -54,4 +54,4 @@ print(f"Upper    : {upper}")
 print(f"Long     : {long_w}")
 print(f"Total ch : {total}")
 
-print("\nDone. Try the REPL below for interactive exploration!")
+print("\nDone. Try the REPL for interactive exploration!")

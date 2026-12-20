@@ -257,10 +257,23 @@
         this.resizeTerminal();
         this.handleTerminalInput();
 
+        // Keys typed while the banner draws are kept and replayed after the prompt (the
+        // shell ignores input while a command runs, and the banner is a command).
         this.busy = true;
-        await this.processCommand('info');
+        this.startupInput = '';
+        try {
+          await this.processCommand('info');
+        } catch (err) {
+          console.warn('[terminal] banner failed', err);
+        }
         this.busy = false;
         this.displayPrompt();
+        const typed = this.startupInput;
+        this.startupInput = null;
+        for (const key of typed.match(/\x1b\[[0-9;]*[@-~]|\x1bO.|[\s\S]/g) || []) {
+          if (this.busy) break;
+          this.processInput(key);
+        }
       }
 
       dispose() {
@@ -276,7 +289,10 @@
       }
 
       handleTerminalInput() {
-        this.terminal.onData(data => this.processInput(data));
+        this.terminal.onData(data => {
+          if (typeof this.startupInput === 'string') this.startupInput += data;
+          else this.processInput(data);
+        });
       }
 
       processInput(data) {

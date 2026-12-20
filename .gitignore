@@ -20,3 +20,6 @@ testing/screenshots/
 # something meant to ship with the publicly-hosted app.
 relay/
 testing/**/*.log
+
+# Local notes for Claude Code sessions, not part of the repo.
+CLAUDE.md

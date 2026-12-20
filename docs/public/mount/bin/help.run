@@ -34,6 +34,7 @@ const commands = [
     { name: 'which <cmd>',                   message: 'Locate a command' },
     { name: 'edit <file>',                   message: 'Edit a file' },
     { name: './<file>',                      message: 'Open a file' },
+    { name: 'python [file.py | -c code]',    message: 'Python REPL or script in this terminal (Ctrl+C stops, Ctrl+D quits)' },
     { name: 'files [<dir>]',                message: 'Open file explorer' },
     { name: 'history',                       message: 'Show command history' },
     { name: 'clear',                         message: 'Clear the terminal' },

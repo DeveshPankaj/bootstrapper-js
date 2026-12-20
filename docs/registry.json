@@ -52,7 +52,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/terminal/main.html",
-          "sha256": "22bf7bccdf040874ba40b6cf1bf9036c5c8ec328a44ebccf974826586912720d"
+          "sha256": "f232cfbc1c63924dde8b90073ead3856083234be8a3866b17389cc9519ceacfa"
         }
       ],
       "main": "main.html"

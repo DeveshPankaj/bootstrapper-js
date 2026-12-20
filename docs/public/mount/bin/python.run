@@ -1,12 +1,813 @@
+/**
+ * /bin/python.run — Python in this terminal: a REPL, or a script.
+ *
+ *   python                      the REPL (exit(), quit, exit or Ctrl+D to leave)
+ *   python file.py [args...]    run a script (sys.argv, __main__, its folder on sys.path)
+ *   python -c "code" [args...]  run code
+ *   python -m module [args...]  run a standard-library module (python -m json.tool x.json)
+ *   python -i file.py           run a script, then stay in the REPL
+ *
+ * Python is Pyodide, running in a worker (/usr/lib/py/terminal-worker.js, loaded from its
+ * static copy, never the vfs). Ctrl+C stops running code by restarting the worker.
+ *
+ * Files: the terminal's folder (and the script's) are copied into Python's own file
+ * system at the same paths. What the terminal changes there reaches Python before each
+ * statement, and what Python writes reaches the vfs after each statement (or when a
+ * script ends). System folders (/etc, /opt, /usr, ...) are never written back.
+ */
 const terminal = platform.getService('terminal');
-const write = (msg) => terminal ? terminal.write(msg) : console.log(msg);
-const [pwd, file] = $args;
+const fs = platform.host.getFS();
+const policy = platform.host.pathPolicy;
+const [pwd = '/home/user1', ...argv] = $args;
 
-if (!platform.host.getCommand('ui.python')) {
-  write('python: runtime not loaded\r\n');
-  return;
+const WORKER_URL = '/public/mount/usr/lib/py/terminal-worker.js';
+const PYTHON_VERSION = '3.12.1'; // the Python of the worker's Pyodide 0.26.4
+const HISTORY_FILE = '/home/user1/.python_history';
+const HISTORY_MAX = 1000;
+const CAPS = { files: 2000, bytes: 64 * 1024 * 1024, file: 32 * 1024 * 1024, depth: 8 };
+const RESERVED = ['/lib', '/dev', '/proc', '/sys', '/home/pyodide'];
+
+if (!terminal) {
+    console.log('python: needs a terminal');
+    return;
 }
 
-const filePath = file ? (file.startsWith('/') ? file : `${pwd}/${file}`) : '';
-service('001-core.layout', 'open-window')(command('ui.python'), filePath);
-write((filePath ? `Running ${filePath}` : 'Opening Python REPL') + '…\r\n');
+// runWithRedirects replaces `write` with its own capture for `> file`.
+const redirected = Object.prototype.hasOwnProperty.call(terminal, 'write');
+const dim = (s) => `\x1b[2m${s}\x1b[0m`;
+const red = (s) => `\x1b[31m${s}\x1b[0m`;
+const printable = (s) => String(s).replace(/[\x00-\x1f\x7f]/g, '?');
+
+// ---- arguments -----------------------------------------------------------------------
+
+const USAGE = 'usage: python [-i] [-q] [-c cmd | -m mod | file | -] [arg] ...';
+const HELP = [
+    USAGE,
+    'Python (Pyodide) in this terminal.',
+    '-c cmd : run cmd, then exit (sys.argv[0] is \'-c\')',
+    '-m mod : run a standard-library module as a script',
+    '-i     : stay in the REPL after the script or -c',
+    '-q     : no banner',
+    '-V     : print the Python version',
+    'file   : run a script; a folder runs its __main__.py',
+    'arg ...: passed on in sys.argv[1:]',
+    '',
+    'Files in this folder sync both ways. Ctrl+C stops running code (the REPL restarts',
+    'Python, so variables are lost). Packages: import numpy loads it; others with',
+    '  import micropip; await micropip.install("name")',
+].join('\r\n');
+
+let interactive = false;
+let quiet = false;
+let job = null;
+{
+    const IGNORED = new Set(['-u', '-B', '-E', '-s', '-S', '-I', '-O', '-OO', '-b', '-bb', '-d', '-v', '-x', '-P']);
+    let i = 0;
+    while (i < argv.length) {
+        const a = argv[i];
+        if (a === '-c' || (a.startsWith('-c') && a.length > 2)) {
+            const code = a === '-c' ? argv[i + 1] : a.slice(2);
+            if (code === undefined) { terminal.write('Argument expected for the -c option\r\n' + USAGE + '\r\n'); return; }
+            job = { mode: 'code', code, argv: ['-c', ...argv.slice(a === '-c' ? i + 2 : i + 1)] };
+            break;
+        }
+        if (a === '-m' || (a.startsWith('-m') && a.length > 2)) {
+            const module = a === '-m' ? argv[i + 1] : a.slice(2);
+            if (!module) { terminal.write('Argument expected for the -m option\r\n' + USAGE + '\r\n'); return; }
+            if (module === 'pip') {
+                terminal.write('python: pip isn\'t available here. In the REPL: import micropip; await micropip.install("name")\r\n');
+                return;
+            }
+            job = { mode: 'module', module, argv: ['-m', ...argv.slice(a === '-m' ? i + 2 : i + 1)] };
+            break;
+        }
+        if (a === '-V' || a === '--version') { terminal.write(`Python ${PYTHON_VERSION}\r\n`); return; }
+        if (a === '-h' || a === '--help' || a === '-?') { terminal.write(HELP + '\r\n'); return; }
+        if (a === '-W' || a === '-X') { i += 2; continue; }
+        if (a === '-') { break; }
+        if (a.startsWith('-') && a.length > 1) {
+            if (IGNORED.has(a)) { i++; continue; }
+            if (/^-[iquBEsSIObdvx]+$/.test(a)) {
+                if (a.includes('i')) interactive = true;
+                if (a.includes('q')) quiet = true;
+                i++;
+                continue;
+            }
+            terminal.write(`Unknown option: ${printable(a)}\r\n${USAGE}\r\nTry 'python -h' for more information.\r\n`);
+            return;
+        }
+        let path;
+        try { path = policy.normalizePath(a, pwd); } catch (_) { path = ''; }
+        let stat = null;
+        try { stat = path ? fs.statSync(path) : null; } catch (_) { stat = null; }
+        if (stat && stat.isDirectory()) {
+            const main = path === '/' ? '/__main__.py' : `${path}/__main__.py`;
+            if (!fs.existsSync(main)) {
+                terminal.write(`python: can't find '__main__' module in '${printable(a)}'\r\n`);
+                return;
+            }
+            path = main;
+        } else if (!stat) {
+            terminal.write(`python: can't open file '${printable(path || a)}': [Errno 2] No such file or directory\r\n`);
+            return;
+        }
+        job = { mode: 'file', path, argv: [a, ...argv.slice(i + 1)] };
+        break;
+    }
+}
+if (!job) interactive = true;
+
+// The folders Python shares with the vfs: the terminal's, and the script's.
+const roots = (() => {
+    const list = [pwd];
+    if (job && job.mode === 'file') list.push(job.path.slice(0, job.path.lastIndexOf('/')) || '/');
+    return list.filter((r, i) => !list.some((o, j) => j !== i && policy.isInside(o, r) && (o !== r || j < i)));
+})();
+
+// ---- output --------------------------------------------------------------------------
+// Everything written goes through one queue, so the line editor's cursor moves stay in
+// order with program output, and a print loop can't bury the terminal: at most
+// MAX_IN_FLIGHT characters wait inside xterm, and past MAX_QUEUE the oldest program
+// output is dropped (with a note). Ctrl+C throws away what hasn't been shown.
+
+const MAX_QUEUE = 4 * 1024 * 1024;
+const MAX_IN_FLIGHT = 128 * 1024;
+const queue = [];
+let queued = 0;
+let inFlight = 0;
+let skipped = 0;
+let lineLen = 0; // characters since the last line break, for the line editor
+
+function track(text) {
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '\x1b') {
+            const next = text[i + 1];
+            if (next === '[') {
+                i += 2;
+                while (i < text.length && !(text[i] >= '@' && text[i] <= '~')) i++;
+            } else if (next === ']') {
+                i += 2;
+                while (i < text.length && text[i] !== '\x07' && !(text[i] === '\x1b' && text[i + 1] === '\\')) i++;
+                if (text[i] === '\x1b') i++;
+            } else {
+                i++;
+            }
+            continue;
+        }
+        if (ch === '\n' || ch === '\r') lineLen = 0;
+        else if (ch === '\b') lineLen = Math.max(0, lineLen - 1);
+        else if (ch === '\t') lineLen = (Math.floor(lineLen / 8) + 1) * 8;
+        else if (ch >= ' ' && ch !== '\x7f' && !(ch >= '\udc00' && ch <= '\udfff')) lineLen++;
+    }
+}
+
+function out(text, program = false) {
+    if (!text) return;
+    track(text);
+    if (redirected) { terminal.write(text); return; }
+    queue.push({ text, program });
+    queued += text.length;
+    if (queued > MAX_QUEUE) {
+        for (let i = 0; i < queue.length && queued > MAX_QUEUE / 2;) {
+            if (queue[i].program) {
+                skipped += queue[i].text.length;
+                queued -= queue[i].text.length;
+                queue.splice(i, 1);
+            } else {
+                i++;
+            }
+        }
+    }
+    pump();
+}
+
+function pump() {
+    while (inFlight < MAX_IN_FLIGHT && queue.length) {
+        let { text } = queue.shift();
+        queued -= text.length;
+        if (skipped) {
+            text = dim(`[… ${Math.max(1, Math.round(skipped / 1024))} KB of output skipped …]`) + '\r\n' + text;
+            skipped = 0;
+        }
+        const size = text.length;
+        inFlight += size;
+        terminal.write(text, () => { inFlight -= size; pump(); });
+    }
+}
+
+function dropProgramOutput() {
+    for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].program) { queued -= queue[i].text.length; queue.splice(i, 1); }
+    }
+    skipped = 0;
+}
+
+function drainNow() {
+    while (queue.length) terminal.write(queue.shift().text);
+    queued = 0;
+}
+
+// ---- history -------------------------------------------------------------------------
+
+let history = [];
+try {
+    history = fs.readFileSync(HISTORY_FILE, 'utf8').split('\n').filter(Boolean).slice(-HISTORY_MAX);
+} catch (_) { /* first run */ }
+let historyChanged = false;
+
+function addHistory(line) {
+    if (!line.trim() || history[history.length - 1] === line) return;
+    history.push(line);
+    if (history.length > HISTORY_MAX) history.shift();
+    historyChanged = true;
+}
+
+function saveHistory() {
+    if (!historyChanged) return;
+    try { fs.writeFileSync(HISTORY_FILE, history.join('\n') + '\n'); } catch (_) { /* read-only */ }
+}
+
+// ---- file sync -----------------------------------------------------------------------
+
+const join = (dir, name) => (dir === '/' ? '/' + name : `${dir}/${name}`);
+const parentOf = (p) => p.slice(0, p.lastIndexOf('/')) || '/';
+const isReserved = (p) => RESERVED.some((r) => p === r || p.startsWith(r + '/'));
+const fileSig = (st) => `${st.mtimeMs != null ? st.mtimeMs : +st.mtime}:${st.size}`;
+let vfsSigs = new Map(); // path -> 'd' | 'mtime:size', as Python last saw it
+let cappedNoticeShown = false;
+
+// What changed in the shared folders since Python last saw them.
+function collectIn() {
+    const now = new Map();
+    const files = [];
+    const dirs = [];
+    const removed = [];
+    const transfer = [];
+    let count = 0;
+    let bytes = 0;
+    let capped = false;
+
+    const addFile = (p, st) => {
+        const sig = fileSig(st);
+        const old = vfsSigs.get(p);
+        if (count >= CAPS.files || st.size > CAPS.file || bytes + st.size > CAPS.bytes) {
+            capped = true;
+            if (old !== undefined) now.set(p, old);
+            return;
+        }
+        count++;
+        bytes += st.size;
+        if (old === sig) { now.set(p, sig); return; }
+        let data;
+        try { data = fs.readFileSync(p); } catch (_) { return; } // e.g. a remote file still downloading
+        const copy = new Uint8Array(data);
+        files.push({ p, d: copy });
+        transfer.push(copy.buffer);
+        now.set(p, sig);
+    };
+
+    const visit = (dir, depth) => {
+        let names;
+        try { names = fs.readdirSync(dir).slice().sort(); } catch (_) { return; }
+        for (const name of names) {
+            const p = join(dir, name);
+            if (name === '__pycache__' || isReserved(p) || now.has(p)) continue;
+            if (dir === '/' && (name === 'mnt' || name === 'tmp')) continue;
+            let st;
+            try { st = fs.statSync(p); } catch (_) { continue; }
+            if (st.isDirectory()) {
+                if (name.startsWith('.')) continue;
+                now.set(p, 'd');
+                if (vfsSigs.get(p) !== 'd') dirs.push(p);
+                if (depth < CAPS.depth) visit(p, depth + 1);
+            } else {
+                addFile(p, st);
+            }
+        }
+    };
+
+    if (job && job.mode === 'file') {
+        try { addFile(job.path, fs.statSync(job.path)); } catch (_) { /* reported by Python */ }
+    }
+    for (const root of roots) {
+        now.set(root, 'd');
+        if (vfsSigs.get(root) !== 'd') dirs.push(root);
+        visit(root, 0);
+    }
+    for (const [p, sig] of vfsSigs) {
+        if (!now.has(p)) removed.push({ p, dir: sig === 'd' });
+    }
+    vfsSigs = now;
+    if (capped && !cappedNoticeShown && !redirected) {
+        cappedNoticeShown = true;
+        out(dim(`python: only part of ${printable(roots.join(', '))} is shared with Python (${CAPS.files} files, 64 MB at most)`) + '\r\n');
+    }
+    return { msg: { files, dirs, removed }, transfer, any: files.length + dirs.length + removed.length > 0 };
+}
+
+function mkdirp(dir) {
+    const parts = dir.split('/').filter(Boolean);
+    let p = '';
+    for (const part of parts) {
+        p += '/' + part;
+        if (!fs.existsSync(p)) fs.mkdirSync(p);
+    }
+}
+
+function announce(path) {
+    try { platform.window.dispatchEvent(new CustomEvent('vfs:changed', { detail: { path } })); } catch (_) { /* no listeners */ }
+}
+
+// Writes what Python changed back to the vfs: only inside the shared folders, and never
+// into a system folder (path-policy's kernel-owned paths).
+function writeBack({ files = [], dirs = [], removed = [] } = {}) {
+    const refused = new Set();
+    const touched = new Set();
+    const allowed = (p) => {
+        let n;
+        try { n = policy.normalizePath(p); } catch (_) { return null; }
+        if (n !== p || isReserved(n) || !roots.some((r) => policy.isInside(r, n))) return null;
+        if (policy.isKernelOwned(n)) { refused.add(n); return null; }
+        return n;
+    };
+    for (const { p, dir } of removed.slice().sort((a, b) => b.p.length - a.p.length)) {
+        const n = allowed(p);
+        if (!n || roots.includes(n)) continue;
+        try {
+            if (dir) fs.rmdirSync(n); else fs.unlinkSync(n);
+            vfsSigs.delete(n);
+            touched.add(parentOf(n));
+        } catch (_) { /* not empty in the vfs, or already gone */ }
+    }
+    for (const p of dirs) {
+        const n = allowed(p);
+        if (!n) continue;
+        try {
+            mkdirp(n);
+            vfsSigs.set(n, 'd');
+            touched.add(parentOf(n));
+        } catch (_) { /* a file is in the way */ }
+    }
+    for (const { p, d } of files) {
+        const n = allowed(p);
+        if (!n) continue;
+        try {
+            mkdirp(parentOf(n));
+            fs.writeFileSync(n, Buffer.from(d));
+            vfsSigs.set(n, fileSig(fs.statSync(n)));
+            touched.add(parentOf(n));
+        } catch (e) {
+            out(red(`python: couldn't save ${printable(n)}: ${printable((e && e.message) || e)}`) + '\r\n');
+        }
+    }
+    for (const dir of touched) announce(dir);
+    if (refused.size) {
+        const names = [...refused].slice(0, 3).map(printable).join(', ');
+        out(dim(`python: not saved (system folder): ${names}${refused.size > 3 ? ', …' : ''}`) + '\r\n');
+    }
+}
+
+// ---- line editor ---------------------------------------------------------------------
+// Edits one line at the bottom of the terminal: Python's prompt and an input() line.
+// It redraws its region with relative cursor moves, so wrapped lines work; positions
+// are counted in code points (wide characters aren't measured).
+
+const cols = () => Math.max(2, terminal.cols || 80);
+const width = (s) => [...s].length;
+let ed = null;
+let histPos = 0;
+let histSaved = '';
+let pasting = false;
+let pasteBlock = null;
+let completeId = 0;
+let completeWanted = null;
+
+function moveTo(from, to) {
+    const c = cols();
+    const a = ed.startCol + from;
+    const b = ed.startCol + to;
+    const ra = Math.floor(a / c);
+    const rb = Math.floor(b / c);
+    let s = '';
+    if (rb < ra) s += `\x1b[${ra - rb}A`;
+    else if (rb > ra) s += `\x1b[${rb - ra}B`;
+    s += '\r';
+    if (b % c) s += `\x1b[${b % c}C`;
+    return s;
+}
+
+function render() {
+    const c = cols();
+    const end = width(ed.prompt + ed.buf);
+    const cursor = width(ed.prompt) + width(ed.buf.slice(0, ed.cur));
+    let s = moveTo(ed.phys, 0) + '\x1b[J' + ed.prompt + ed.buf;
+    // At an exact wrap point xterm waits at the last column: step onto the next row.
+    if (end > 0 && (ed.startCol + end) % c === 0) s += ' \r';
+    s += moveTo(end, cursor);
+    ed.phys = cursor;
+    out(s);
+}
+
+function endRegion() {
+    const c = cols();
+    const end = width(ed.prompt + ed.buf);
+    let s = moveTo(ed.phys, end);
+    s += end > 0 && (ed.startCol + end) % c === 0 ? '\r' : '\r\n';
+    out(s);
+    lineLen = 0;
+    ed.on = false;
+}
+
+function startEditor(kind, prompt, prefill = '') {
+    const nl = prompt.lastIndexOf('\n');
+    if (nl >= 0) {
+        out(prompt.slice(0, nl + 1), true);
+        prompt = prompt.slice(nl + 1);
+    }
+    if (lineLen > 0 && lineLen % cols() === 0) out(' \r');
+    ed = { on: true, kind, prompt, buf: prefill, cur: prefill.length, startCol: lineLen % cols(), phys: 0 };
+    histPos = history.length;
+    histSaved = '';
+    state = 'edit';
+    render();
+    if (typeahead) {
+        const keys = typeahead;
+        typeahead = '';
+        feed(keys);
+    }
+}
+
+const isLow = (s, i) => i > 0 && i < s.length && s.charCodeAt(i) >= 0xdc00 && s.charCodeAt(i) <= 0xdfff;
+const prevIndex = (s, i) => Math.max(0, isLow(s, i - 1) ? i - 2 : i - 1);
+const nextIndex = (s, i) => Math.min(s.length, isLow(s, i + 1) ? i + 2 : i + 1);
+
+function insert(text) {
+    ed.buf = ed.buf.slice(0, ed.cur) + text + ed.buf.slice(ed.cur);
+    ed.cur += text.length;
+    render();
+}
+
+function setLine(text) {
+    ed.buf = text;
+    ed.cur = text.length;
+    render();
+}
+
+function wordLeft() {
+    let i = ed.cur;
+    while (i > 0 && !/\w/.test(ed.buf[i - 1])) i--;
+    while (i > 0 && /\w/.test(ed.buf[i - 1])) i--;
+    return i;
+}
+
+function wordRight() {
+    let i = ed.cur;
+    while (i < ed.buf.length && !/\w/.test(ed.buf[i])) i++;
+    while (i < ed.buf.length && /\w/.test(ed.buf[i])) i++;
+    return i;
+}
+
+function commonPrefix(list) {
+    let prefix = list[0] || '';
+    for (const item of list) {
+        while (!item.startsWith(prefix)) prefix = prefix.slice(0, -1);
+    }
+    return prefix;
+}
+
+function tab() {
+    const before = ed.buf.slice(0, ed.cur);
+    const token = (before.match(/[A-Za-z_][\w.]*$/) || [''])[0];
+    if (ed.kind !== 'repl' || !token) {
+        insert(' '.repeat(4 - (width(before) % 4)));
+        return;
+    }
+    completeWanted = { id: ++completeId, token, buf: ed.buf, cur: ed.cur };
+    worker.postMessage({ t: 'complete', id: completeId, text: token });
+}
+
+function showCompletions(id, list) {
+    const want = completeWanted;
+    if (!want || want.id !== id || state !== 'edit' || !ed.on || ed.buf !== want.buf || ed.cur !== want.cur) return;
+    completeWanted = null;
+    if (!list.length) return;
+    const prefix = commonPrefix(list);
+    if (prefix.length > want.token.length) { insert(prefix.slice(want.token.length)); return; }
+    if (list.length < 2) return;
+    // List the choices (the part after the last dot) in columns, then redraw the line.
+    const names = list.slice(0, 300).map((m) => m.slice(m.lastIndexOf('.', m.length - 2) + 1));
+    const w = Math.min(cols() - 1, Math.max(...names.map(width)) + 2);
+    const perRow = Math.max(1, Math.floor((cols() - 1) / w));
+    let text = '';
+    names.forEach((n, i) => { text += n.padEnd(w) + ((i + 1) % perRow === 0 ? '\r\n' : ''); });
+    if (names.length % perRow) text += '\r\n';
+    if (list.length > names.length) text += dim(`… ${list.length - names.length} more`) + '\r\n';
+    const keep = { kind: ed.kind, prompt: ed.prompt, buf: ed.buf, cur: ed.cur };
+    endRegion();
+    out(text);
+    ed = { on: true, kind: keep.kind, prompt: keep.prompt, buf: keep.buf, cur: keep.cur, startCol: 0, phys: 0 };
+    render();
+}
+
+function indentFor(line) {
+    if (pasting) return '';
+    const lead = (line.match(/^[ \t]*/) || [''])[0];
+    return /:\s*(#.*)?$/.test(line) ? lead + '    ' : lead;
+}
+
+let lastLine = '';
+
+function submit() {
+    const line = ed.buf;
+    const kind = ed.kind;
+    endRegion();
+    state = 'running';
+    if (kind === 'input') {
+        worker.postMessage({ t: 'input-reply', v: 'v' + line });
+        return;
+    }
+    addHistory(line);
+    lastLine = line.trim() ? line : '';
+    syncIn();
+    worker.postMessage({ t: 'push', line: line.trim() ? line : '' });
+}
+
+function runPastedBlock(text) {
+    const lines = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n');
+    if (lines.length < 2) { insert(lines[0]); if (/\n$/.test(text)) submit(); return; }
+    ed.buf = lines[0];
+    ed.cur = ed.buf.length;
+    render();
+    endRegion();
+    for (const line of lines.slice(1)) out('... ' + line + '\r\n');
+    lines.forEach(addHistory);
+    state = 'running';
+    syncIn();
+    worker.postMessage({ t: 'block', source: lines.join('\n') });
+}
+
+function handleKey(k) {
+    if (pasteBlock !== null) {
+        if (k === '\x1b[201~') {
+            const text = pasteBlock;
+            pasteBlock = null;
+            pasting = false;
+            runPastedBlock(text);
+        } else {
+            pasteBlock += k === '\r' ? '\n' : k;
+        }
+        return;
+    }
+    switch (k) {
+        case '\x1b[200~':
+            if (ed.kind === 'repl' && ed.prompt === '>>> ' && ed.buf === '') pasteBlock = '';
+            pasting = true;
+            return;
+        case '\x1b[201~': pasting = false; return;
+        case '\r': submit(); return;
+        case '\x7f':
+        case '\b': {
+            if (!ed.cur) return;
+            const before = ed.buf.slice(0, ed.cur);
+            const n = /^ +$/.test(before) ? (before.length % 4 || 4) : ed.cur - prevIndex(ed.buf, ed.cur);
+            ed.buf = ed.buf.slice(0, ed.cur - n) + ed.buf.slice(ed.cur);
+            ed.cur -= n;
+            render();
+            return;
+        }
+        case '\x1b[3~':
+            if (ed.cur < ed.buf.length) { ed.buf = ed.buf.slice(0, ed.cur) + ed.buf.slice(nextIndex(ed.buf, ed.cur)); render(); }
+            return;
+        case '\x1b[D': case '\x1bOD': case '\x02': ed.cur = prevIndex(ed.buf, ed.cur); render(); return;
+        case '\x1b[C': case '\x1bOC': case '\x06': ed.cur = nextIndex(ed.buf, ed.cur); render(); return;
+        case '\x1b[H': case '\x1bOH': case '\x1b[1~': case '\x1b[7~': case '\x01': ed.cur = 0; render(); return;
+        case '\x1b[F': case '\x1bOF': case '\x1b[4~': case '\x1b[8~': case '\x05': ed.cur = ed.buf.length; render(); return;
+        case '\x1b[1;5D': case '\x1b[1;3D': case '\x1bb': ed.cur = wordLeft(); render(); return;
+        case '\x1b[1;5C': case '\x1b[1;3C': case '\x1bf': ed.cur = wordRight(); render(); return;
+        case '\x1b[A': case '\x1bOA': case '\x10':
+            if (histPos > 0) {
+                if (histPos === history.length) histSaved = ed.buf;
+                histPos--;
+                setLine(history[histPos]);
+            }
+            return;
+        case '\x1b[B': case '\x1bOB': case '\x0e':
+            if (histPos < history.length) {
+                histPos++;
+                setLine(histPos === history.length ? histSaved : history[histPos]);
+            }
+            return;
+        case '\x15': ed.buf = ed.buf.slice(ed.cur); ed.cur = 0; render(); return;
+        case '\x0b': ed.buf = ed.buf.slice(0, ed.cur); render(); return;
+        case '\x17':
+        case '\x1b\x7f': {
+            const i = wordLeft();
+            ed.buf = ed.buf.slice(0, i) + ed.buf.slice(ed.cur);
+            ed.cur = i;
+            render();
+            return;
+        }
+        case '\x0c':
+            out('\x1b[2J\x1b[H');
+            ed.startCol = 0;
+            ed.phys = 0;
+            render();
+            return;
+        case '\t':
+            if (pasting) insert('\t'); else tab();
+            return;
+        case '\x03':
+            endRegion();
+            if (ed.kind === 'input') {
+                state = 'running';
+                worker.postMessage({ t: 'input-reply', v: 'c' });
+            } else {
+                out('KeyboardInterrupt\r\n');
+                worker.postMessage({ t: 'reset' });
+                startEditor('repl', '>>> ');
+            }
+            return;
+        case '\x04':
+            if (ed.buf) {
+                if (ed.cur < ed.buf.length) { ed.buf = ed.buf.slice(0, ed.cur) + ed.buf.slice(nextIndex(ed.buf, ed.cur)); render(); }
+                return;
+            }
+            endRegion();
+            if (ed.kind === 'input') {
+                state = 'running';
+                worker.postMessage({ t: 'input-reply', v: 'd' });
+            } else {
+                finish(0);
+            }
+            return;
+        default:
+            if (k[0] >= ' ' && k[0] !== '\x7f') insert(k);
+    }
+}
+
+// Splits terminal input into keys: escape sequences, control characters, and runs of
+// text (a paste arrives as one run).
+function keys(data) {
+    const list = [];
+    let i = 0;
+    while (i < data.length) {
+        const ch = data[i];
+        if (ch === '\x1b') {
+            if ((data[i + 1] === '[' || data[i + 1] === 'O') && i + 2 < data.length) {
+                let j = i + 2;
+                while (j < data.length && !(data[j] >= '@' && data[j] <= '~')) j++;
+                list.push(data.slice(i, j + 1));
+                i = j + 1;
+            } else {
+                list.push(data.slice(i, i + 2));
+                i += 2;
+            }
+            continue;
+        }
+        if (ch === '\r' && data[i + 1] === '\n') { list.push('\r'); i += 2; continue; }
+        if (ch < ' ' || ch === '\x7f') { list.push(ch === '\n' ? '\r' : ch); i++; continue; }
+        let j = i;
+        while (j < data.length && data[j] >= ' ' && data[j] !== '\x7f') j++;
+        list.push(data.slice(i, j));
+        i = j;
+    }
+    return list;
+}
+
+// ---- the session ---------------------------------------------------------------------
+
+let state = 'loading'; // loading | edit | running | done
+let typeahead = '';
+let worker = null;
+let restarted = false;
+let jobStarted = false;
+let finished = false;
+let resolveDone;
+const done = new Promise((resolve) => { resolveDone = resolve; });
+
+function feed(data) {
+    for (const k of keys(data)) {
+        if (finished) return;
+        if (state === 'edit') handleKey(k);
+        else if (k === '\x03') { typeahead = ''; interrupt(); }
+        else if (typeahead.length < 65536) typeahead += k;
+    }
+}
+
+function syncIn() {
+    const { msg, transfer, any } = collectIn();
+    if (any) worker.postMessage({ t: 'sync', ...msg }, transfer);
+}
+
+function startWorker() {
+    state = 'loading';
+    if (!redirected) out(dim(restarted ? 'Restarting Python…' : 'Loading Python…'));
+    try {
+        worker = new Worker(WORKER_URL);
+    } catch (e) {
+        fail(`couldn't start the Python worker (${(e && e.message) || e})`);
+        return;
+    }
+    worker.onmessage = onMessage;
+    worker.onerror = (e) => {
+        if (e && e.preventDefault) e.preventDefault();
+        fail(`the Python worker stopped (${(e && e.message) || 'error'})`);
+    };
+    vfsSigs = new Map();
+    const { msg, transfer } = collectIn();
+    worker.postMessage({ t: 'init', cwd: pwd, roots, ...msg }, transfer);
+}
+
+function onMessage(event) {
+    if (finished) return;
+    const m = event.data || {};
+    switch (m.t) {
+        case 'out':
+            for (const c of m.chunks) out(c.s === 2 ? red(c.text) : c.s === 3 ? dim(c.text) : c.text, true);
+            return;
+        case 'ready':
+            if (!redirected) out('\r\x1b[2K');
+            if (job && !jobStarted) {
+                jobStarted = true;
+                state = 'running';
+                worker.postMessage({ t: 'job', ...job });
+                return;
+            }
+            if (!restarted && !quiet) {
+                out(`Python ${m.python} (Pyodide ${m.version}) on emscripten\r\n`);
+                out('Type "help", "copyright", "credits" or "license" for more information.\r\n');
+                out(dim(`Files in ${printable(roots.join(', '))} sync both ways. Ctrl+D or exit() to quit.`) + '\r\n');
+            }
+            startEditor('repl', '>>> ');
+            return;
+        case 'more':
+            startEditor('repl', '... ', indentFor(lastLine));
+            return;
+        case 'input':
+            startEditor('input', m.prompt || '');
+            return;
+        case 'completions':
+            showCompletions(m.id, m.list || []);
+            return;
+        case 'done':
+            writeBack(m.changes);
+            if (m.status === 'exit' || !interactive) { finish(m.code); return; }
+            startEditor('repl', '>>> ');
+            return;
+        case 'fatal':
+            fail(m.msg);
+            return;
+        default:
+    }
+}
+
+// Ctrl+C while code runs. Without shared memory (GitHub Pages can't send the headers it
+// needs) Python can't be interrupted in place, so the worker is replaced.
+function interrupt() {
+    try { worker.terminate(); } catch (_) { /* gone */ }
+    worker = null;
+    dropProgramOutput();
+    if (ed && ed.on) endRegion();
+    if (state === 'loading' || !interactive) {
+        out((lineLen ? '\r\n' : '') + 'KeyboardInterrupt\r\n');
+        finish(130);
+        return;
+    }
+    out((lineLen ? '\r\n' : '') + 'KeyboardInterrupt\r\n');
+    out(dim('(Python restarted: variables are cleared, and files written by that command weren\'t saved)') + '\r\n');
+    restarted = true;
+    startWorker();
+}
+
+function fail(message) {
+    if (finished) return;
+    if (!redirected && state === 'loading') out('\r\x1b[2K');
+    out(red(`python: ${printable(message)}`) + '\r\n');
+    finish(1);
+}
+
+function finish(code) {
+    if (finished) return;
+    finished = true;
+    state = 'done';
+    try { if (worker) worker.terminate(); } catch (_) { /* gone */ }
+    clearInterval(watch);
+    try {
+        subscription.dispose();
+        if (!redirected) out('\x1b[?2004l');
+        drainNow();
+    } catch (_) { /* the terminal was closed */ }
+    saveHistory();
+    resolveDone(code);
+}
+
+const subscription = terminal.onData((data) => { if (!finished) feed(data); });
+// Stop the worker if the terminal goes away while Python runs.
+const watch = setInterval(() => {
+    if (terminal.element && !terminal.element.isConnected) finish(0);
+}, 1000);
+
+if (!redirected) out('\x1b[?2004h'); // bracketed paste, so a pasted block runs as one
+startWorker();
+await done;

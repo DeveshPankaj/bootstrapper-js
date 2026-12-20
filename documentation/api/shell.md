@@ -309,7 +309,7 @@ root@pankajdevesh.com: ~/home/user1$ date
 
 ### `info`
 
-Print an animated system info banner. Shows an ASCII art icon with color-cycling animation alongside personal/system info lines. Runs automatically on terminal session start (boot banner).
+Print an animated system info banner. Shows an ASCII art icon with color-cycling animation alongside personal/system info lines. Runs automatically on terminal session start (boot banner); the command ends when the animation does (about 2 s), and the session's prompt appears after it.
 
 ### `help`
 
@@ -319,16 +319,48 @@ Display a formatted table of available commands with descriptions. Output is fra
 
 ## Python
 
-### `python [file.py]`
+### `python [options] [file.py | -c code | -m module] [args...]`
 
-Open the Python (Pyodide) REPL window. If a `.py` file path is given, the file is loaded on open. The path can be absolute or relative to `pwd`.
+Python 3.12 (Pyodide 0.26.4) in the same terminal. With no file it starts the REPL; Ctrl+D,
+`exit()`, `quit` or `exit` leaves it.
 
 ```
 root@pankajdevesh.com: ~/home/user1$ python
-root@pankajdevesh.com: ~/home/user1$ python scripts/hello.py
+>>> 1 + 1
+2
+>>> exit()
+root@pankajdevesh.com: ~/home/user1$ python projects/hello.py one two
+root@pankajdevesh.com: ~/home/user1$ python -c "print(6 * 7)"
+root@pankajdevesh.com: ~/home/user1$ python -m json.tool data.json
+root@pankajdevesh.com: ~/home/user1$ python script.py > out.txt
 ```
 
-Requires the `ui.python` command to be registered (i.e. the Python module must be loaded). Prints an error if it is not.
+| Option | Meaning |
+|---|---|
+| `file.py` | Run a script: `sys.argv` is the file and the arguments after it, `__name__` is `'__main__'`, and the script's folder is first on `sys.path`. A folder runs its `__main__.py`. |
+| `-c code` | Run `code` (`sys.argv[0]` is `'-c'`). |
+| `-m module` | Run a standard-library module as a script (`runpy`). `-m pip` isn't available; use `micropip`. |
+| `-i` | Stay in the REPL after the script or `-c`. |
+| `-q` | No banner. |
+| `-V`, `-h` | Version, help. |
+
+- **The REPL:** blocks continue with `... ` and indent after a `:`; an empty line ends a block.
+  A pasted block runs as a whole, blank lines included. Tab completes names, Up and Down recall
+  lines (kept in `~/.python_history`), and top-level `await` works.
+- **input()** asks in the terminal, also inside scripts. Ctrl+C there raises `KeyboardInterrupt`
+  and Ctrl+D raises `EOFError`.
+- **Ctrl+C while code runs** stops it by restarting Python (in a script, the script ends). The
+  REPL's variables are lost, and files written during that statement aren't saved.
+- **Files:** the terminal's folder (and the script's) are shared both ways at the same paths. Python
+  sees the vfs as it is when a statement starts; what it writes reaches the vfs when the statement or
+  the script ends. Writes into system folders (`/etc`, `/opt`, `/usr`, `/bin`, ...) aren't saved.
+  At most 2000 files and 64 MB are shared.
+- **Packages:** `import numpy` (and other Pyodide packages) loads them on first use. Others:
+  `import micropip; await micropip.install("name")`.
+- Python runs in a worker, so a runaway loop doesn't freeze the desktop. The first start downloads
+  Pyodide from cdn.jsdelivr.net (a few seconds).
+
+The Python app (`ui.python`, installed from App Manager) is a separate window; once installed, Files offers it in Open with for `.py` files.
 
 ---
 

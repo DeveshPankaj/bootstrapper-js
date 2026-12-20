@@ -38,41 +38,24 @@ const infoLines = [
     `Tech Focus: Microservices, CLI`
 ];
 
-// Function to display the animated icon with info
-function displayAnimatedProfile(iconLines, infoLines, colors) {
-    let colorIndex = 0; // Start with the first color
-
-    // Store the cursor position once before updating the icon area
-    terminal.write('\x1b7'); // Save the current cursor position (using ANSI escape code)
-
-    const animate = setInterval(() => {
-        // Restore cursor position to start updating the area
-        terminal.write('\x1b8'); // Restore the saved cursor position (using ANSI escape code)
-
-        // Cycle through the colors
-        const color = colors[colorIndex];
-        colorIndex = (colorIndex + 1) % colors.length; // Increment and loop back
-
-        // Generate the output for the current frame
-        let output = '';
-        for (let i = 0; i < iconLines.length; i++) {
-            const iconPart = `${color}${iconLines[i]}${reset}`; // Apply current color to icon line
-            const infoPart = infoLines[i] || '';  // Ensure info part aligns with icon
-            output += iconPart.padEnd(35) + infoPart + '\n';  // Pad and align
-        }
-
-        // Write the animated frame to the terminal
-        terminal.write(output);
-
-    }, 500); // Update every 500ms (can adjust speed)
-    
-    // Stop the animation after some time (optional)
-    setTimeout(() => {
-        clearInterval(animate);  // Stop animation after 10 seconds
-        write(`Type \x1b[33mhelp\x1b[0m to get available commands.
-\x1b[32mroot\x1b[0m\x1b[36m@pankajdevesh.com\x1b[0m: \x1b[33m~/home/user1$\x1b[0m`)
-    }, 2500);
+// Draws the profile a few times in changing colors, then returns. The terminal waits for
+// this command before it shows its prompt, so nothing typed lands inside the drawing.
+async function displayAnimatedProfile(iconLines, infoLines, colors) {
+    const frame = (color) => iconLines
+        .map((line, i) => `${color}${line}${reset}`.padEnd(35) + (infoLines[i] || ''))
+        .join('\r\n') + '\r\n';
+    if (!terminal) {
+        write(frame(''));
+        return;
+    }
+    // Make room first: the saved cursor is a screen position, so the drawing must not
+    // scroll the screen once it starts.
+    write('\r\n'.repeat(iconLines.length) + `\x1b[${iconLines.length}A` + '\x1b7');
+    for (let i = 0; i < 5; i++) {
+        write('\x1b8' + frame(colors[i % colors.length]));
+        await new Promise(resolve => setTimeout(resolve, 400));
+    }
+    write('Type \x1b[33mhelp\x1b[0m to get available commands.\r\n');
 }
 
-// Call the function to start the animation
-displayAnimatedProfile(iconLines, infoLines, colors);
+await displayAnimatedProfile(iconLines, infoLines, colors);

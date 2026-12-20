@@ -463,6 +463,17 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
     `verify-viewers-dashboard` and `test-xss` check APP-13 in the dialog now.
   - **Fixed:** `test-webrtc-refresh-mute`, `test-webrtc-whiteboard` and `test-webrtc-listen` install WebRTC
     Chat on each peer first; they had stopped working at the default-apps change.
+- **2026-12-20** — `python` runs in the Terminal. Typing `python` used to open the Python app's window.
+  No invariant changes: the worker loads from its static copy (D1), and write-back skips kernel-owned
+  paths.
+  - **Python:** `/bin/python.run` (REPL line editor, scripts, `-c`, `-m`, `-i`, file sync) and
+    `/usr/lib/py/terminal-worker.js` (Pyodide 0.26.4 in a worker). `input()` works through JSPI
+    `run_sync`, Ctrl+C restarts the worker, and pasted blocks run as one.
+  - **Terminal:** `info.run` awaited nothing, so its banner kept redrawing for 2.5 s after the prompt
+    appeared and moved the cursor over whatever was typed. It awaits its animation now, and the
+    terminal replays keys typed meanwhile.
+  - **Tests:** `test-terminal-python.mjs` is new and in `run-regressions`. `test-htop.mjs` is still stale (it
+    opens `/home/user1/apps/xtermjs.html`, from before `/opt/apps`).
 
 ---
 
