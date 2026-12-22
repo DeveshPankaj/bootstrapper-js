@@ -1973,8 +1973,8 @@ const ListDirConponent = ({ dir, openFile, showFileActions, showDirActions, hand
 
 // The built-in file manager (`fileManager: true`: listed in Settings › Managers, where
 // another installed one can be made the default for opening folders).
+// Not callable:false: that marks internal registrations, which App Drawer and Spotlight leave out.
 const { remove } = platform.host.registerCommand("explorer", run, {
-  callable: false,
   icon: "folder",
   title: "Files",
   fileManager: true,

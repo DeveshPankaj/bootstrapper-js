@@ -48,6 +48,7 @@ const tileAll = (parent) => {
 
 // One observer per container, persisted across module re-runs.
 const OBSERVER_KEY = '_wm_tiling_observer';
+const RESIZE_KEY = '_wm_tiling_resize';
 
 export const setupWindow = ({ container, head, settings, moveOnTop }) => {
     container.addEventListener('mousedown', () => moveOnTop());
@@ -66,6 +67,15 @@ export const setupWindow = ({ container, head, settings, moveOnTop }) => {
     const obs = new MutationObserver(() => requestAnimationFrame(() => tileAll(parent)));
     obs.observe(parent, { childList: true, attributes: true, subtree: false, attributeFilter: ['class'] });
     parent[OBSERVER_KEY] = obs;
+
+    // Retile when the desktop changes size too (a smaller browser window, a header or dock taking
+    // space). The window manager leaves tiled windows' geometry to this module (data-wm-tiling).
+    parent.dataset.wmTiling = '';
+    if (parent[RESIZE_KEY]) parent[RESIZE_KEY].disconnect();
+    const area = parent.closest('.content-area') || parent;
+    const resized = new ResizeObserver(() => requestAnimationFrame(() => tileAll(parent)));
+    resized.observe(area);
+    parent[RESIZE_KEY] = resized;
 
     requestAnimationFrame(() => tileAll(parent));
 };

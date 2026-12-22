@@ -11,6 +11,29 @@ const readInstalledApps = () => {
   try { return JSON.parse(fs.readFileSync('/etc/pkg/installed.json', 'utf8') || '[]') } catch (_) { return [] }
 }
 
+// The registered commands. commands$ is an Observable (no getValue): it hands over the current
+// list on subscribe.
+const currentCommands = () => {
+  let list = []
+  try { platform.host.commands$.subscribe(v => { list = v || [] }).unsubscribe() } catch (_) {}
+  return list
+}
+
+// Starts an app the way the dock does (runDockItem, src/core/layout/index.tsx): a command marked
+// `callable` starts itself (an overlay such as App Drawer, or an app that opens its own window);
+// any other app opens in a window. Calling a window app without one does nothing (YouTube Player,
+// Notepad, …). An app still loading after boot is waited for.
+const launchCommand = async (name) => {
+  let cmd = platform.host.getCommand(name)
+  if (!cmd) {
+    try { await platform.host.callCommand('pkg.apps-ready') } catch (_) {}
+    cmd = platform.host.getCommand(name)
+  }
+  if (!cmd) throw new Error(`${name} is not available`)
+  if (cmd.meta?.callable === true) return platform.host.callCommand(cmd.name)
+  return platform.host.openWindow(cmd.name)
+}
+
 const HOME = '/home/user1'
 const SEARCH_DIRS = [HOME, '/bin', '/usr/bin', '/etc/settings']
 
@@ -33,14 +56,18 @@ const collectFiles = (dir, depth = 0) => {
 const buildIndex = () => {
   const items = []
   const seen = new Set()
-  // Registered commands (dedup by name, skip callable:false internals)
+  // Apps registered as commands: those with a title and an icon, as in App Drawer. Commands
+  // without them are plumbing that needs arguments (set-layout, systemd.stop, …).
+  // Dedup by name (the first is the active registration). A callable:false app (Files) is still
+  // listed below as an installed app.
   try {
-    const cmds = (platform.host.commands$ && platform.host.commands$.getValue) ? platform.host.commands$.getValue() : []
-    for (const cmd of cmds) {
-      if (cmd.meta?.callable === false) continue
-      if (seen.has(cmd.name)) continue
+    const active = new Set()
+    for (const cmd of currentCommands()) {
+      if (active.has(cmd.name)) continue
+      active.add(cmd.name)
+      if (cmd.meta?.callable === false || !cmd.meta?.title || !cmd.meta?.icon) continue
       seen.add(cmd.name)
-      items.push({ label: cmd.meta?.title || cmd.name, subtitle: `command: ${cmd.name}`, type: 'command', cmd, icon: cmd.meta?.icon })
+      items.push({ label: String(cmd.meta.title), subtitle: `command: ${cmd.name}`, type: 'command', name: cmd.name, icon: cmd.meta.icon })
     }
   } catch (_) {}
   // Installed apps (covers HTML apps whose commands aren't registered at boot)
@@ -108,6 +135,16 @@ const Spotlight = ({ onClose }) => {
   const [selected, setSelected] = React.useState(0)
   const inputRef = React.useRef(null)
   const indexRef = React.useRef(null)
+  // Hover selects a row only once the pointer really moves: rows appearing under a resting
+  // pointer would otherwise take the selection, and Enter would open that row, not the top match.
+  const pointerRef = React.useRef(null)
+  const hover = (i) => (e) => {
+    const at = `${e.screenX},${e.screenY}`
+    if (pointerRef.current === null) { pointerRef.current = at; return }
+    if (pointerRef.current === at) return
+    pointerRef.current = at
+    setSelected(i)
+  }
 
   React.useEffect(() => { inputRef.current?.focus() }, [])
 
@@ -126,32 +163,37 @@ const Spotlight = ({ onClose }) => {
 
   const run = (item) => {
     onClose()
-    setTimeout(() => {
+    const failed = (err) => {
+      console.error('spotlight: could not open', item.label, err)
+      try { platform.host.callCommand('notify', { title: `Couldn't open ${item.label}`, body: String(err?.message || err), duration: 4000 }) } catch (_) {}
+    }
+    setTimeout(async () => {
       try {
         if (item.type === 'command') {
-          item.cmd.exec()
+          await launchCommand(item.name)
         } else if (item.type === 'installed-app') {
           const pkg = item.pkg
           // installed.json is writable by any app: only open a main file inside the
           // app's own /opt/apps/<id> folder (audit BOOT-10).
           const openMain = () => {
             const { isValidAppId, isInside, normalizePath } = platform.host.pathPolicy
-            if (!isValidAppId(pkg.id) || typeof pkg.mainFile !== 'string') return
+            if (!isValidAppId(pkg.id) || typeof pkg.mainFile !== 'string') throw new Error('no main file')
             const mainFile = normalizePath(pkg.mainFile)
-            if (mainFile !== `/opt/apps/${pkg.id}` && isInside(`/opt/apps/${pkg.id}`, mainFile)) platform.host.exec(platform, mainFile)
+            if (mainFile === `/opt/apps/${pkg.id}` || !isInside(`/opt/apps/${pkg.id}`, mainFile)) throw new Error('no main file')
+            return platform.host.exec(platform, mainFile)
           }
           if (pkg.commandName) {
-            try { platform.host.callCommand(pkg.commandName) } catch (_) { openMain() }
+            try { await launchCommand(pkg.commandName) } catch (_) { await openMain() }
           } else {
-            openMain()
+            await openMain()
           }
         } else if (item.type === 'not-installed') {
           // The registry's app name is a value (the App Manager's search), never DSL source (audit APP-1)
-          platform.host.openWindow('ui.pkg-manager', item.app.name)
+          await platform.host.openWindow('ui.pkg-manager', item.app.name)
         } else {
-          platform.host.exec(platform, item.path)
+          await platform.host.exec(platform, item.path)
         }
-      } catch (err) { console.error('spotlight exec error', err) }
+      } catch (err) { failed(err) }
     }, 80)
   }
 
@@ -204,7 +246,7 @@ const Spotlight = ({ onClose }) => {
         {results.length > 0 && (
           <div style={{ borderTop: '1px solid var(--vs-separator, rgba(0,0,0,0.1))', maxHeight: 360, overflow: 'auto', padding: '6px 0' }}>
             {results.map((item, i) => (
-              <div key={i} style={itemStyle(i === selected)} onMouseEnter={() => setSelected(i)} onClick={() => run(item)}>
+              <div key={i} style={itemStyle(i === selected)} onMouseMove={hover(i)} onClick={() => run(item)}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   {item.icon && <span className="material-symbols-outlined" style={{ fontSize: 19, color: 'var(--vs-text-2)', fontVariationSettings: "'FILL' 0, 'wght' 300" }}>{item.icon}</span>}
                   <span style={{ fontSize: 14, fontWeight: 500 }}>{item.label}</span>
@@ -248,4 +290,5 @@ const openSpotlight = () => {
   overlayRoot.render(React.createElement(Spotlight, { onClose: close }))
 }
 
-platform.host.registerCommand('spotlight', openSpotlight, { icon: 'search', title: 'Spotlight' })
+// callable: an overlay, started by calling it (never wrapped in a window by a launcher).
+platform.host.registerCommand('spotlight', openSpotlight, { icon: 'search', title: 'Spotlight', callable: true })

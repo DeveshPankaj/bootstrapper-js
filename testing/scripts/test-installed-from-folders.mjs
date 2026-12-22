@@ -13,7 +13,7 @@
 import { chromium } from 'playwright';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
-const DEFAULTS = ['app-drawer', 'audio-player', 'file-explorer', 'image-viewer', 'pkg-manager', 'settings', 'spotlight', 'terminal'];
+const DEFAULTS = ['app-drawer', 'audio-player', 'file-explorer', 'image-viewer', 'pdf-viewer', 'pkg-manager', 'settings', 'spotlight', 'terminal'];
 let failed = 0;
 const check = (name, ok, detail = '') => {
     if (!ok) failed++;

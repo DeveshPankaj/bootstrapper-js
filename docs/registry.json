@@ -16,7 +16,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/file-explorer/main.js",
-          "sha256": "a1114cf4b122305966a961c833ade82ce2aa74104eed3e0af1b46333aeea2619"
+          "sha256": "fbb589f633eae4dfdab9c7e7d162c1d2316eca4fa5043ee4e891bc392df885bc"
         }
       ],
       "main": "main.js"
@@ -106,7 +106,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/app-drawer/main.js",
-          "sha256": "664f73b11323768d8ef8117ff4fa4be210386fc6c01112b73feaefa9da25519c"
+          "sha256": "ca18892c2f5136bdb273161139b215cfce50aad8f909fa440e1401d2648c7c2c"
         }
       ],
       "main": "main.js"
@@ -147,7 +147,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/spotlight/main.js",
-          "sha256": "d3a72dcef128f431a4a60803fdc7bdca0af2542fc9f69fd9bfc4fd2357c9a289"
+          "sha256": "9aa361045f56cb38a965f4e0d0be0dd08b9c021f967614772316fe0fd2fc1ee0"
         }
       ],
       "main": "main.js"

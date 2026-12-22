@@ -206,10 +206,18 @@ function AppDrawer({ onClose }) {
     }
   }, [])
 
+  // As the dock starts an app (runDockItem, src/core/layout/index.tsx): a `callable` command
+  // starts itself (an overlay, or an app that opens its own window); any other app opens in a
+  // window. Calling a window app without one does nothing (YouTube Player, Notepad, …).
   const launch = name => {
     addRecent(name); onClose()
-    setTimeout(() => {
-      try { platform.host.callCommand(name) }
+    setTimeout(async () => {
+      try {
+        const cmd = platform.host.getCommand(name)
+        if (!cmd) throw new Error(`${name} is not available`)
+        if (cmd.meta?.callable === true) await platform.host.callCommand(cmd.name)
+        else await platform.host.openWindow(cmd.name)
+      }
       catch(e) { try { platform.host.callCommand('notify',{title:'Error',body:String(e.message||e),duration:3000}) } catch(_){} }
     }, 120)
   }

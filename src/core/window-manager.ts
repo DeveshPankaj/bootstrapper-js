@@ -1,4 +1,5 @@
-import { draggable } from "@shared/draggable";
+import { buildSnapRect, draggable, isSnapZone } from "@shared/draggable";
+import { fitRect, parseRect, sameRect, type Rect } from "@shared/fit-rect";
 import { Command, Platform } from "@shared/index";
 import { removeRecursive, readJsonFile, writeJsonFile, ensureDir } from "@shared/fs-utils";
 import { PROC_DIR, WINDOW_MANAGER_MODULE_PATH, WM_CURRENT_PATH, WM_DIR } from "@shared/constants";
@@ -706,6 +707,7 @@ export class WindowManager {
             for (const [key, value] of Object.entries(next)) {
               container.style[key as "left" | "top" | "width" | "height"] = `${value}px`;
             }
+            if (Object.keys(next).length) { delete container.dataset.snap; delete container.dataset.fitFrom; }
             const radius = safeBorderRadius((rect as Record<string, unknown> | null)?.borderRadius);
             if (radius !== undefined) container.style.borderRadius = radius;
           },
@@ -824,6 +826,8 @@ export class WindowManager {
     pid: number;
   }) {
     windowRef.container.classList.remove("minimized");
+    const contentArea = windowRef.container.closest<HTMLElement>('.content-area');
+    if (contentArea) fitWindow(contentArea, windowRef.container); // the desktop may have shrunk meanwhile
     windowsSubject.next(
       windowsSubject.getValue().map(w => w.pid === windowRef.pid ? { ...w, minimized: false } : w)
     );
@@ -952,6 +956,8 @@ const addResizeHandles = (container: HTMLElement) => {
       if (dir.includes('w')) { const nw = Math.max(MIN_W, width - dx); left += width - nw; width = nw; }
       if (dir.includes('n')) { const nh = Math.max(MIN_H, height - dy); top += height - nh; height = nh; }
 
+      delete container.dataset.snap;     // the user's size from now on (see fitWindow)
+      delete container.dataset.fitFrom;
       Object.assign(container.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
     });
 
@@ -961,10 +967,93 @@ const addResizeHandles = (container: HTMLElement) => {
   }
 };
 
+// ── Keeping windows on screen ────────────────────────────────────────────────
+// When the desktop area changes size (a smaller browser window, a layout with a header, the
+// dock taking space), every window is fitted into it again:
+//   - maximized windows fill the new area, snapped ones (data-snap) take their zone of it;
+//   - others are moved back in, and shrunk if they no longer fit. The size and place they had
+//     are kept in data-fit-from, so they come back when there's room again. Moving or resizing
+//     the window (or the app setting its geometry) makes the new geometry the one to keep.
+//   - windows still on the CSS default geometry (no inline size) follow the viewport already.
+// The canvas window style is left alone (its windows live on a large scrollable canvas), and so
+// is the tiling style, which retiles on its own (/opt/wm/tiling.js).
+const windowArea = (contentArea: HTMLElement, win: HTMLElement): Rect | null => {
+  const ref = win.offsetParent as HTMLElement | null;
+  if (!ref) return null;
+  const a = contentArea.getBoundingClientRect();
+  const p = ref.getBoundingClientRect();
+  const width = contentArea.clientWidth, height = contentArea.clientHeight;
+  if (width <= 0 || height <= 0) return null;
+  return {
+    left: a.left - p.left - ref.clientLeft + contentArea.clientLeft + ref.scrollLeft,
+    top: a.top - p.top - ref.clientTop + contentArea.clientTop + ref.scrollTop,
+    width,
+    height,
+  };
+};
+
+const setWindowRect = (win: HTMLElement, r: Rect, current: Rect) => {
+  const cs = win.ownerDocument.defaultView!.getComputedStyle(win);
+  const extraW = cs.boxSizing === 'border-box' ? 0 : current.width - parseFloat(cs.width);
+  const extraH = cs.boxSizing === 'border-box' ? 0 : current.height - parseFloat(cs.height);
+  win.style.left = `${Math.round(r.left)}px`;
+  win.style.top = `${Math.round(r.top)}px`;
+  if (Math.abs(r.width - current.width) >= 1) win.style.width = `${Math.round(r.width - (extraW || 0))}px`;
+  if (Math.abs(r.height - current.height) >= 1) win.style.height = `${Math.round(r.height - (extraH || 0))}px`;
+  win.style.right = '';
+};
+
+export const fitWindow = (contentArea: HTMLElement, win: HTMLElement) => {
+  if (contentArea.classList.contains('canvas-wm-active')) return;
+  if (win.parentElement?.hasAttribute('data-wm-tiling')) return; // the tiling style lays them out
+  if (win.classList.contains('minimized') || win.classList.contains('hidden')) return;
+  const area = windowArea(contentArea, win);
+  if (!area) return;
+  const current = { left: win.offsetLeft, top: win.offsetTop, width: win.offsetWidth, height: win.offsetHeight };
+  if (win.getAttribute('data-fullscreen') === 'true') {
+    const full = { ...area, left: area.left + contentArea.scrollLeft, top: area.top + contentArea.scrollTop };
+    if (!sameRect(full, current)) setWindowRect(win, full, current);
+    return;
+  }
+  const zone = win.dataset.snap;
+  if (isSnapZone(zone)) {
+    const snapped = buildSnapRect(zone, area);
+    if (!sameRect(snapped, current)) setWindowRect(win, snapped, current);
+    return;
+  }
+  if (!win.style.left && !win.style.top && !win.style.width && !win.style.height) return;
+  const wanted = parseRect(win.dataset.fitFrom) ?? current;
+  const next = fitRect(wanted, area);
+  if (!sameRect(next, current)) {
+    if (!win.dataset.fitFrom) win.dataset.fitFrom = JSON.stringify(current);
+    setWindowRect(win, next, current);
+  }
+  if (sameRect(next, wanted)) delete win.dataset.fitFrom; // all of it fits again
+};
+
+const fitAllWindows = (contentArea: HTMLElement) => {
+  const container = contentArea.querySelector(`:scope > .${WINDOWS_CONTAINER_CLASS}`);
+  if (!container) return;
+  container.querySelectorAll<HTMLElement>(':scope > .window').forEach((win) => fitWindow(contentArea, win));
+};
+
+const watchedAreas = new WeakSet<HTMLElement>();
+const watchDesktopArea = (contentArea: HTMLElement) => {
+  if (watchedAreas.has(contentArea)) return;
+  watchedAreas.add(contentArea);
+  const view = (contentArea.ownerDocument.defaultView || platform.window) as Window & typeof globalThis;
+  let frame = 0;
+  new view.ResizeObserver(() => {
+    view.cancelAnimationFrame(frame);
+    frame = view.requestAnimationFrame(() => fitAllWindows(contentArea));
+  }).observe(contentArea);
+};
+
 const appendWindow = (
   contentArea: HTMLDivElement,
   windowElement: HTMLElement
 ) => {
+  watchDesktopArea(contentArea);
   if (!contentArea.querySelector(`:scope > .${WINDOWS_CONTAINER_CLASS}`)) {
     const windowsContainer = platform.window.document.createElement("div");
     windowsContainer.classList.add(WINDOWS_CONTAINER_CLASS);
@@ -984,6 +1073,7 @@ const toggleFullScreen = (contentArea: HTMLElement, win: HTMLElement) => {
 
   if (isFullScreen) {
     saveAttrs.forEach((attr) => (win.style[attr] = `${win.getAttribute(`data-prev-${attr}`)}`));
+    fitWindow(contentArea, win); // the size it had may not fit any more
   } else {
     saveAttrs.forEach((attr) => win.setAttribute(`data-prev-${attr}`, win.style[attr]));
     // Use visible viewport dimensions (clientWidth/Height) rather than the element's

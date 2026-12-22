@@ -61,6 +61,8 @@ const scripts = [
     'testing/scripts/test-claude-bridge-app.mjs',
     'testing/scripts/test-claude-screen.mjs',
     'testing/scripts/test-pdf-viewer.mjs',
+    'testing/scripts/test-fit-on-resize.mjs',
+    'testing/scripts/test-spotlight-launch.mjs',
     'testing/scripts/perf/test-boot-loading.mjs',
 ].filter(s => !filter || filter.test(s));
 

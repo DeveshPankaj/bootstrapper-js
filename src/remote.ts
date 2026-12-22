@@ -78,6 +78,8 @@ const modulesMap = new Map<
 const isLoadedOnceRef = {current: false}
 // Settles once the background bundles have registered their commands (the query launcher waits on it).
 let backgroundModulesLoaded: Promise<unknown> = Promise.resolve()
+// Settles when systemd's units and the installed apps have started (or failed to).
+let startupSettled: Promise<unknown> = Promise.resolve()
 // Bundles marked `preload` (src/modules/modules.json) are what the landing page needs and
 // load first; the rest load in the background once the landing page is on screen
 // (small spinner, bottom-right). Until they're in, openWindow waits for a command one of
@@ -109,6 +111,10 @@ const loadModules = async (modules: { [name: string]: Module }) => {
   if (!isLoadedOnceRef.current && (isLoadedOnceRef.current = true)) {
     const startup = host.whenLandingReady().then(() => host.trackBackgroundTask(runInitCommands, 'starting services'))
     setStartupPending(startup.then(() => setStartupPending(null)))
+    startupSettled = startup.catch(() => undefined)
+    // Keyboard shortcuts work as soon as the desktop is on screen (the vfs is mounted by now). A
+    // fixed 3 s timer used to leave Option+Space doing nothing for the first seconds.
+    host.whenLandingReady().then(wireKeybindings, wireKeybindings)
   }
 
   if (deferred.length) {
@@ -245,36 +251,45 @@ const DEFAULT_KEYBINDINGS = [
   { code: 'KeyS',  modifiers: _kbMods, command: 'ui.settings' },
 ];
 let keybindingAbort: AbortController | null = null;
+// A key for an app that isn't registered yet (Spotlight and the other installed apps load after
+// the desktop, Notepad with the background bundles) runs once startup has brought it in.
+const runBinding = (name: string) => {
+  if (host.getCommand(name)) { platform.host.callCommand(name); return; }
+  void Promise.all([startupSettled, backgroundModulesLoaded]).then(() => {
+    if (host.getCommand(name)) platform.host.callCommand(name);
+    else console.warn('[keybinding] no such command:', name);
+  });
+};
 const wireKeybindings = () => {
   keybindingAbort?.abort();
   keybindingAbort = new AbortController();
   const { signal } = keybindingAbort;
+  let bindings: Array<{ code?: string; key?: string; modifiers: string[]; command: string }> = DEFAULT_KEYBINDINGS;
   try {
     const fs = host.getFS();
-    let bindings: Array<{ code?: string; key?: string; modifiers: string[]; command: string }> = DEFAULT_KEYBINDINGS;
     if (fs.existsSync(KEYBINDINGS_FILE)) {
       try { bindings = JSON.parse(fs.readFileSync(KEYBINDINGS_FILE, 'utf-8') as string); } catch (_) {}
     }
-    window.document.addEventListener('keydown', (e: KeyboardEvent) => {
-      for (const b of bindings) {
-        // Prefer code matching (layout-independent); fall back to key for legacy entries.
-        const keyMatch = b.code ? e.code === b.code : e.key === (b as any).key;
-        if (!keyMatch) continue;
-        const mods = b.modifiers || [];
-        if (mods.includes('Meta')  !== e.metaKey)  continue;
-        if (mods.includes('Ctrl')  !== e.ctrlKey)  continue;
-        if (mods.includes('Alt')   !== e.altKey)   continue;
-        if (mods.includes('Shift') !== e.shiftKey) continue;
-        e.preventDefault();
-        try { platform.host.callCommand(b.command); } catch (err) { console.error('[keybinding]', b.command, err) }
-        break;
-      }
-    }, { signal });
   } catch (_) {}
+  if (!Array.isArray(bindings)) bindings = DEFAULT_KEYBINDINGS;
+  window.document.addEventListener('keydown', (e: KeyboardEvent) => {
+    for (const b of bindings) {
+      if (!b || typeof b.command !== 'string') continue;
+      // Prefer code matching (layout-independent); fall back to key for legacy entries.
+      const keyMatch = b.code ? e.code === b.code : e.key === (b as any).key;
+      if (!keyMatch) continue;
+      const mods = b.modifiers || [];
+      if (mods.includes('Meta')  !== e.metaKey)  continue;
+      if (mods.includes('Ctrl')  !== e.ctrlKey)  continue;
+      if (mods.includes('Alt')   !== e.altKey)   continue;
+      if (mods.includes('Shift') !== e.shiftKey) continue;
+      e.preventDefault();
+      try { runBinding(b.command); } catch (err) { console.error('[keybinding]', b.command, err) }
+      break;
+    }
+  }, { signal });
 };
 platform.host.registerCommand('reload-keybindings', wireKeybindings);
-// Wire up keybindings shortly after boot so vfs is ready
-setTimeout(wireKeybindings, 3000);
 
 // Query-param app launcher — opens apps on page load via URL params.
 // Single app:   ?app=<commandName>[&args=<base64(JSON.stringify([...strings]))>]

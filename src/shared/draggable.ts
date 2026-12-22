@@ -3,7 +3,9 @@ import { Platform } from "./index";
 const CORNER_SIZE = 80;
 const EDGE_SIZE = 30;
 
-type SnapZone = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'left' | 'right' | 'maximize'
+export type SnapZone = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'left' | 'right' | 'maximize'
+const SNAP_ZONES: readonly string[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'left', 'right', 'maximize']
+export const isSnapZone = (v: unknown): v is SnapZone => typeof v === 'string' && SNAP_ZONES.includes(v)
 
 interface SnapRect { left: number; top: number; width: number; height: number }
 
@@ -27,7 +29,7 @@ function detectSnapZone(mouseX: number, mouseY: number, bounds: DOMRect): SnapZo
     return null
 }
 
-function buildSnapRect(zone: SnapZone, bounds: DOMRect): SnapRect {
+export function buildSnapRect(zone: SnapZone, bounds: SnapRect): SnapRect {
     const { left: ox, top: oy, width: W, height: H } = bounds
     const hw = Math.floor(W / 2)
     const hh = Math.floor(H / 2)
@@ -102,6 +104,10 @@ export const draggable = (elmnt: HTMLDivElement, header: HTMLDivElement) => {
         pos2 = pos4 - e.clientY;
         pos3 = e.clientX;
         pos4 = e.clientY;
+        // A window the user moves is no longer snapped, and where they put it is where it belongs
+        // (the window manager re-fits snapped windows, and remembers a size it had to shrink).
+        delete elmnt.dataset.snap;
+        delete elmnt.dataset.fitFrom;
         elmnt.style.top = (elmnt.offsetTop - pos2) + "px";
         elmnt.style.left = (elmnt.offsetLeft - pos1) + "px";
 
@@ -135,6 +141,7 @@ export const draggable = (elmnt: HTMLDivElement, header: HTMLDivElement) => {
                 elmnt.style.top    = (rect.top  + sy) + 'px'
                 elmnt.style.width  = rect.width  + 'px'
                 elmnt.style.height = rect.height + 'px'
+                elmnt.dataset.snap = currentSnapZone // kept snapped when the desktop changes size
             }
         }
 

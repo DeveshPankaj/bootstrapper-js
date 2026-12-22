@@ -706,7 +706,7 @@
     "path": "/opt/apps/spotlight/main.js",
     "file": "/opt/apps/spotlight/main.js",
     "force_reload": true,
-    "sha256": "d3a72dcef128f431a4a60803fdc7bdca0af2542fc9f69fd9bfc4fd2357c9a289",
+    "sha256": "9aa361045f56cb38a965f4e0d0be0dd08b9c021f967614772316fe0fd2fc1ee0",
     "when": "boot"
   },
   {
@@ -909,7 +909,7 @@
     "path": "/opt/apps/app-drawer/main.js",
     "file": "/opt/apps/app-drawer/main.js",
     "force_reload": true,
-    "sha256": "664f73b11323768d8ef8117ff4fa4be210386fc6c01112b73feaefa9da25519c",
+    "sha256": "ca18892c2f5136bdb273161139b215cfce50aad8f909fa440e1401d2648c7c2c",
     "when": "boot"
   },
   {
@@ -958,7 +958,7 @@
     "path": "/opt/apps/file-explorer/main.js",
     "file": "/opt/apps/file-explorer/main.js",
     "force_reload": true,
-    "sha256": "a1114cf4b122305966a961c833ade82ce2aa74104eed3e0af1b46333aeea2619",
+    "sha256": "fbb589f633eae4dfdab9c7e7d162c1d2316eca4fa5043ee4e891bc392df885bc",
     "when": "boot"
   },
   {
@@ -1194,7 +1194,7 @@
     "path": "/opt/wm/tiling.js",
     "file": "/opt/wm/tiling.js",
     "force_reload": true,
-    "sha256": "1cbfe698c535c0e647ef020b400331c1e1ca6c8038ffd6ded66d016fa6fca6b5",
+    "sha256": "1c1d5365000e68e5fca8e80bce9ed010273712ec0e163cf9a80d3b77884d73e3",
     "when": "background"
   },
   {

@@ -27,6 +27,7 @@ import { GLASS_TOKENS_CSS } from '@shared/glass'
 import { DESKTOP_ENV_CSS } from './styles/desktop-env'
 import { FILE_DIALOG_CSS } from './styles/file-dialog'
 import { showFileDialog } from './file-dialog'
+import { AnchoredPosition, anchorPosition, placeAnchored, sanitizeAnchored } from '@shared/fit-rect'
 
 const platform = Platform.getInstance()
 
@@ -721,15 +722,25 @@ platform.host.registerCommand('get-desktop-envs', getDesktopEnvs)
 platform.register('get-current-desktop-env', getCurrentDesktopEnv)
 platform.host.registerCommand('get-current-desktop-env', getCurrentDesktopEnv)
 
-// Per-widget pixel positions (keyed by widget name), persisted so dragged
-// widgets stay where the user left them.
-const readWidgetPositions = (): Record<string, { top: number, left: number }> => {
-    return readJsonFileLocal(WIDGET_POSITIONS_PATH) || {}
+// Per-widget positions (keyed by widget name), persisted so dragged widgets stay where the
+// user left them. Each is kept from the edges nearest to the widget ({right, top}, {left,
+// bottom}, …; older files hold {top, left}), so a widget by the right edge stays by it on a
+// narrower screen, and it's always placed inside the widget area (src/shared/fit-rect.ts).
+const readWidgetPositions = (): Record<string, AnchoredPosition> => {
+    const raw = readJsonFileLocal(WIDGET_POSITIONS_PATH)
+    const out: Record<string, AnchoredPosition> = {}
+    if (raw && typeof raw === 'object') {
+        for (const [name, value] of Object.entries(raw)) {
+            const pos = sanitizeAnchored(value)
+            if (pos) out[name] = pos
+        }
+    }
+    return out
 }
 
-const writeWidgetPosition = (name: string, top: number, left: number) => {
+const writeWidgetPosition = (name: string, pos: AnchoredPosition) => {
     const positions = readWidgetPositions()
-    positions[name] = { top, left }
+    positions[name] = pos
     try {
         writeJsonFile(platform.host.getFS(), WIDGET_POSITIONS_PATH, positions, true)
     } catch (err) { /* best effort */ }
@@ -844,25 +855,40 @@ platform.host.registerCommand('hydrate-widgets', hydrateAllWidgets)
 // position is persisted to WIDGET_POSITIONS_PATH on drop.
 const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove }: {
     widget: import('@shared/index').WidgetDef
-    savedPosition?: { top: number, left: number }
+    savedPosition?: AnchoredPosition
     defaultTop: number
     panelRef: React.RefObject<HTMLDivElement | null>
     onRemove: (name: string) => void
 }) => {
     const ref = React.useRef<HTMLDivElement>(null)
+    // Where the widget belongs; placed inside the panel again whenever the panel or the
+    // widget changes size (a smaller screen, a widget whose content grows).
+    const position = React.useRef<AnchoredPosition>(savedPosition ?? { right: 0, top: defaultTop })
 
     React.useEffect(() => {
         if (!ref.current) return;
         const el = ref.current
+        let dragging = false
 
-        if (savedPosition) {
-            el.style.left = `${savedPosition.left}px`
-            el.style.top = `${savedPosition.top}px`
+        const place = () => {
+            const panel = panelRef.current
+            if (dragging || !panel || !el.isConnected) return
+            const area = { width: panel.clientWidth, height: panel.clientHeight }
+            if (!area.width || !area.height) return
+            const { left, top } = placeAnchored(position.current, { width: el.offsetWidth, height: el.offsetHeight }, area)
+            el.style.left = `${left}px`
+            el.style.top = `${top}px`
             el.style.right = 'auto'
-        } else {
-            el.style.right = '0'
-            el.style.top = `${defaultTop}px`
         }
+        place()
+        const view = (el.ownerDocument.defaultView || platform.window) as Window & typeof globalThis
+        let frame = 0
+        const resized = new view.ResizeObserver(() => {
+            view.cancelAnimationFrame(frame)
+            frame = view.requestAnimationFrame(place)
+        })
+        resized.observe(el)
+        if (panelRef.current) resized.observe(panelRef.current)
 
         const cleanup = widget.render(el, {
             platform,
@@ -882,7 +908,6 @@ const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove }: {
         // a click on the original target so the child's click handler runs.
         const DRAG_THRESHOLD = 4
         let pointerDown = false
-        let dragging = false
         let downTarget: HTMLElement | null = null
         let startX = 0, startY = 0, origLeft = 0, origTop = 0
 
@@ -922,7 +947,14 @@ const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove }: {
             }
             dragging = false
             el.classList.remove('dragging')
-            writeWidgetPosition(widget.name, parseFloat(el.style.top), parseFloat(el.style.left))
+            const panel = panelRef.current
+            if (panel) {
+                const area = { width: panel.clientWidth, height: panel.clientHeight }
+                position.current = anchorPosition(
+                    { left: parseFloat(el.style.left), top: parseFloat(el.style.top), width: el.offsetWidth, height: el.offsetHeight }, area)
+                writeWidgetPosition(widget.name, position.current)
+            }
+            place() // a drop past the edge comes back inside
         }
 
         el.addEventListener('pointerdown', onPointerDown)
@@ -930,6 +962,8 @@ const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove }: {
         el.addEventListener('pointerup', onPointerUp)
 
         return () => {
+            resized.disconnect()
+            view.cancelAnimationFrame(frame)
             el.removeEventListener('pointerdown', onPointerDown)
             el.removeEventListener('pointermove', onPointerMove)
             el.removeEventListener('pointerup', onPointerUp)
