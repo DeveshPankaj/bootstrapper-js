@@ -1645,6 +1645,7 @@ const ListDirConponent = ({ dir, openFile, showFileActions, showDirActions, hand
     ".db": "/usr/share/icons/db-icon.svg",
     ".sqlite": "/usr/share/icons/db-icon.svg",
     ".sqlite3": "/usr/share/icons/db-icon.svg",
+    ".pdf": "/usr/share/icons/pdf-icon.svg",
     ".ipynb": "/usr/share/icons/ipynb-icon.png",
     ".mp3":  "/usr/share/icons/audio-icon.png",
     ".wav":  "/usr/share/icons/audio-icon.png",

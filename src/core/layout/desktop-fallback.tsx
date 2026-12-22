@@ -48,6 +48,7 @@ export const ListDirComponent = ({ dir, openFile, showFileActions, customClass }
         '.db': '/(sw)/usr/share/icons/db-icon.svg',
         '.sqlite': '/(sw)/usr/share/icons/db-icon.svg',
         '.sqlite3': '/(sw)/usr/share/icons/db-icon.svg',
+        '.pdf': '/(sw)/usr/share/icons/pdf-icon.svg',
         '.ipynb': '/(sw)/usr/share/icons/ipynb-icon.png',
         '.mp3': '/(sw)/usr/share/icons/audio-icon.png',
         '.wav': '/(sw)/usr/share/icons/audio-icon.png',

@@ -497,6 +497,16 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
     `api.anthropic.com`; `test-claude-bridge.mjs` (the script alone) and `test-claude-bridge-app.mjs`
     (bridge mode end to end), all three in `run-regressions`; `check-claude-request-types.mjs` (request
     vs. the SDK's types); `check-vfs-app-compiles.mjs` (any vfs app file through the kernel's Babel).
+- **2026-12-22** — PDF Viewer (default app `pdf-viewer`, command `ui.pdf-viewer`;
+  `documentation/apps/pdf-viewer.md`). `.pdf` is a system file type now, and used to open in Notepad
+  as binary text. No invariant changes: PDF.js 6.5.438 loads from its static copy with SRI (D1,
+  `scripts/vendor-pdfjs.mjs`), PDF scripts and XFA never run, and links leave only as http(s) / mailto
+  without an opener.
+  - **Window:** thumbnails or outline in a side bar, find with highlights, page field, zoom, rotate,
+    selectable text, Open… (file dialog) and drop from Files, password prompt, reload on change, page
+    and zoom kept per file.
+  - **Tests:** `test-pdf-viewer.mjs` (in `run-regressions`) on PDFs from `lib/make-pdf.mjs`, which
+    writes text pages, outlines, links and RC4-encrypted files by hand. `test-default-apps.mjs` lists it.
 
 ---
 

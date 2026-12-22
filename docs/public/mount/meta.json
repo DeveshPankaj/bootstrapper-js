@@ -452,6 +452,13 @@
     "when": "boot"
   },
   {
+    "path": "/usr/share/icons/pdf-icon.svg",
+    "file": "/usr/share/icons/pdf-icon.svg",
+    "force_reload": true,
+    "sha256": "7521bd00dac5070c47303c3a4a0e73df8d88ef015c688a48b003ce974c5a78be",
+    "when": "boot"
+  },
+  {
     "path": "/usr/share/icons/ipynb-icon.png",
     "file": "/usr/share/icons/ipynb-icon.png",
     "force_reload": true,
@@ -951,7 +958,7 @@
     "path": "/opt/apps/file-explorer/main.js",
     "file": "/opt/apps/file-explorer/main.js",
     "force_reload": true,
-    "sha256": "cd6c3c52df638de208f15329771db959543f5d85a109041b22a62d30764ef42b",
+    "sha256": "a1114cf4b122305966a961c833ade82ce2aa74104eed3e0af1b46333aeea2619",
     "when": "boot"
   },
   {
@@ -974,6 +981,22 @@
     "force_reload": true,
     "sha256": "423ac1a83927c9c7011d53267792ecffafee34a28076ef3c1a33e8f0d310fb5a",
     "when": "boot"
+  },
+  {
+    "path": "/opt/apps/pdf-viewer/main.js",
+    "file": "/opt/apps/pdf-viewer/main.js",
+    "force_reload": true,
+    "sha256": "6737ad4d0e54ba396ec30f58281400533f831a22b7b5d8221d445786b72b3c55",
+    "when": "background",
+    "app": "pdf-viewer"
+  },
+  {
+    "path": "/opt/apps/pdf-viewer/app.json",
+    "file": "/opt/apps/pdf-viewer/app.json",
+    "force_reload": true,
+    "sha256": "6fb2888371406dfbfa1ed525a1e90c8456e12ea80df70d9ced79432d82433416",
+    "when": "background",
+    "app": "pdf-viewer"
   },
   {
     "path": "/home/user1/projects/diffusion-dataset/dataset.json",
@@ -1220,7 +1243,7 @@
     "path": "/opt/desktop/manager.js",
     "file": "/opt/desktop/manager.js",
     "force_reload": true,
-    "sha256": "31fbe55178cb13433d3196836dee0e2779353d9a021fdadbbbfd07e3e7ebb25f",
+    "sha256": "3c664d05e8dd322abf430834adbba963e84e80803fbea2e41d3206297d784868",
     "when": "background"
   },
   {

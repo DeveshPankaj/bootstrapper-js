@@ -1,5 +1,5 @@
 // Default apps: a fresh profile gets only the essential apps (File Explorer, Settings,
-// Terminal, Spotlight, Audio Player, App Drawer, plus App Manager and Image Viewer);
+// Terminal, Spotlight, Audio Player, App Drawer, plus App Manager, Image Viewer and PDF Viewer);
 // everything else installs from App Manager. A deep link to an app that isn't
 // installed (a WebRTC invite) opens App Manager on it, and after Install the link
 // opens the app. Installed apps load on the next boot without being downloaded again.
@@ -8,8 +8,8 @@
 import { chromium } from 'playwright';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
-const DEFAULT_APPS = ['app-drawer', 'audio-player', 'dock', 'file-explorer', 'image-viewer', 'pkg-manager', 'settings', 'spotlight', 'terminal'];
-const DEFAULT_COMMANDS = ['explorer', 'ui.app-drawer', 'spotlight', 'ui.terminal', 'ui.settings', 'ui.audioplayer', 'ui.pkg-manager', 'ui.imageviewer', 'ui.notepad'];
+const DEFAULT_APPS = ['app-drawer', 'audio-player', 'dock', 'file-explorer', 'image-viewer', 'pdf-viewer', 'pkg-manager', 'settings', 'spotlight', 'terminal'];
+const DEFAULT_COMMANDS = ['explorer', 'ui.app-drawer', 'spotlight', 'ui.terminal', 'ui.settings', 'ui.audioplayer', 'ui.pkg-manager', 'ui.imageviewer', 'ui.pdf-viewer', 'ui.notepad'];
 const NOT_DEFAULT = ['ui.webrtc', 'ui.task-manager', 'ui.snake-lstm', 'webamp', 'ui.sqlite-charts', 'ui.distributed-compute', 'ui.remote-machines', 'ui.youtube-player'];
 
 let failed = 0;
@@ -57,7 +57,8 @@ try {
     const apps = await page.evaluate(() => window.fs.readdirSync('/opt/apps').sort());
     check('/opt/apps holds only the default apps', JSON.stringify(apps) === JSON.stringify(DEFAULT_APPS), apps.join(' '));
     const installed = await page.evaluate(() => JSON.parse(window.fs.readFileSync('/etc/pkg/installed.json', 'utf8')).map(p => p.id).sort());
-    check('installed.json lists the default apps', installed.length === 8 && !installed.includes('webrtc'), installed.join(' '));
+    // The dock is a page the layout frames, not an app the loader runs, so it isn't listed.
+    check('installed.json lists the default apps', JSON.stringify(installed) === JSON.stringify(DEFAULT_APPS.filter(a => a !== 'dock')), installed.join(' '));
 
     // ── A link to an app that isn't installed ──
     await sleep(1500); // let the IndexedDB mirror flush before the tab closes

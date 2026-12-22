@@ -14,6 +14,7 @@
 		"@types/serviceworker": "^0.0.79",
 		"copy-webpack-plugin": "^12.0.2",
 		"html-webpack-plugin": "^5.5.3",
+		"pdfjs-dist": "6.5.438",
 		"playwright": "^1.62.1",
 		"react": "^19.0.0",
 		"react-dom": "^19.0.0",

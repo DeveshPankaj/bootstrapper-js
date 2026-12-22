@@ -16,7 +16,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/file-explorer/main.js",
-          "sha256": "cd6c3c52df638de208f15329771db959543f5d85a109041b22a62d30764ef42b"
+          "sha256": "a1114cf4b122305966a961c833ade82ce2aa74104eed3e0af1b46333aeea2619"
         }
       ],
       "main": "main.js"
@@ -35,6 +35,24 @@
           "dest": "main.js",
           "src": "/public/mount/opt/apps/image-viewer/main.js",
           "sha256": "030caeb1553ced1a69fd232b2e6ff814691381b47e389e57685ac32a3e32d8b2"
+        }
+      ],
+      "main": "main.js"
+    },
+    {
+      "id": "pdf-viewer",
+      "name": "PDF Viewer",
+      "description": "Read PDF files: pages and outline in a side bar, find, zoom, rotate, selectable text and links. Drawn by Mozilla's PDF.js, vendored and integrity-checked.",
+      "version": "1.0.0",
+      "icon": "picture_as_pdf",
+      "category": "Files",
+      "author": "bootstrapper-js",
+      "commandName": "ui.pdf-viewer",
+      "files": [
+        {
+          "dest": "main.js",
+          "src": "/public/mount/opt/apps/pdf-viewer/main.js",
+          "sha256": "6737ad4d0e54ba396ec30f58281400533f831a22b7b5d8221d445786b72b3c55"
         }
       ],
       "main": "main.js"

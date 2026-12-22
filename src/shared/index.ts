@@ -165,7 +165,7 @@ const SYSTEM_FILE_HANDLERS: Readonly<Record<string, string>> = Object.freeze({
   png: 'ui.imageviewer', jpg: 'ui.imageviewer', jpeg: 'ui.imageviewer', gif: 'ui.imageviewer',
   webp: 'ui.imageviewer', bmp: 'ui.imageviewer', avif: 'ui.imageviewer',
   svg: 'ui.imageviewer', ico: 'ui.imageviewer',
-  md: 'ui.markdown', csv: 'ui.csv-viewer',
+  md: 'ui.markdown', csv: 'ui.csv-viewer', pdf: 'ui.pdf-viewer',
   db: 'ui.sqlite-charts', sqlite: 'ui.sqlite-charts', sqlite3: 'ui.sqlite-charts',
   mmd: 'ui.mermaid', mermaid: 'ui.mermaid',
 });

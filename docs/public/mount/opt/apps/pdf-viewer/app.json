@@ -1,0 +1,12 @@
+{
+  "id": "pdf-viewer",
+  "name": "PDF Viewer",
+  "version": "1.0.0",
+  "description": "Read PDF files: pages and outline in a side bar, find, zoom, rotate, selectable text and links. Drawn by Mozilla's PDF.js.",
+  "icon": "picture_as_pdf",
+  "category": "Files",
+  "author": "bootstrapper-js",
+  "main": "main.js",
+  "commandName": "ui.pdf-viewer",
+  "registryUrl": "/registry.json"
+}
