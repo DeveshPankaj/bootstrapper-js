@@ -469,6 +469,57 @@
       "main": "main.js"
     },
     {
+      "id": "nn-builder",
+      "name": "Neural Network Builder",
+      "description": "Build neural networks neuron by neuron on a canvas: any activation (trainable and SwiGLU included), a learnable function on every edge, conv neurons with visible kernels, formula nodes, and graphs that show each neuron while it learns. Other apps can make and train networks with it too.",
+      "version": "1.0.0",
+      "icon": "device_hub",
+      "category": "AI",
+      "author": "bootstrapper-js",
+      "commandName": "ui.nn-builder",
+      "files": [
+        {
+          "dest": "main.js",
+          "src": "/public/mount/opt/apps/nn-builder/main.js",
+          "sha256": "d34db8ec8fd9b633f7d3c368bf0b5516c4c019246434cb45c2073723018472ff"
+        },
+        {
+          "dest": "core.js",
+          "src": "/public/mount/opt/apps/nn-builder/core.js",
+          "sha256": "ea0a9fd16eec48bf6ea60889708474fb1833e3378cd1cd4dfb58a82efb3e11ee"
+        },
+        {
+          "dest": "api.js",
+          "src": "/public/mount/opt/apps/nn-builder/api.js",
+          "sha256": "b0e46a3a14277982bce9aae12ad92614693699490ebe26fa2b8cd359650696b3"
+        }
+      ],
+      "main": "main.js"
+    },
+    {
+      "id": "agent-arcade",
+      "name": "Agent Arcade",
+      "description": "Watch an AI learn to play Paddle, Worm and Racer: each agent starts knowing nothing and learns from its rewards (deep Q-learning). Its brain is a Neural Network Builder network that you can open, watch and change while it plays. Needs Neural Network Builder.",
+      "version": "1.0.0",
+      "icon": "sports_esports",
+      "category": "AI",
+      "author": "bootstrapper-js",
+      "commandName": "ui.agent-arcade",
+      "files": [
+        {
+          "dest": "main.js",
+          "src": "/public/mount/opt/apps/agent-arcade/main.js",
+          "sha256": "e6a0893c903e2a231114909772f5db04256ae9f479826fe0aff86db532bcea9a"
+        },
+        {
+          "dest": "games.js",
+          "src": "/public/mount/opt/apps/agent-arcade/games.js",
+          "sha256": "64a64378e016e1182b9296856a27d5744936fdda49d3684ab81c049f9a5e1a7f"
+        }
+      ],
+      "main": "main.js"
+    },
+    {
       "id": "markdown-reader",
       "name": "Markdown",
       "description": "Read Markdown files: an outline that follows the scroll, links between documents, code highlighting, GitHub tables, task lists and alerts. Changes on disk show at once.",

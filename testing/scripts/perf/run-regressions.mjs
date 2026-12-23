@@ -63,6 +63,8 @@ const scripts = [
     'testing/scripts/test-pdf-viewer.mjs',
     'testing/scripts/test-fit-on-resize.mjs',
     'testing/scripts/test-spotlight-launch.mjs',
+    'testing/scripts/test-nn-builder.mjs',
+    'testing/scripts/test-nn-api.mjs',
     'testing/scripts/perf/test-boot-loading.mjs',
 ].filter(s => !filter || filter.test(s));
 

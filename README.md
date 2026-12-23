@@ -51,6 +51,16 @@ isolated iframes/windows.
   to and from the virtual FS (see `documentation/apps/remote-machines.md`). It offers the bridge
   (`bridge.mjs`, one file for Node.js 20+) for download on first use.
 - **TOTP Authenticator** – two-factor codes, kept in a passphrase-encrypted vault that locks itself when idle.
+- **Neural Network Builder** – build a network on a canvas from neurons, conv neurons and formulas, give
+  each edge its own learnable function, train it, and plot what any node outputs. Networks can loop
+  (with gates that decide when to stop), small transformers learn text and write it, and data comes
+  from built-in sets, Keras datasets (MNIST, Fashion-MNIST, California housing) or your own CSV,
+  Excel, NumPy, text and image files (install it from App Manager; see
+  `documentation/apps/nn-builder.md`). Other apps can make, train and use its networks through the
+  `nn.api` command, and open them in the builder while they run (see `documentation/api/nn.md`).
+- **Agent Arcade** – Paddle, Worm and Racer, each played by an agent that starts knowing nothing and
+  learns from its rewards. Its brain opens live in Neural Network Builder, where changing the network
+  changes how it goes on learning (needs Neural Network Builder; see `documentation/apps/agent-arcade.md`).
 - **FS / WebRTC tools** – small utility apps under `/opt/apps`.
 
 ## Development
