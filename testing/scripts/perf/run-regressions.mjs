@@ -65,6 +65,7 @@ const scripts = [
     'testing/scripts/test-spotlight-launch.mjs',
     'testing/scripts/test-nn-builder.mjs',
     'testing/scripts/test-nn-api.mjs',
+    'testing/scripts/test-second-guess.mjs',
     'testing/scripts/perf/test-boot-loading.mjs',
 ].filter(s => !filter || filter.test(s));
 

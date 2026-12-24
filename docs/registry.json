@@ -472,7 +472,7 @@
       "id": "nn-builder",
       "name": "Neural Network Builder",
       "description": "Build neural networks neuron by neuron on a canvas: any activation (trainable and SwiGLU included), a learnable function on every edge, conv neurons with visible kernels, formula nodes, and graphs that show each neuron while it learns. Other apps can make and train networks with it too.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "icon": "device_hub",
       "category": "AI",
       "author": "bootstrapper-js",
@@ -486,12 +486,12 @@
         {
           "dest": "core.js",
           "src": "/public/mount/opt/apps/nn-builder/core.js",
-          "sha256": "ea0a9fd16eec48bf6ea60889708474fb1833e3378cd1cd4dfb58a82efb3e11ee"
+          "sha256": "a8cea2ac05e2bb5222e435ec070d99252816c7011feba841b4ad87c562d942fc"
         },
         {
           "dest": "api.js",
           "src": "/public/mount/opt/apps/nn-builder/api.js",
-          "sha256": "b0e46a3a14277982bce9aae12ad92614693699490ebe26fa2b8cd359650696b3"
+          "sha256": "1bbf9c66a55b658a07222139ddd75c3967fc0ac8a1f094907763dae2801f48b7"
         }
       ],
       "main": "main.js"
@@ -515,6 +515,49 @@
           "dest": "games.js",
           "src": "/public/mount/opt/apps/agent-arcade/games.js",
           "sha256": "64a64378e016e1182b9296856a27d5744936fdda49d3684ab81c049f9a5e1a7f"
+        }
+      ],
+      "main": "main.js"
+    },
+    {
+      "id": "second-guess",
+      "name": "Second Guess",
+      "description": "A neon arena shooter against the Oracle, a boss that learns how you move while you play and fires where it thinks you are going. Stay unpredictable. Or let the Pilot fly: a second network that learns to play by itself while the Oracle learns it. Needs Neural Network Builder for both networks; without it, the Oracle guesses in straight lines.",
+      "version": "1.1.0",
+      "icon": "psychology",
+      "category": "Games",
+      "author": "bootstrapper-js",
+      "commandName": "ui.second-guess",
+      "files": [
+        {
+          "dest": "main.js",
+          "src": "/public/mount/opt/apps/second-guess/main.js",
+          "sha256": "08d8e523a92d7b7b7e2b0b439ca12fc5f5b32432917837be497b5f13e85b08c6"
+        },
+        {
+          "dest": "game.js",
+          "src": "/public/mount/opt/apps/second-guess/game.js",
+          "sha256": "46754a1ba88572ae1bb96e6f75b4e8ca2bdbe7f5218b05943e447591175b4fac"
+        },
+        {
+          "dest": "brain.js",
+          "src": "/public/mount/opt/apps/second-guess/brain.js",
+          "sha256": "212a040af2ae2a4f0ecf5fb4792c47916bc3966c214b366530c11a06bb1afa07"
+        },
+        {
+          "dest": "pilot.js",
+          "src": "/public/mount/opt/apps/second-guess/pilot.js",
+          "sha256": "ec17eb03cf610fef6de54de8cd4cb8528e63bec2be1f405725d9da35e5b459c7"
+        },
+        {
+          "dest": "draw.js",
+          "src": "/public/mount/opt/apps/second-guess/draw.js",
+          "sha256": "0207a6b22528fc0431c191020fb8bdf2e3c7d05e1d3e60dc305809b9551fba07"
+        },
+        {
+          "dest": "sound.js",
+          "src": "/public/mount/opt/apps/second-guess/sound.js",
+          "sha256": "f7c7c638062a127607762608d1ba1d3aa644d66bbcf0652106a10cd4ad0118d5"
         }
       ],
       "main": "main.js"

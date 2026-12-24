@@ -61,6 +61,11 @@ isolated iframes/windows.
 - **Agent Arcade** – Paddle, Worm and Racer, each played by an agent that starts knowing nothing and
   learns from its rewards. Its brain opens live in Neural Network Builder, where changing the network
   changes how it goes on learning (needs Neural Network Builder; see `documentation/apps/agent-arcade.md`).
+- **Second Guess** – a neon arena shooter against a boss that learns how you move while you play and
+  fires where it thinks you're going, so you win by staying unpredictable. With Neural Network Builder
+  its guesses come from a network you can open while you play; without it, it guesses in straight lines.
+  Or let the Pilot fly: a second network that learns to play by itself, at up to about 90 seconds of
+  play a second, while the Oracle learns the Pilot (see `documentation/apps/second-guess.md`).
 - **FS / WebRTC tools** – small utility apps under `/opt/apps`.
 
 ## Development

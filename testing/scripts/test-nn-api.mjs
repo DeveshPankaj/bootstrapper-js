@@ -385,6 +385,8 @@ if (arcade) {
   await arcade.locator('[data-mode="train"]').click({ force: true });
   await arcade.locator('[data-action="pause"]').click({ force: true });
 
+  // Its best play on fixed games now (paused, so the brain stays as saved): Load must give it back.
+  const gs = await arc(() => (window.__arcade.running() ? null : window.__arcade.greedy(5)));
   await arcade.locator('[data-action="save-brain"]').click({ force: true });
   try { await chooseInFileDialog(page, '/home/user1/paddle-brain.nn.json'); } catch (e) { check('Save shows the file dialog', false, e.message); }
   await sleep(300);
@@ -398,7 +400,9 @@ if (arcade) {
   try { await chooseInFileDialog(page, '/home/user1/paddle-brain.nn.json'); } catch (e) { check('Load shows the file dialog', false, e.message); }
   await sleep(500);
   const gl = await arc(() => window.__arcade.greedy(5));
-  check('Load brings the saved brain back', digits(await text(arcade, '[data-role="moves"]')) > 20000 && gl > 5, `best play ${gl}`);
+  // greedy() plays the same seeded games, so the brain that comes back plays them as it did when saved
+  // (saved weights are rounded to 6 decimals). How well it had learned by then varies from run to run.
+  check('Load brings the saved brain back', digits(await text(arcade, '[data-role="moves"]')) > 20000 && gs !== null && Math.abs(gl - gs) <= Math.max(1, gs * 0.2), `best play ${gs} when saved, ${gl} loaded`);
 
   await arcade.locator('[data-game="racer"]').click({ force: true });
   await until(() => arc(() => { const s = window.__arcade.slot(); return s && s.id === 'racer'; }));

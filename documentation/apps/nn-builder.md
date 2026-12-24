@@ -24,6 +24,11 @@ default.
   product, max or min), a bias is added, then the activation is applied. With linear edges, sum and
   a bias, this is the usual `φ(Σ wᵢxᵢ + b)`. With spline edges, no bias and a linear activation, it's
   a KAN node.
+- **Dense neurons in one op.** A neuron whose edges are all `linear` from numbers, combined by sum,
+  adds up `Σ wᵢxᵢ` with `weightedSum`: one tape entry for the whole sum instead of a multiply and
+  an add per edge. Plain dense layers train about six times faster (a batch of 32 through a
+  25 → 32 → 9 agent learns in about half a millisecond). The numbers and gradients are exactly the
+  same: `usePlainSums(false)` turns it off, and the unit tests train the examples both ways.
 - **Edge functions:**
 
   | Id | Function |

@@ -675,10 +675,12 @@ function createApi(C, env = {}) {
     if (!j || typeof j !== 'object' || !j.model || typeof j.model !== 'object' || !j.model.schema) throw new Error("This isn't a model an app can use: it has no description of its inputs (save it from an app, or from the builder with table data)");
     return j;
   }
-  function loadModel(app, src) {
+  // opts: maxRows and trainPct for the rows the loaded model will keep (as in create).
+  function loadModel(app, src, opts = {}) {
     const j = readModelFile(src);
     const graph = C.readGraph(j.graph || {});
-    const data = new C.LiveData(j.model.schema, { label: 'App data', source: app });
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const data = new C.LiveData(j.model.schema, { label: 'App data', source: app, trainPct: o.trainPct, maxRows: o.maxRows });
     const agent = j.model.agent && typeof j.model.agent === 'object' ? j.model.agent : null;
     let train = {};
     try { train = trainCfg(null, j.train && typeof j.train === 'object' ? { lr: j.train.lr, batch: j.train.batch, optimizer: j.train.optimizer, clip: j.train.clip, reg: j.train.reg, regRate: j.train.regRate } : {}); } catch (_) { train = {}; }
@@ -734,7 +736,7 @@ function createApi(C, env = {}) {
         return tableModel(app, await env.readTable(path), opts);
       },
       agent: (spec) => makeAgent(app, spec),
-      load: async (src) => loadModel(app, src),
+      load: async (src, opts) => loadModel(app, src, opts),
       models: () => [...models.values()].filter((m) => m.app === app),
     });
   }
@@ -744,7 +746,7 @@ function createApi(C, env = {}) {
     forApp,
     get: (id) => models.get(String(id)) || null,
     all: () => [...models.values()],
-    load: (app, src) => loadModel(text(app, 60) || 'An app', src),
+    load: (app, src, opts) => loadModel(text(app, 60) || 'An app', src, opts),
     Model, Agent,
   };
 }

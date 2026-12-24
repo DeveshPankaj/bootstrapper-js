@@ -10,7 +10,9 @@ Network Builder window while the app keeps using it. What the user changes there
 activation, the learning rate) changes the app's network.
 
 Agent Arcade (`opt/apps/agent-arcade/`, [its page](../apps/agent-arcade.md)) is a complete example:
-three games whose agents learn with `nn.agent`.
+three games whose agents learn with `nn.agent`. Second Guess (`opt/apps/second-guess/`,
+[its page](../apps/second-guess.md)) is a regression one: a model with six outputs, trained with
+sixty `trainOn` steps a second on the player's last five minutes of moves, saved and loaded with `maxRows`.
 
 ## Getting it
 
@@ -75,7 +77,7 @@ Mistakes throw an `Error` whose message can be shown to the user as it is: "The 
 | `readTable(path)` | async: a vfs file as `{ name, columns: [{ name, values }] }` |
 | `fromFile(path, opts)` | async: `table(await readTable(path), opts)` |
 | `agent(spec)` | a new [Agent](#agents) |
-| `load(pathOrObject)` | async: a saved model, or an Agent if an agent was saved |
+| `load(pathOrObject, opts)` | async: a saved model, or an Agent if an agent was saved. `opts`: `maxRows` and `trainPct` for the rows it will keep, as in `create` |
 | `models()` | your app's models that aren't disposed |
 
 ### `create(spec)`
@@ -326,7 +328,8 @@ front if one is already open.
 - `save` needs an absolute path and refuses system folders (`/etc`, `/opt`, …). It creates missing
   folders.
 - `nn.load(path)` gives a Model, or an Agent if an agent was saved. The model belongs to the app that
-  loads it, and has no rows.
+  loads it, and has no rows. Rows aren't saved, so neither is `maxRows`: give it again with
+  `nn.load(path, { maxRows })` if the app adds rows.
 - In the builder, a table network saved with table data (Save or Save As) gets `model.schema` too.
   So a network trained in the builder on a CSV can be loaded by an app, and predicts what the
   builder predicts.
@@ -361,3 +364,5 @@ front if one is already open.
   - Saving and loading, and a builder table network used by an app.
   - Tables from a CSV (`fromFile`) and an Excel workbook (`readTable`).
   - Agent Arcade.
+- `testing/unit/second-guess.test.ts` and `testing/scripts/test-second-guess.mjs`: Second Guess, a
+  regression model trained while a game runs.

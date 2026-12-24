@@ -122,6 +122,25 @@ describe('autodiff', () => {
         Array.from(z.data as Float64Array).forEach((v, i) => expect(z.grad[i]).toBeCloseTo(s(v) * (1 - s(v)), 12))
     })
 
+    it("adds up a neuron's w·x edges in one op exactly as mul and add do, gradients included", () => {
+        const rnd = C.rngFrom(4), B = 5, n = 7
+        const t = (d: number[]) => { const x = C.tensor(d); x.rg = true; return x }
+        const xs = Array.from({ length: n }, () => Array.from({ length: B }, () => rnd.normal()))
+        const ws = Array.from({ length: n }, () => [rnd.normal()])
+        const up = Array.from({ length: B }, (_, i) => (i % 3) - 0.7)
+        const run = (f: (a: any[], b: any[]) => any) => {
+            const a = xs.map(t), b = ws.map(t)
+            const { value, tape } = C.record(() => f(a, b))
+            const { value: loss, tape: t2 } = C.record(() => C.sumAll(C.mul(value, C.tensor(up))))
+            C.backward(loss, [...tape, ...t2])
+            return { out: [...value.data], gx: a.map((x) => [...x.grad]), gw: b.map((w) => [...w.grad]) }
+        }
+        const fused = run((a, b) => C.weightedSum(a, b))
+        const plain = run((a, b) => a.map((x, i) => C.mul(x, b[i])).reduce((s, v) => C.add(s, v)))
+        expect(fused).toEqual(plain)
+        expect(C.weightedSum([C.tensor([1, 2]), C.tensor([3])], [C.scalar(1), C.scalar(2)])).toBe(null)
+    })
+
     it('gets every edge function right', () => {
         const P: Record<string, string[]> = { linear: ['w'], affine: ['w', 'b'], poly: ['c1', 'c2', 'c3'], sine: ['a', 'w', 'p'], rbf: ['a', 'mu', 's'], spline: ['c'] }
         for (const [fn, names] of Object.entries(P)) {
@@ -246,7 +265,7 @@ describe('datasets', () => {
         // the reverse puzzle only scores the answer
         const r = C.makeData({ problem: 'text', dataset: 'reverse' })
         const rb = C.batchOf(r, [0])
-        expect(Array.from(rb.targets).filter((t: number) => t >= 0).length).toBe(5)
+        expect(Array.from<number>(rb.targets).filter(t => t >= 0).length).toBe(5)
         expect(() => C.makeData({ problem: 'text', dataset: 'file' }, { text: 'too short' })).toThrow(/too short/)
     })
 
@@ -293,6 +312,23 @@ describe('compiling and training', () => {
         trains(local.find((t: any) => t.id === 'reverse'), 300, 0.1, 0.95)
         trains(local.find((t: any) => t.id === 'tiny-gpt'), 200, 0.6, 0.4)
     }, 120000)
+
+    it("trains exactly the same whether a neuron's w·x edges are added in one op or edge by edge", () => {
+        const train = (id: string, plain: boolean) => {
+            C.usePlainSums(plain)
+            try {
+                const built = C.buildTemplate(id)
+                const data = C.makeData({ ...built.data, seed: 7 })
+                const net = C.compile(built.graph, data, C.rngFrom(3))
+                const trainer = new C.Trainer(1), losses: number[] = []
+                for (let i = 0; i < 40; i++) losses.push(trainer.step(net, data, built.train))
+                const params = [...built.graph.nodes, ...built.graph.edges].map((o: any) => Object.entries(o.params || {}).map(([k, r]: any) => [k, [...r.data]]))
+                const res = net.run(C.batchOf(data, data.test.slice(0, 8)), { loss: true })
+                return { losses, params, out: [...res.outs.get(net.output).data], test: res.loss.data[0] }
+            } finally { C.usePlainSums(true) }
+        }
+        for (const id of ['mlp-circle', 'learnable-acts', 'swiglu', 'loop-gate', 'two-lines', 'mixed-edges', 'kan']) expect(train(id, true), id).toEqual(train(id, false))
+    })
 
     it('learns m and b of y = m·x + b', () => {
         const built = C.buildTemplate('line')
@@ -603,13 +639,13 @@ describe('file parsers', () => {
         expect(f4.shape).toEqual([2, 3])
         expect(Array.from(f4.data)).toEqual([0.5, 1, 1.5, 2, 2.5, 3])
         expect(Array.from(C.parseNPY(makeNpy('|u1', [3], Uint8Array.from([1, 2, 255]))).data)).toEqual([1, 2, 255])
-        expect(Array.from(C.parseNPY(makeNpy('<i8', [2], BigInt64Array.from([-3n, 7n]))).data)).toEqual([-3, 7])
+        expect(Array.from(C.parseNPY(makeNpy('<i8', [2], BigInt64Array.from([BigInt(-3), BigInt(7)]))).data)).toEqual([-3, 7])
         expect(Array.from(C.parseNPY(makeNpy('<i2', [2], Int16Array.from([-300, 300]))).data)).toEqual([-300, 300])
         expect(() => C.parseNPY(makeNpy('<c16', [1], new Float64Array(2)))).toThrow(/not supported/)
         expect(() => C.parseNPY(new Uint8Array(20))).toThrow(/isn't a NumPy array/)
         // images 0–1, with a test part
         const x = C.parseNPY(makeNpy('<f8', [2, 2, 2], Float64Array.from([0, 0.5, 1, 0.25, 1, 1, 0, 0])))
-        const y = C.parseNPY(makeNpy('<i8', [2], BigInt64Array.from([1n, 0n])))
+        const y = C.parseNPY(makeNpy('<i8', [2], BigInt64Array.from([BigInt(1), BigInt(0)])))
         const img = C.imagesFromNpz({ x_train: x, y_train: y, x_test: x, y_test: y }, 'tiny')
         expect([img.H, img.W, img.train.n, img.test.n]).toEqual([2, 2, 2, 2])
         expect(Array.from(img.train.x)).toEqual([0, 128, 255, 64, 255, 255, 0, 0])

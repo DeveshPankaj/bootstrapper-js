@@ -196,6 +196,38 @@ function rowReduce(x, mode) {
   });
 }
 
+// Σᵢ xᵢ·wᵢ for numbers xᵢ (all [B]) and weights wᵢ ([1]): a neuron whose edges are all w·x, in one
+// op. It gives exactly what mul on each edge and add over them give (the same products, added in
+// the same order, and the same gradients, accumulated in the same order), without a tensor per
+// edge, so dense networks train several times faster. null when the sizes differ (the caller then
+// takes the general way).
+let PLAIN_SUMS = true;
+// Tests turn it off (false) to check that a network trains exactly the same the general way.
+const usePlainSums = (on) => { PLAIN_SUMS = on !== false; };
+function weightedSum(xs, ws) {
+  const n = xs.length, B = xs[0].size;
+  for (let i = 0; i < n; i++) if (xs[i].size !== B || ws[i].size !== 1) return null;
+  const out = new Float64Array(B);
+  for (let i = 0; i < n; i++) {
+    const X = xs[i].data, w = ws[i].data[0];
+    if (i === 0) for (let b = 0; b < B; b++) out[b] = X[b] * w;
+    else for (let b = 0; b < B; b++) out[b] += X[b] * w;
+  }
+  return result(out, xs[0].shape, [...xs, ...ws], (g) => {
+    for (let i = n - 1; i >= 0; i--) {
+      const x = xs[i], W = ws[i], X = x.data, w = W.data[0];
+      const gx = x.rg ? gradOf(x) : null, gw = W.rg ? gradOf(W) : null;
+      if (!gx && !gw) continue;
+      for (let b = 0; b < B; b++) {
+        const gb = g[b];
+        if (gb === 0) continue;
+        if (gx && w === w) gx[b] += gb * w;
+        if (gw && X[b] === X[b]) gw[0] += gb * X[b];
+      }
+    }
+  });
+}
+
 // [B, H, W] · [H, W] → [B]: a weight for every pixel (an edge from a map into a neuron).
 function dotMap(x, w) {
   const B = x.shape[0], m = w.size;
@@ -2152,6 +2184,18 @@ function compile(graph, data, rng) {
     return r;
   };
 
+  // Whether a neuron adds up plain w·x edges from numbers (weightedSum does those in one op).
+  const plain = new Map();
+  const plainSum = (id, c, inc) => {
+    let v = plain.get(id);
+    if (v === undefined) {
+      v = inc.length > 0 && !['mean', 'product', 'max', 'min'].includes(c.agg)
+        && inc.every((e) => (e.fn || 'linear') === 'linear' && info.get(e.from).kind === 'num');
+      plain.set(id, v);
+    }
+    return v;
+  };
+
   // One node's value from its input values xs.
   const evalNode = (id, xs, batch, res, opts) => {
     const n = byId.get(id), inf = info.get(id), c = n.cfg, inc = ins.get(id);
@@ -2159,8 +2203,8 @@ function compile(graph, data, rng) {
       case 'input': return batch.feature(c.feature);
       case 'neuron': {
         const a = ACT[c.act] || ACT.linear, me = P(id);
-        const terms = inc.map((e, i) => edgeApply(e.fn || 'linear', xs[i], P(e.id, e.fn === 'formula' ? 'f.' : ''), formulas.get(e.id), info.get(e.from).kind === 'map'));
-        let z = aggregate(terms, c.agg);
+        let z = PLAIN_SUMS && plainSum(id, c, inc) ? weightedSum(xs, inc.map((e) => P(e.id).w)) : null;
+        if (!z) z = aggregate(inc.map((e, i) => edgeApply(e.fn || 'linear', xs[i], P(e.id, e.fn === 'formula' ? 'f.' : ''), formulas.get(e.id), info.get(e.from).kind === 'map')), c.agg);
         if (me.b) z = add(z, me.b);
         if (a.gate) {
           let g = inc.length ? inc.map((e, i) => (info.get(e.from).kind === 'map' ? dotMap(xs[i], P(e.id).v) : mul(xs[i], P(e.id).v))).reduce((s, t) => add(s, t)) : scalar(0);
@@ -3190,7 +3234,7 @@ function blankGraph(data) {
 // `exports`, not `module.exports =`: execString hands a script `module` and `exports` as one object.
 Object.assign(exports, {
   rngFrom, Tensor, tensor, scalar, record, backward, add, sub, mul, div, pow, max2, min2, neg, F,
-  sumAll, rowReduce, dotMap, conv2d, pool2, spline, splineKnots, mse, bceLogits, softmaxCE, softmaxProbs,
+  sumAll, rowReduce, weightedSum, usePlainSums, dotMap, conv2d, pool2, spline, splineKnots, mse, bceLogits, softmaxCE, softmaxProbs,
   hardStep, linearLast, layerNorm, attend, embedTokens, sinusoid, softmaxLast, seqCE,
   parseFormula, evalFormula, FORMULA_FNS, FORMULA_INPUTS, ACTIVATIONS, ACT, activate, EDGE_FNS, EDGE_FN, edgeApply,
   AGGREGATES, NODE_TYPES, COMPUTE, edgeRole, MAX_PASSES, DEFAULT_PASSES, PROBLEMS, PROBLEM, DATASETS, REMOTE, FEATURES, FEATURE, DOMAIN, IMG, CONTEXTS,

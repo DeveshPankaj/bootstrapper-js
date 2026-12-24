@@ -261,7 +261,7 @@ describe('nn.api models', () => {
     })
 
     it('a table becomes a model that encodes raw rows, categories included', async () => {
-        const rng = C.rngFrom(4), rows = []
+        const rng = C.rngFrom(4), rows: { area: number, city: string, price: number }[] = []
         for (let i = 0; i < 300; i++) { const area = 40 + rng() * 160, city = ['north', 'south'][i % 2]; rows.push({ area, city, price: 1000 * area + (city === 'north' ? 30000 : 0) }) }
         const nn = makeApi().forApp('Test')
         const t = nn.table(rows, { target: 'price', hidden: [8], seed: 2 })
@@ -289,6 +289,11 @@ describe('nn.api models', () => {
         await expect(m.save('relative.json')).rejects.toThrow(/absolute path/)
         await expect(nn.load({ format: 'nn-builder', graph: { nodes: [], edges: [] } })).rejects.toThrow(/no description of its inputs/)
         const json = m.toJSON()
+        // opts: how many rows the loaded model keeps (the oldest go first)
+        const kept = await nn.load(json, { maxRows: 3 })
+        for (let i = 0; i < 5; i++) kept.add({ a: i, kind: 'p' }, i % 2 ? 'hi' : 'lo')
+        expect(kept.rows).toBe(3)
+        expect((await nn.load(json)).rows).toBe(0)
         json.model.schema.columns = 'nope'
         await expect(nn.load(json)).rejects.toThrow(/at least one input/)
     })
