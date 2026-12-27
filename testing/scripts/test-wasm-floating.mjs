@@ -1,6 +1,7 @@
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
 
-const SCREENSHOTS = '/Users/pankajdevesh/Desktop/Gitea-Workspaces/bootstrapper-js/testing/screenshots';
+const SCREENSHOTS = fileURLToPath(new URL('../screenshots', import.meta.url));
 
 const browser = await chromium.launch({
   headless: false,

@@ -1,9 +1,9 @@
 import { chromium } from 'playwright';
 import { writeFileSync } from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 
-const SCRATCHPAD = '/private/tmp/claude-501/-Users-pankajdevesh-Desktop-Gitea-Workspaces-bootstrapper-js/c0cedca3-4725-445d-be45-549cc7b04f40/scratchpad';
-const SCREENSHOTS = '/Users/pankajdevesh/Desktop/Gitea-Workspaces/bootstrapper-js/testing/screenshots';
+const SCREENSHOTS = fileURLToPath(new URL('../screenshots', import.meta.url));
 
 const browser = await chromium.launch({
   headless: false,

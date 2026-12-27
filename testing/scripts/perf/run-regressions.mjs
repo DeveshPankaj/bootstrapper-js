@@ -3,13 +3,34 @@
 // app tests and the boot-loading test. Prints one line per script and the failures' tails.
 // Usage: node testing/scripts/perf/run-regressions.mjs [port=8090] [--jobs 3] [filter]
 //        (serve docs/ first: node testing/scripts/perf/static-server.mjs 8090)
+//        node testing/scripts/perf/run-regressions.mjs --scrub   (cleans an existing results file)
+// The results file is committed, so local folders in it are written as <repo>, <tmp> and ~.
 import { spawn } from 'node:child_process';
-import { readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const RESULTS = join(ROOT, 'testing/scripts/perf/results/regressions.json');
+
+// Each folder as a path and as a file:// URL, longest first: the repo sits inside the home
+// folder, and macOS's temp folder is also reached as /private/var/folders/….
+const real = p => { try { return realpathSync(p); } catch { return p; } };
+const SHARED = new Set(['/', '/tmp', '/var/tmp', '/private/tmp']);
+const LOCAL = [[ROOT, '<repo>'], [real(ROOT), '<repo>'], [tmpdir(), '<tmp>'], [real(tmpdir()), '<tmp>'], [homedir(), '~']]
+    .filter(([p]) => p && !SHARED.has(p))
+    .flatMap(([p, label]) => [[pathToFileURL(p).href, label], [p, label]])
+    .sort((a, b) => b[0].length - a[0].length);
+const scrub = text => LOCAL.reduce((t, [p, label]) => t.split(p).join(label), text);
+
 const args = process.argv.slice(2);
+if (args.includes('--scrub')) {
+    const old = JSON.parse(readFileSync(RESULTS, 'utf8'));
+    writeFileSync(RESULTS, JSON.stringify(old.map(r => ({ ...r, out: scrub(r.out) })), null, 1));
+    console.log(`Scrubbed ${RESULTS.slice(ROOT.length + 1)}`);
+    process.exit(0);
+}
 const jobsAt = args.indexOf('--jobs');
 const jobs = jobsAt >= 0 ? Number(args.splice(jobsAt, 2)[1]) : 3;
 const port = /^\d+$/.test(args[0] || '') ? args.shift() : '8090';
@@ -108,8 +129,8 @@ for (const r of failed) {
     const lines = r.out.trim().split('\n');
     console.log(lines.filter(l => /FAIL|Error|error|timed out/.test(l)).slice(0, 12).join('\n') || lines.slice(-12).join('\n'));
 }
-mkdirSync(join(ROOT, 'testing/scripts/perf/results'), { recursive: true });
-writeFileSync(join(ROOT, 'testing/scripts/perf/results/regressions.json'),
-    JSON.stringify(results.map(({ script, code, ms, out }) => ({ script, code, ms, out })), null, 1));
+mkdirSync(dirname(RESULTS), { recursive: true });
+writeFileSync(RESULTS,
+    JSON.stringify(results.map(({ script, code, ms, out }) => ({ script, code, ms, out: scrub(out) })), null, 1));
 console.log(`\n${results.length - failed.length}/${results.length} scripts passed`);
 process.exit(failed.length ? 1 : 0);
