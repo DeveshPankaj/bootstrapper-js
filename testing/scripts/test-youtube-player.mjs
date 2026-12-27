@@ -251,6 +251,39 @@ try {
     const look = await app().evaluate(() => ({ attr: document.documentElement.getAttribute('data-appearance'), text: getComputedStyle(document.querySelector('.head h2')).color, bg: getComputedStyle(document.body).backgroundColor }));
     check('follows light mode (transparent page, dark text)', look.attr === 'light' && lum(look.text) < 0.35 && look.bg === 'rgba(0, 0, 0, 0)', look);
     await page.screenshot({ path: `${OUT}/youtube-player-light.png` });
+
+    // ── Sidebar and Expand ──
+    const layout = () => app().evaluate(() => {
+        const r = (s) => document.querySelector(s).getBoundingClientRect();
+        const vis = (s) => getComputedStyle(document.querySelector(s)).display !== 'none';
+        return { side: vis('.side'), tracks: vis('#tracks'), bar: vis('.bar'), now: vis('.now'), expanded: document.getElementById('app').classList.contains('expanded'),
+            player: r('.player'), now_: r('.now'), w: innerWidth, h: innerHeight, sidePressed: document.getElementById('side-btn').getAttribute('aria-pressed') };
+    });
+    await app().click('#side-btn', { force: true });
+    let L = await layout();
+    lib = await vfsJSON(`${DATA}/playlists.json`);
+    check('the sidebar can be hidden (and that is saved)', !L.side && L.sidePressed === 'true' && lib.hideSide === true, { side: L.side, saved: lib.hideSide });
+    await app().click('#side-btn', { force: true });
+    L = await layout();
+    check('…and shown again', L.side && (await vfsJSON(`${DATA}/playlists.json`)).hideSide === false);
+    await app().click('#expand-btn', { force: true });
+    L = await layout();
+    check('Expand: the video fills the window above the controls', L.expanded && !L.side && !L.tracks && !L.bar && L.now && Math.abs(L.player.width - L.w) <= 1 && Math.abs(L.player.bottom - L.now_.top) <= 1 && L.player.top <= 1 && Math.abs(L.now_.bottom - L.h) <= 1, L);
+    await page.screenshot({ path: `${OUT}/youtube-player-expanded-light.png` });
+    await app().locator('.now-title').click({ force: true });
+    await page.keyboard.press('Escape');
+    check('Esc goes back', !(await layout()).expanded);
+    await page.keyboard.press('f');
+    check('F expands', (await layout()).expanded);
+    await page.keyboard.press('d');
+    await sleep(200);
+    const sheetOpen = await app().evaluate(() => !document.getElementById('dl-sheet').hidden);
+    await page.keyboard.press('Escape');
+    await sleep(100);
+    const afterEsc = await layout();
+    check('Esc closes the download panel first, and stays expanded', sheetOpen && afterEsc.expanded && (await app().evaluate(() => document.getElementById('dl-sheet').hidden)), { sheetOpen, expanded: afterEsc.expanded });
+    await page.keyboard.press('Escape');
+    check('a second Esc goes back', !(await layout()).expanded);
     await setMode('dark');
 
     check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));

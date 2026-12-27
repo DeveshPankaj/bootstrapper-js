@@ -68,6 +68,8 @@ const scripts = [
     'testing/scripts/test-nn-api.mjs',
     'testing/scripts/test-second-guess.mjs',
     'testing/scripts/test-esp-workbench.mjs',
+    'testing/scripts/test-anova.mjs',
+    'testing/scripts/test-media-player.mjs',
     'testing/scripts/test-youtube-player-downloads.mjs',
     'testing/scripts/perf/test-boot-loading.mjs',
 ].filter(s => !filter || filter.test(s));

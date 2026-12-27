@@ -1052,7 +1052,7 @@
     "path": "/opt/apps/audio-player/app.json",
     "file": "/opt/apps/audio-player/app.json",
     "force_reload": true,
-    "sha256": "13038fdbe2bb0bcfb3250ee6080a27b7c0e84c6f920fd798555e7f2c6a889801",
+    "sha256": "b9581c2bff11f223b79a03c27989daae4f8eddbd4fb853557a4bf98150a99ce9",
     "when": "background",
     "app": "audio-player"
   },
@@ -1060,7 +1060,7 @@
     "path": "/opt/apps/audio-player/player.html",
     "file": "/opt/apps/audio-player/player.html",
     "force_reload": true,
-    "sha256": "7d0c6cf6a1e95c9c4829a144d56c2d166cc946f3a1150dcdce5b3eb95de29de2",
+    "sha256": "47ffa7d92d48dd9282b43aa6942519e49f53bd66518e97c0c1bce40be4b43678",
     "when": "background",
     "app": "audio-player"
   },

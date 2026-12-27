@@ -238,6 +238,17 @@
   .dl-row.compact { padding: 6px 4px 6px 12px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); cursor: default; }
   .dl-row.compact .title { -webkit-line-clamp: 1; }
 
+  /* Sidebar hidden (the button left of Previous); Expand: the video takes the whole window above a
+     slim row of controls (F, Esc). The embed is YouTube's own frame, which passes no mouse moves
+     out, so the row stays instead of fading. */
+  #app.no-side, #app.expanded { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  #app.no-side .side, #app.expanded .side { display: none; }
+  #app.expanded .main > :not(.stage):not(.now) { display: none; }
+  #app.expanded .stage { flex: 1; min-height: 0; padding: 0; }
+  #app.expanded .player { width: 100%; height: 100%; max-width: none; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+  #app.expanded .now { padding: 6px 10px; border-top: 1px solid var(--vs-separator); }
+  #app.expanded #side-btn { display: none; }
+
   /* Narrow windows: the playlists become a strip above the player. */
   @media (max-width: 640px) {
     #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -283,6 +294,7 @@
     </div>
 
     <div class="now">
+      <button class="icon-btn" id="side-btn" type="button" title="Hide the sidebar" aria-label="Hide the sidebar" aria-pressed="false" data-icon="sidebar"></button>
       <button class="icon-btn" id="prev-btn" type="button" title="Previous (Shift+P)" aria-label="Previous" data-icon="prev"></button>
       <button class="icon-btn play" id="toggle-btn" type="button" title="Play (Space)" aria-label="Play"></button>
       <button class="icon-btn" id="next-btn" type="button" title="Next (Shift+N)" aria-label="Next" data-icon="next"></button>
@@ -292,6 +304,7 @@
       <button class="icon-btn" id="dl-btn" type="button" title="Download (D)" aria-label="Download" aria-haspopup="dialog" aria-expanded="false" aria-controls="dl-sheet" data-icon="download"></button>
       <button class="icon-btn" id="save-btn" type="button" title="Save to playlist" aria-label="Save to playlist" data-icon="playlist_add"></button>
       <button class="icon-btn" id="yt-btn" type="button" title="Watch on YouTube" aria-label="Watch on YouTube" data-icon="open_in_new"></button>
+      <button class="icon-btn" id="expand-btn" type="button" title="Expand the video (F)" aria-label="Expand the video" aria-pressed="false" data-icon="expand"></button>
     </div>
 
     <div class="bar">
@@ -346,6 +359,9 @@
     edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
     playlist_add: 'M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z',
     open_in_new: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z',
+    sidebar: 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5zm2 0v14h4V5H5zm6 0v14h8V5h-8z',
+    expand: 'M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z',
+    collapse: 'M22 3.41 16.71 8.7 20 12h-8V4l3.29 3.29L20.59 2 22 3.41zM3.41 22l5.29-5.29L12 20v-8H4l3.29 3.29L2 20.59 3.41 22z',
     video: 'M10 8.64v6.72L15.27 12z M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z',
     download: 'M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z',
     folder: 'M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
@@ -476,7 +492,7 @@
     return out;
   }
   function cleanLibrary(raw) {
-    const lib = { playlists: [], lastPlaylist: null, shuffle: false, repeat: false };
+    const lib = { playlists: [], lastPlaylist: null, shuffle: false, repeat: false, hideSide: false };
     if (!raw || typeof raw !== 'object') return lib;
     const seen = new Set();
     for (const p of Array.isArray(raw.playlists) ? raw.playlists : []) {
@@ -497,6 +513,7 @@
     lib.lastPlaylist = lib.playlists.some((p) => p.id === raw.lastPlaylist) ? raw.lastPlaylist : null;
     lib.shuffle = raw.shuffle === true;
     lib.repeat = raw.repeat === true;
+    lib.hideSide = raw.hideSide === true;
     return lib;
   }
 
@@ -567,6 +584,8 @@
     lastPlaylist: library.lastPlaylist,
     shuffle: library.shuffle,
     repeat: library.repeat,
+    hideSide: library.hideSide,
+    expanded: false,
     view: library.lastPlaylist || 'history', // 'history' | a playlist id
     playing: null,          // { videoId, playlistId, listId } — listId when playing from a playlist
     nowVideo: null,         // the video the player says it's on (a YouTube playlist moves on by itself)
@@ -591,7 +610,7 @@
   const titleOf = (id) => (knownTitle(id) || {}).title || '';
 
   const saveHistory = () => writeJSON(HISTORY_PATH, state.history);
-  const saveLibrary = () => writeJSON(LIBRARY_PATH, { version: 1, playlists: state.playlists, lastPlaylist: state.lastPlaylist, shuffle: state.shuffle, repeat: state.repeat });
+  const saveLibrary = () => writeJSON(LIBRARY_PATH, { version: 1, playlists: state.playlists, lastPlaylist: state.lastPlaylist, shuffle: state.shuffle, repeat: state.repeat, hideSide: state.hideSide });
 
   // ── Messages ───────────────────────────────────────────────
   function showError(msg, action) {
@@ -1645,6 +1664,7 @@
   // Esc closes the panel (wherever the focus is in this window); so does a click anywhere else in it.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !dl.open) return;
+    e.preventDefault();
     const inside = sheet.contains(document.activeElement);
     closeSheet();
     if (inside) dlBtn.focus();
@@ -1700,6 +1720,25 @@
   saveBtn.addEventListener('click', () => state.playing && saveToPlaylist(state.playing.videoId));
   ytBtn.addEventListener('click', () => state.playing && openOnYouTube(state.playing.videoId, state.playing.playlistId));
 
+  // The sidebar (kept in playlists.json) and Expand (for this window only).
+  const appEl = $('app'), sideBtn = $('side-btn'), expandBtn = $('expand-btn');
+  function renderLayout() {
+    appEl.classList.toggle('no-side', state.hideSide);
+    appEl.classList.toggle('expanded', state.expanded);
+    const side = state.hideSide ? 'Show the sidebar' : 'Hide the sidebar';
+    sideBtn.title = side;
+    sideBtn.setAttribute('aria-label', side);
+    sideBtn.setAttribute('aria-pressed', String(state.hideSide));
+    expandBtn.title = state.expanded ? 'Back to the library (Esc)' : 'Expand the video (F)';
+    expandBtn.setAttribute('aria-label', state.expanded ? 'Back to the library' : 'Expand the video');
+    expandBtn.setAttribute('aria-pressed', String(state.expanded));
+    expandBtn.replaceChildren(icon(state.expanded ? 'collapse' : 'expand'));
+  }
+  function setExpanded(on) { state.expanded = on; renderLayout(); }
+  sideBtn.addEventListener('click', () => { state.hideSide = !state.hideSide; saveLibrary(); renderLayout(); });
+  expandBtn.addEventListener('click', () => setExpanded(!state.expanded));
+  renderLayout();
+
   document.addEventListener('keydown', (e) => {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -1709,6 +1748,8 @@
     else if (e.key === 'P' && e.shiftKey) step(-1, false);
     else if (e.key === '/') { e.preventDefault(); input.focus(); }
     else if (e.key === 'd' && (dl.open || downloadTarget())) { e.preventDefault(); toggleSheet(); }
+    else if (e.key === 'f') { e.preventDefault(); setExpanded(!state.expanded); }
+    else if (e.key === 'Escape' && state.expanded && !e.defaultPrevented) { e.preventDefault(); setExpanded(false); }
   });
 
   // Test/introspection hook, mirroring window.__terminalApp elsewhere in this

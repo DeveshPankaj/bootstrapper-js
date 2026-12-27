@@ -520,6 +520,49 @@
       "main": "main.js"
     },
     {
+      "id": "anova",
+      "name": "ANOVA",
+      "description": "Analysis of variance for research papers: one-way, two-way and repeated-measures ANOVA from CSV, Excel or ODS files, with assumption checks, post hoc tests and a report (APA results, charts, every formula with your numbers, and a citation of the data with its SHA-256).",
+      "version": "1.0.0",
+      "icon": "query_stats",
+      "category": "Data",
+      "author": "bootstrapper-js",
+      "commandName": "ui.anova",
+      "files": [
+        {
+          "dest": "main.js",
+          "src": "/public/mount/opt/apps/anova/main.js",
+          "sha256": "213bd384de82c685dbffbdaa5722d482c9971c10668114fa7bc10e0fda734b30"
+        },
+        {
+          "dest": "stats.js",
+          "src": "/public/mount/opt/apps/anova/stats.js",
+          "sha256": "a7cd8314b92e229e1e45b42e5b7bdd79876ad07fde6922ea19ccda8a9a462674"
+        },
+        {
+          "dest": "table.js",
+          "src": "/public/mount/opt/apps/anova/table.js",
+          "sha256": "fe18071bbb4db7eaf27f8ecf064de88b73c8aa6ab2e577179d6fc4eacc3bc528"
+        },
+        {
+          "dest": "analysis.js",
+          "src": "/public/mount/opt/apps/anova/analysis.js",
+          "sha256": "fcc67607c320a208db05de2412d07b808b29ddcd83ea0c1155e81e12415579a4"
+        },
+        {
+          "dest": "report.js",
+          "src": "/public/mount/opt/apps/anova/report.js",
+          "sha256": "d9741195e13b25d98d5de0d8ccb733c760f906e62fe5df7b0a98279458e470fe"
+        },
+        {
+          "dest": "samples.js",
+          "src": "/public/mount/opt/apps/anova/samples.js",
+          "sha256": "a27e9dc2a588a484ba1a6e056875fa35f1a35c503d938dd7a58ff6ae05f405cd"
+        }
+      ],
+      "main": "main.js"
+    },
+    {
       "id": "second-guess",
       "name": "Second Guess",
       "description": "A neon arena shooter against the Oracle, a boss that learns how you move while you play and fires where it thinks you are going. Stay unpredictable. Or let the Pilot fly: a second network that learns to play by itself while the Oracle learns it. Needs Neural Network Builder for both networks; without it, the Oracle guesses in straight lines.",
@@ -717,7 +760,7 @@
       "id": "youtube-player",
       "name": "YouTube Player",
       "description": "Watch YouTube links and build your own playlists (play all, shuffle, repeat, auto-advance, recently played), and download what you play: pick a quality (up to 4K, or the audio as m4a or MP3) and it lands in Files or on this computer. yt-dlp and ffmpeg run in the browser; a tiny relay you run on this computer (ytdl-proxy.mjs, offered in the app) passes the requests to YouTube, and only to YouTube. Downloading needs Chrome or Edge 137+. Download only videos you have the right to keep.",
-      "version": "3.0.0",
+      "version": "3.1.0",
       "icon": "smart_display",
       "category": "Media",
       "author": "bootstrapper-js",
@@ -731,7 +774,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/youtube-player/main.html",
-          "sha256": "7904df02431da58d6a786bfa13bea89786002373e6a7ec4ca8910fb14d6958d6"
+          "sha256": "4849e3be832d66176ea1ed89476a58dda69c28c8e997d522338aa46525f0fe1a"
         },
         {
           "dest": "downloads.js",
@@ -1045,7 +1088,7 @@
       "id": "audio-player",
       "name": "Audio Player",
       "description": "Music player for audio files stored in the VFS. Supports MP3, WAV, OGG, FLAC, M4A, AAC, and Opus. Playlist, shuffle, repeat, and seek controls.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "icon": "music_note",
       "category": "Media",
       "author": "bootstrapper-js",
@@ -1059,7 +1102,7 @@
         {
           "dest": "player.html",
           "src": "/public/mount/opt/apps/audio-player/player.html",
-          "sha256": "7d0c6cf6a1e95c9c4829a144d56c2d166cc946f3a1150dcdce5b3eb95de29de2"
+          "sha256": "47ffa7d92d48dd9282b43aa6942519e49f53bd66518e97c0c1bce40be4b43678"
         }
       ],
       "main": "main.js"

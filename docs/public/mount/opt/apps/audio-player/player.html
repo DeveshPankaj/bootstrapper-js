@@ -105,9 +105,18 @@
   /* Progress */
   .progress-wrap { width: 100%; max-width: 340px; }
   .time-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: .35rem; }
-  .seek-bar { -webkit-appearance: none; appearance: none; width: 100%; height: 4px; border-radius: 2px; background: var(--vs-track); outline: none; cursor: pointer; }
-  .seek-bar::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); cursor: pointer; }
-  .seek-bar::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; }
+  /* Sliders: the track is the input's background (filled up to --p), the thumb is centred on it.
+     A styled WebKit thumb sits at the top of the track unless it's pulled up by half the
+     difference: margin-top = (track - thumb) / 2. */
+  .seek-bar, .vol-bar {
+    -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 4px; margin: 0; border-radius: 2px; outline: none; cursor: pointer;
+    background: linear-gradient(to right, var(--accent) var(--p, 0%), var(--vs-track) var(--p, 0%));
+  }
+  .seek-bar::-webkit-slider-runnable-track, .vol-bar::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: transparent; }
+  .seek-bar::-webkit-slider-thumb, .vol-bar::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: pointer; }
+  .seek-bar::-moz-range-track, .vol-bar::-moz-range-track { height: 4px; border-radius: 2px; background: transparent; }
+  .seek-bar::-moz-range-thumb, .vol-bar::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: pointer; }
+  .seek-bar:focus-visible, .vol-bar:focus-visible { box-shadow: 0 0 0 3px var(--vs-fill-3); }
 
   /* Controls */
   .controls { display: flex; align-items: center; gap: 1.2rem; }
@@ -118,9 +127,35 @@
   .ctrl-btn.active { color: var(--accent); }
 
   /* Volume */
+  /* Bottom row: sidebar toggle · volume · expand */
   .volume-row { display: flex; align-items: center; gap: .6rem; color: var(--muted); }
-  .vol-bar { -webkit-appearance: none; appearance: none; width: 90px; height: 3px; border-radius: 2px; background: var(--vs-track); outline: none; cursor: pointer; }
-  .vol-bar::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); cursor: pointer; }
+  .vol-bar { width: 90px; }
+  .vol-bar::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; }
+  .vol-bar::-moz-range-thumb { width: 12px; height: 12px; }
+  .ctrl-btn.sm { padding: .3rem; }
+  #btnExpand { display: none; }
+  .player-right.video-mode #btnExpand { display: flex; }
+
+  /* Sidebar hidden */
+  body.no-playlist .playlist { display: none; }
+
+  /* Expanded: the video takes the whole window; the controls float over its bottom edge and fade
+     out while the mouse rests (body.idle). */
+  body.expanded .playlist { display: none; }
+  body.expanded .player-right.video-mode { position: relative; }
+  body.expanded .player-right.video-mode .player-main {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 2.5rem 1.5rem 1rem;
+    background: linear-gradient(to bottom, transparent, rgba(0,0,0,.72));
+    transition: opacity .3s var(--vs-ease);
+    --vs-text: #fff; --vs-text-2: rgba(255,255,255,.78); --vs-strong: #fff; --vs-on-strong: #1c1c1e; --vs-track: rgba(255,255,255,.3); --vs-fill-2: rgba(255,255,255,.16); --vs-fill-3: rgba(255,255,255,.3);
+    --text: var(--vs-text); --muted: var(--vs-text-2); --accent: var(--vs-strong); --hover: var(--vs-fill-2);
+  }
+  body.expanded .player-right.video-mode .progress-wrap { max-width: none; }
+  body.expanded .player-right.video-mode .player-main > .track-info { display: block; max-width: none; text-align: left; align-self: stretch; }
+  body.expanded .player-right.video-mode .track-dir { display: none; }
+  body.expanded.idle .player-main { opacity: 0; pointer-events: none; }
+  body.expanded.idle { cursor: none; }
+  body.expanded #btnSidebar { display: none; }
 
   svg { display: block; }
 
@@ -190,7 +225,7 @@
           <span id="timeCur">0:00</span>
           <span id="timeTot">0:00</span>
         </div>
-        <input type="range" class="seek-bar" id="seekBar" min="0" max="100" step="0.1" value="0">
+        <input type="range" class="seek-bar" id="seekBar" min="0" max="100" step="0.1" value="0" aria-label="Position">
       </div>
       <div class="controls">
         <button class="ctrl-btn" id="btnShuffle" title="Shuffle">
@@ -210,17 +245,27 @@
         </button>
       </div>
       <div class="volume-row">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
-        <input type="range" class="vol-bar" id="volBar" min="0" max="1" step="0.02" value="1">
+        <button class="ctrl-btn sm" id="btnSidebar" title="Hide the playlist" aria-label="Hide the playlist" aria-pressed="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5zm2 0v14h4V5H5zm6 0v14h8V5h-8z"/></svg>
+        </button>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+        <input type="range" class="vol-bar" id="volBar" min="0" max="1" step="0.02" value="1" aria-label="Volume" style="--p: 100%">
+        <button class="ctrl-btn sm" id="btnExpand" title="Expand the video (F)" aria-label="Expand the video" aria-pressed="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" id="expandIcon"><path d="M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z"/></svg>
+        </button>
       </div>
     `;
 
     document.getElementById('seekBar').addEventListener('input', (e) => {
+      fill(e.target);
       if (audio.duration) audio.currentTime = audio.duration * e.target.value / 100;
     });
     document.getElementById('volBar').addEventListener('input', (e) => {
+      fill(e.target);
       audio.volume = parseFloat(e.target.value);
     });
+    document.getElementById('btnSidebar').addEventListener('click', () => setSidebar(!document.body.classList.contains('no-playlist')));
+    document.getElementById('btnExpand').addEventListener('click', () => setExpanded(!document.body.classList.contains('expanded')));
     document.getElementById('btnPlay').addEventListener('click', togglePlay);
     document.getElementById('btnPrev').addEventListener('click', playPrev);
     document.getElementById('btnNext').addEventListener('click', playNext);
@@ -239,12 +284,62 @@
       const bar = document.getElementById('seekBar');
       if (cur) cur.textContent = fmtTime(audio.currentTime);
       if (tot) tot.textContent = fmtTime(audio.duration);
-      if (bar && audio.duration) bar.value = (audio.currentTime / audio.duration) * 100;
+      if (bar && audio.duration) { bar.value = (audio.currentTime / audio.duration) * 100; fill(bar); }
     });
     audio.addEventListener('ended', () => { repeat ? audio.play() : playNext(); });
     audio.addEventListener('play', () => updatePlayIcon(true));
     audio.addEventListener('pause', () => updatePlayIcon(false));
   }
+
+  // A slider's filled part, as a percentage of its range.
+  function fill(input) {
+    const min = Number(input.min) || 0, max = Number(input.max) || 100;
+    input.style.setProperty('--p', `${((Number(input.value) - min) / (max - min)) * 100}%`);
+  }
+
+  // The playlist can be hidden; Expand gives the video the whole window (video only).
+  function setSidebar(hidden) {
+    document.body.classList.toggle('no-playlist', hidden);
+    const b = document.getElementById('btnSidebar');
+    if (b) { const t = hidden ? 'Show the playlist' : 'Hide the playlist'; b.setAttribute('aria-pressed', String(hidden)); b.title = t; b.setAttribute('aria-label', t); }
+  }
+  function setExpanded(on) {
+    on = on && playerRight.classList.contains('video-mode');
+    document.body.classList.toggle('expanded', on);
+    const b = document.getElementById('btnExpand');
+    if (b) {
+      b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Back to the player (Esc)' : 'Expand the video (F)';
+      b.setAttribute('aria-label', on ? 'Back to the player' : 'Expand the video');
+      document.getElementById('expandIcon').innerHTML = on
+        ? '<path d="M22 3.41 16.71 8.7 20 12h-8V4l3.29 3.29L20.59 2 22 3.41zM3.41 22l5.29-5.29L12 20v-8H4l3.29 3.29L2 20.59 3.41 22z"/>'
+        : '<path d="M21 11V3h-8l3.29 3.29-10 10L3 13v8h8l-3.29-3.29 10-10z"/>';
+    }
+    wake();
+  }
+  // In Expand, the controls fade after 2.5 s without the mouse moving while the video plays.
+  let idleTimer = 0;
+  function wake() {
+    document.body.classList.remove('idle');
+    clearTimeout(idleTimer);
+    if (document.body.classList.contains('expanded') && !audio.paused) {
+      idleTimer = setTimeout(() => {
+        if (!document.querySelector('.player-main:hover')) document.body.classList.add('idle');
+      }, 2500);
+    }
+  }
+  document.addEventListener('mousemove', wake);
+  document.addEventListener('mousedown', wake);
+  audio.addEventListener('play', wake);
+  audio.addEventListener('pause', wake);
+  audio.addEventListener('dblclick', () => setExpanded(!document.body.classList.contains('expanded')));
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || (e.target && e.target.tagName === 'INPUT' && e.target.type !== 'range')) return;
+    wake();
+    if (e.key === 'Escape' && document.body.classList.contains('expanded')) { e.preventDefault(); setExpanded(false); }
+    else if ((e.key === 'f' || e.key === 'F') && playerRight.classList.contains('video-mode')) { e.preventDefault(); setExpanded(!document.body.classList.contains('expanded')); }
+    else if (e.key === ' ' && !(e.target && (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT'))) { e.preventDefault(); togglePlay(); }
+  });
 
   function updatePlayIcon(playing) {
     const icon = document.getElementById('playIcon');
@@ -290,6 +385,7 @@
 
     // Switch layout between video mode and audio mode
     playerRight.classList.toggle('video-mode', isVideo);
+    if (!isVideo) setExpanded(false);
 
     const name = path.split('/').pop();
     const dir = path.split('/').slice(0, -1).join('/') || '/';

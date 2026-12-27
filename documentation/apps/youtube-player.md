@@ -20,6 +20,12 @@ install it from App Manager.
   `~/.local/share/youtube-player/history.json` and `playlists.json`. Titles come from oEmbed and from
   the player. Both files are checked when read, since other apps can write them.
 
+- **Layout:** the first button in the now-playing row hides the sidebar (saved as `hideSide` in
+  `playlists.json`). Expand (the last button, or F) gives the video the whole window above the
+  now-playing row, and Esc or the button goes back. The row stays visible: the embed is YouTube's
+  frame, which passes no mouse moves out, so the controls couldn't fade and come back the way
+  Media Player's do. Esc closes the download panel first.
+
 ## Downloading
 
 yt-dlp runs in the browser, in Python compiled to WebAssembly ([Pyodide](https://pyodide.org)), and

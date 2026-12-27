@@ -13,6 +13,22 @@ owns the files listed under it, so the workstreams could land in parallel withou
 
 ---
 
+## Next version — the secure rewrite (backlog)
+
+The OS is being rebuilt from scratch with this repo as the reference. The kernel holds only the vfs and
+resource management, and apps run isolated (workers, WebAssembly, in-browser Linux) with no direct access
+to the DOM, globals or storage. Its own TODO list, guidelines, security rules and architecture come first;
+carry these items into them:
+
+- [ ] **`chroot` and multiple users.** No app touches a resource directly, so the kernel can give each
+  user, and each process, its own root.
+  - A `chroot <dir> <command>` shell command runs a process whose `/` is that folder.
+  - Users with their own home, files and settings, and processes that run as a user.
+  - Every vfs, storage and device request is checked against the calling process's root and user.
+  - Still local to one browser profile: no remote sync or shared server.
+
+---
+
 ## Phase 0 — Audit & plan  [x]
 - [x] 0.1 Audit of five areas: KRN (kernel/IPC/SW), WIN (window manager/hosting), BOOT (boot code/packages/shell), NET (peer & network apps), APP (viewers/utilities + app inventory) → `documentation/security/audit.md`
 - [x] 0.2 Browser feasibility spike (Playwright) → matrix in `decisions.md` D3/D7/D8; scripts `testing/scripts/security/spike-*.mjs`; `spike-ipc-exploit.mjs` proves KRN-1 three ways (sandboxed frame, page in the Browser app, cross-site popup)

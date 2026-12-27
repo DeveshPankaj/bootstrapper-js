@@ -72,6 +72,11 @@ isolated iframes/windows.
   shows a spectrum and waterfall from an ESP32 running ESP-SDR or an RTL-SDR dongle and decodes
   Bluetooth LE adverts, ADS-B aircraft and 433 MHz remotes into a Wireshark-style packet list with
   display filters and pcapng files (install it from App Manager; see `documentation/apps/esp-workbench.md`).
+- **ANOVA** – analysis of variance for research papers: open a CSV, Excel or ODS file (or paste a
+  table), pick one-way, two-way or repeated measures, and get a report with APA results, tables,
+  charts, assumption checks, post hoc tests, every formula with your numbers, and a citation of the
+  data with its SHA-256. Save it as HTML or Markdown, or print it to PDF. Results match R's (install it
+  from App Manager; see `documentation/apps/anova.md`).
 - **YouTube Player** – watch YouTube links and build your own playlists, and download what's playing:
   Download under the video offers its qualities (up to 4K, audio only, or MP3), and the file lands in
   the virtual FS (`~/Videos/YouTube`) or on your computer. yt-dlp and ffmpeg run in the browser
