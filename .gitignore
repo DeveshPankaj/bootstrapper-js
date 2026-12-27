@@ -23,3 +23,9 @@ testing/**/*.log
 
 # Local notes for Claude Code sessions, not part of the repo.
 CLAUDE.md
+
+# Flash backups of real boards (may hold Wi-Fi credentials)
+testing/esp32-backups/
+
+# generated test media
+testing/.cache/

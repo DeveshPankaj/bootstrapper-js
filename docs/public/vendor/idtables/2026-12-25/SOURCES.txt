@@ -1,0 +1,7 @@
+Built 2026-12-25 by scripts/vendor-id-tables.mjs; names shortened to their brand.
+
+bt.json: Bluetooth SIG assigned numbers, https://bitbucket.org/bluetooth-SIG/public
+  (company_identifiers, member_uuids, service_uuids, appearance_values).
+  Copyright Bluetooth SIG, Inc. Provided "as is"; see the notices at the top of those files.
+oui.txt: the IEEE Registration Authority MAC address registry (MA-L, MA-M, MA-S),
+  through Wireshark's copy, https://www.wireshark.org/download/automated/data/manuf

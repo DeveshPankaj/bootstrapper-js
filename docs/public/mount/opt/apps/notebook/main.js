@@ -6,6 +6,58 @@ const platform = window.platform;
 const _APP_DIR = platform._appDir || '/opt/apps/notebook';
 const NOTEBOOK_HTML = `/(sw)${_APP_DIR}/notebook.html`;
 
+// The page's way to the vfs (window.__nbBridge in the page, also usable from Python).
+const makeBridge = (iframe, props, path) => {
+  const fs = platform.host.getFS();
+  return {
+    readFile(p) {
+      try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
+    },
+    writeFile(p, content) {
+      try {
+        const dir = p.slice(0, p.lastIndexOf('/'));
+        if (dir && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(p, content, 'utf8');
+        return true;
+      } catch (e) {
+        console.error('[notebook] writeFile', e);
+        return false;
+      }
+    },
+    existsFile(p) {
+      try { return fs.existsSync(p); } catch { return false; }
+    },
+    isDir(p) {
+      try { return fs.statSync(p).isDirectory(); } catch { return false; }
+    },
+    // [{ name, isDir }], or null if it can't be read.
+    listDir(p) {
+      try {
+        return fs.readdirSync(p).map((name) => {
+          let isDir = false;
+          try { isDir = fs.statSync(p === '/' ? `/${name}` : `${p}/${name}`).isDirectory(); } catch {}
+          return { name, isDir };
+        });
+      } catch { return null; }
+    },
+    normalizePath(p) {
+      try { return platform.host.pathPolicy.normalizePath(String(p)); } catch { return null; }
+    },
+    // Open / Save: the system file dialog, over this window. Resolves a path or null.
+    showFileDialog({ mode, start, name } = {}) {
+      const saving = mode === 'save';
+      return platform.host.showFileDialog({
+        mode: saving ? 'save' : 'open', title: saving ? 'Save Notebook' : 'Open Notebook',
+        start: typeof start === 'string' ? start : undefined, name: typeof name === 'string' ? name : undefined,
+        extensions: ['.ipynb'], typeLabel: 'Notebooks', anchor: iframe,
+      });
+    },
+    // setTitle persists because props is a plain JS object (not a Pyodide borrowed proxy)
+    setTitle(t) { props.setTitle(t); },
+    initialFile: path,
+  };
+};
+
 const run = (body, props, filePath) => {
   if (!body) {
     platform.host.openWindow('ui.notebook');
@@ -18,11 +70,16 @@ const run = (body, props, filePath) => {
   if (typeof props.setWindowMaterial === 'function') props.setWindowMaterial('glass');
   const appearance = () => (platform.host.getAppearance ? platform.host.getAppearance() : 'dark');
 
+  const path = typeof filePath === 'string' && filePath ? filePath : null;
   const iframe = document.createElement('iframe');
   // The hash only tells the page its first appearance, so it doesn't flash the wrong one.
   iframe.src = `${NOTEBOOK_HTML}#${appearance()}`;
   iframe.style.cssText = 'width:100%;height:100%;border:none;display:block;background:transparent;';
   iframe.setAttribute('allowtransparency', 'true');
+  // The page takes the bridge from its frame element as soon as its script runs. The frame's
+  // load event waits for every font and script (over 10 s on a slow link), and until then the
+  // page showed its example notebook instead of the file.
+  iframe.__nbBridge = makeBridge(iframe, props, path);
   body.appendChild(iframe);
 
   const applyAppearance = (a) => {
@@ -30,7 +87,6 @@ const run = (body, props, filePath) => {
   };
   const appearanceSub = platform.host.appearance$?.subscribe(applyAppearance);
 
-  const path = typeof filePath === 'string' && filePath ? filePath : null;
   props.setTitle(path ? path.split('/').pop() : 'Untitled.ipynb');
   props.setWindowView(true);
   // Room for the outline and a readable cell column.
@@ -43,58 +99,9 @@ const run = (body, props, filePath) => {
 
   iframe.addEventListener('load', () => {
     applyAppearance(appearance());
-    const fs = platform.host.getFS();
-
-    const bridge = {
-      readFile(p) {
-        try { return fs.readFileSync(p, 'utf8'); } catch { return null; }
-      },
-      writeFile(p, content) {
-        try {
-          const dir = p.slice(0, p.lastIndexOf('/'));
-          if (dir && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-          fs.writeFileSync(p, content, 'utf8');
-          return true;
-        } catch (e) {
-          console.error('[notebook] writeFile', e);
-          return false;
-        }
-      },
-      existsFile(p) {
-        try { return fs.existsSync(p); } catch { return false; }
-      },
-      isDir(p) {
-        try { return fs.statSync(p).isDirectory(); } catch { return false; }
-      },
-      // [{ name, isDir }], or null if it can't be read.
-      listDir(p) {
-        try {
-          return fs.readdirSync(p).map((name) => {
-            let isDir = false;
-            try { isDir = fs.statSync(p === '/' ? `/${name}` : `${p}/${name}`).isDirectory(); } catch {}
-            return { name, isDir };
-          });
-        } catch { return null; }
-      },
-      normalizePath(p) {
-        try { return platform.host.pathPolicy.normalizePath(String(p)); } catch { return null; }
-      },
-      // Open / Save: the system file dialog, over this window. Resolves a path or null.
-      showFileDialog({ mode, start, name } = {}) {
-        const saving = mode === 'save';
-        return platform.host.showFileDialog({
-          mode: saving ? 'save' : 'open', title: saving ? 'Save Notebook' : 'Open Notebook',
-          start: typeof start === 'string' ? start : undefined, name: typeof name === 'string' ? name : undefined,
-          extensions: ['.ipynb'], typeLabel: 'Notebooks', anchor: iframe,
-        });
-      },
-      // setTitle persists because props is a plain JS object (not a Pyodide borrowed proxy)
-      setTitle(t) { props.setTitle(t); },
-      initialFile: path,
-    };
-
+    const bridge = iframe.__nbBridge;
     iframe.contentWindow.__nbBridge = bridge;
-    // Trigger app init now that the bridge is ready
+    // A page that didn't take it from the frame element starts now (it ignores a second call).
     if (typeof iframe.contentWindow.__nbInit === 'function') {
       iframe.contentWindow.__nbInit(bridge);
     }

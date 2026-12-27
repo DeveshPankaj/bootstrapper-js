@@ -1,0 +1,380 @@
+// YouTube Player's downloads, end to end, without YouTube: the real relay (ytdl-proxy.mjs) and the real engine
+// (yt-dlp in Pyodide, ffmpeg.wasm) against a local video site (lib/fake-video-site.mjs: a DASH manifest
+// with separate video and audio, made with this computer's ffmpeg), which the relay allows only through
+// WOS_YTDL_PROXY_TEST_ORIGIN.
+//   The relay: no code / a wrong code (401), a wrong Host (421), --origin (403), the Private Network
+//   Access preflight, where requests may go (YouTube's hosts over HTTPS only; no IPs, ports, user names
+//   or look-alikes), private addresses, methods and headers refused, redirects passed back (never
+//   followed), gzip decoded, request headers forwarded without hop-by-hop ones or its own pairing code,
+//   repeated Set-Cookie kept, upstream errors passed back.
+//   The app (YouTube Player, Download under the video): the setup steps (the relay's command carries
+//   --origin), the relay download (the same bytes), bad lines and wrong codes refused, pairing saved, the
+//   engine starting, the playing video's qualities, downloads into Files (checked with ffprobe) with the
+//   button's progress ring, a second one named "(2)", MP3, "This computer" (a browser download), the panel
+//   following the player to another video, cancel, a video yt-dlp can't read, Esc, a YouTube playlist
+//   (Download waits for the player's video id), the Downloads view (thumbnails, Show in Files), the solver
+//   sandbox (no network, opaque, no storage, timeout and recovery), the list after a reload, a deleted
+//   file noticed, the relay down, a new pairing code sending the panel back to setup.
+// Screenshots: testing/screenshots/youtube-player-downloads-*.png
+// Needs ffmpeg/ffprobe on this computer, and the network for Pyodide, yt-dlp and ffmpeg.wasm (CDNs).
+// Usage: node testing/scripts/test-youtube-player-downloads.mjs [base-url]   (default http://localhost:8090, the
+// production build served by testing/scripts/perf/static-server.mjs)
+import { chromium } from 'playwright';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import http from 'node:http';
+import net from 'node:net';
+import { ensureApp } from './security/lib/harness.mjs';
+import { startFakeVideoSite } from './lib/fake-video-site.mjs';
+import { checkTarget, isPrivateAddress, encodeHeaders } from '../../docs/public/mount/opt/apps/youtube-player/ytdl-proxy.mjs';
+
+const BASE = (process.argv[2] || process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
+const SCRIPT = 'docs/public/mount/opt/apps/youtube-player/ytdl-proxy.mjs';
+const OUT = 'testing/screenshots';
+mkdirSync(OUT, { recursive: true });
+let failed = 0;
+const check = (name, ok, detail = '') => {
+    if (!ok) failed++;
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + String(detail).slice(0, 300) : ''}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, timeout = 15000) => {
+    for (const end = Date.now() + timeout; Date.now() < end; await sleep(150)) {
+        const v = await fn().catch(() => null);
+        if (v) return v;
+    }
+    return null;
+};
+const freePort = () => new Promise((ok) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const work = mkdtempSync(join(tmpdir(), 'wos-ytdl-test-'));
+let probes = 0;
+const probe = (bytes, ext) => {
+    const file = join(work, `probe-${++probes}.${ext}`);
+    writeFileSync(file, bytes);
+    const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,codec_type,width,height', '-of', 'compact=p=0:nk=1', file], { encoding: 'utf8' });
+    return (r.stdout || r.stderr || '').trim().split('\n').join(' ; ');
+};
+
+// ── A relay ──────────────────────────────────────────────────────────────────
+const relays = [];
+async function startRelay({ port, state, extra = [], testOrigin } = {}) {
+    port = port || await freePort();
+    state = state || join(mkdtempSync(join(tmpdir(), 'wos-ytdl-proxy-')), 'state.json');
+    const child = spawn(process.execPath, [SCRIPT, '--port', String(port), '--state', state, ...extra],
+        { env: { ...process.env, ...(testOrigin ? { WOS_YTDL_PROXY_TEST_ORIGIN: testOrigin } : {}) } });
+    relays.push(child);
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    const line = await until(async () => (out.match(/http:\/\/127\.0\.0\.1:\d+#ytp_[\w-]+/) || [])[0], 10000);
+    if (!line) throw new Error(`the relay didn't start: ${out}`);
+    const token = line.split('#')[1];
+    const call = (method, path, { body, headers = {} } = {}) => new Promise((ok, no) => {
+        const req = http.request({ host: '127.0.0.1', port, method, path, headers: { authorization: `Bearer ${token}`, ...headers } }, (res) => {
+            const chunks = [];
+            res.on('data', (c) => chunks.push(c));
+            res.on('end', () => {
+                const buf = Buffer.concat(chunks);
+                let json = null;
+                try { json = JSON.parse(buf.toString('utf8')); } catch (_) { /* not JSON */ }
+                const up = res.headers['x-upstream-headers'] ? JSON.parse(Buffer.from(res.headers['x-upstream-headers'], 'base64url').toString('utf8')) : null;
+                ok({ status: res.statusCode, headers: res.headers, json, buf, upStatus: Number(res.headers['x-upstream-status']) || null, up });
+            });
+        });
+        req.on('error', no);
+        if (body) req.write(body);
+        req.end();
+    });
+    const fetchVia = (target, { method = 'GET', headers = [], body } = {}) => call('POST', '/v1/fetch', { body, headers: { 'x-target': target, 'x-method': method, 'x-headers': encodeHeaders(headers) } });
+    return { port, state, token, line, call, fetchVia, child, out: () => out };
+}
+
+let browser;
+let site;
+try {
+    site = await startFakeVideoSite();
+
+    // ── The relay alone ──
+    const r = await startRelay({ testOrigin: site.origin });
+    check('the relay prints its pairing line', /^http:\/\/127\.0\.0\.1:\d+#ytp_[\w-]{20,}$/.test(r.line), r.line);
+    const root = await r.call('GET', '/', { headers: { authorization: '' } });
+    check('GET /: a plain answer without the code', root.status === 200 && /ytdl-proxy/.test(root.buf.toString()), root.status);
+    const noAuth = await r.call('GET', '/v1/status', { headers: { authorization: '' } });
+    const badAuth = await r.call('GET', '/v1/status', { headers: { authorization: 'Bearer ytp_wrongwrongwrongwrongwrong' } });
+    check('no pairing code or a wrong one: 401', noAuth.status === 401 && badAuth.status === 401 && noAuth.headers['x-proxy-error'] === 'auth', `${noAuth.status} ${badAuth.status}`);
+    const wrongHost = await r.call('GET', '/v1/status', { headers: { host: `evil.example:${r.port}` } });
+    check('a DNS name pointing here (wrong Host): 421', wrongHost.status === 421, wrongHost.status);
+    const pre = await r.call('OPTIONS', '/v1/fetch', { headers: { origin: 'https://os.example', 'access-control-request-method': 'POST', 'access-control-request-private-network': 'true', authorization: '' } });
+    check('the Private Network Access preflight is answered', pre.status === 204 && pre.headers['access-control-allow-private-network'] === 'true' && pre.headers['access-control-allow-origin'] === 'https://os.example' && /x-target/.test(pre.headers['access-control-allow-headers']), JSON.stringify(pre.headers));
+    const st = await r.call('GET', '/v1/status');
+    check('status: name, protocol and YouTube\'s hosts', st.json && st.json.name === 'wos-ytdl-proxy' && st.json.protocol === 1 && st.json.hosts.includes('*.googlevideo.com') && st.json.hosts.includes('*.youtube.com'), JSON.stringify(st.json));
+    const o = await startRelay({ extra: ['--origin', 'https://os.example'] });
+    const oBad = await o.call('GET', '/v1/status', { headers: { origin: 'https://evil.example' } });
+    const oGood = await o.call('GET', '/v1/status', { headers: { origin: 'https://os.example' } });
+    check('--origin: other sites refused (403), that one allowed', oBad.status === 403 && oGood.status === 200, `${oBad.status} ${oGood.status}`);
+    o.child.kill();
+
+    const allowed = ['https://www.youtube.com/watch?v=x', 'https://youtu.be/x', 'https://rr1---sn-abc.googlevideo.com/videoplayback?x=1', 'https://i.ytimg.com/vi/x/hq.jpg', 'https://youtubei.googleapis.com/youtubei/v1/player', 'https://www.youtube-nocookie.com/embed/x'];
+    const refused = ['http://www.youtube.com/', 'https://www.youtube.com:8443/', 'https://evilyoutube.com/', 'https://youtube.com.evil.test/', 'https://user:pw@www.youtube.com/', 'https://127.0.0.1/', 'https://[::1]/', 'https://142.250.1.1/', 'https://storage.googleapis.com/x', 'https://googleapis.com/', 'file:///etc/passwd', 'not a url', `${site.origin}/video.mpd`];
+    const badAllowed = allowed.filter((u) => checkTarget(u) instanceof Error);
+    const badRefused = refused.filter((u) => !(checkTarget(u) instanceof Error));
+    check('targets: YouTube\'s hosts over HTTPS only (no IPs, ports, user names or look-alikes)', !badAllowed.length && !badRefused.length, `allowed but refused: ${badAllowed} / refused but allowed: ${badRefused}`);
+    check('the test origin is allowed only when given', !(checkTarget(`${site.origin}/x`, site.origin) instanceof Error) && checkTarget(`${site.origin}/x`, 'http://127.0.0.1:1') instanceof Error);
+    const priv = ['10.1.2.3', '192.168.1.1', '127.0.0.1', '169.254.169.254', '172.16.0.1', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:192.168.0.1'].filter((a) => !isPrivateAddress(a));
+    const pub = ['142.250.1.1', '8.8.8.8', '2a00:1450:4009::1'].filter((a) => isPrivateAddress(a));
+    check('private addresses are refused as DNS answers, public ones not', !priv.length && !pub.length, `${priv} / ${pub}`);
+
+    const off = await r.fetchVia('https://example.com/');
+    check('a target off the list: 403', off.status === 403 && off.headers['x-proxy-error'] === 'target' && /isn't one of YouTube's servers/.test(off.json.error), `${off.status} ${off.json && off.json.error}`);
+    const put = await r.fetchVia(`${site.origin}/echo`, { method: 'PUT' });
+    check('methods other than GET/HEAD/POST: 400', put.status === 400 && put.headers['x-proxy-error'] === 'method', put.status);
+    const badHeaders = await r.call('POST', '/v1/fetch', { headers: { 'x-target': `${site.origin}/echo`, 'x-headers': '!!!' } });
+    check('bad X-Headers: 400', badHeaders.status === 400 && badHeaders.headers['x-proxy-error'] === 'headers', badHeaders.status);
+    const before = site.requests.filter((q) => q.path === '/video.mpd').length;
+    const redir = await r.fetchVia(`${site.origin}/redirect`);
+    const loc = (redir.up || []).find(([k]) => k.toLowerCase() === 'location');
+    check('a redirect comes back as it is, never followed', redir.status === 200 && redir.upStatus === 302 && loc && loc[1] === '/video.mpd' && site.requests.filter((q) => q.path === '/video.mpd').length === before, `${redir.upStatus} ${JSON.stringify(redir.up)}`);
+    const gz = await r.fetchVia(`${site.origin}/gzip`);
+    check('a gzip body comes back decoded, without content-encoding', gz.buf.toString() === 'hello, gzip' && !(gz.up || []).some(([k]) => /^content-(encoding|length)$/i.test(k)), `${gz.buf.toString().slice(0, 40)} ${JSON.stringify(gz.up)}`);
+    const echo = await r.fetchVia(`${site.origin}/echo`, { method: 'POST', body: 'abc', headers: [['X-Test', '1'], ['Cookie', 'a=1'], ['Connection', 'close'], ['Host', 'evil.example'], ['Proxy-Authorization', 'x'], ['Bad\nName', 'x'], ['X-Inject', 'a\r\nX-Evil: 1']] });
+    const eh = (echo.json && echo.json.headers) || {};
+    check('the request goes on with its method, body and headers', echo.json && echo.json.method === 'POST' && echo.json.body === 'abc' && eh['x-test'] === '1' && eh.cookie === 'a=1', JSON.stringify(echo.json).slice(0, 300));
+    check('…without hop-by-hop headers, Proxy-*, a forged Host, bad names or CR/LF', !eh['proxy-authorization'] && eh.host === new URL(site.origin).host && !eh['x-inject'] && !eh['x-evil'] && !Object.keys(eh).some((k) => /bad/.test(k)), JSON.stringify(eh));
+    check('…and never the relay\'s own pairing code', !eh.authorization && !JSON.stringify(eh).includes(r.token));
+    const cookies = await r.fetchVia(`${site.origin}/cookies`);
+    check('repeated Set-Cookie headers are kept', (cookies.up || []).filter(([k]) => k.toLowerCase() === 'set-cookie').length === 2, JSON.stringify(cookies.up));
+    const missing = await r.fetchVia(`${site.origin}/nothing-here`);
+    check('an upstream 404 comes back as the upstream status', missing.status === 200 && missing.upStatus === 404 && missing.buf.toString() === 'Not here.', `${missing.status} ${missing.upStatus}`);
+
+    // ── The app: YouTube Player's Download panel and Downloads view ──
+    // YouTube itself is never contacted: the embed is a fake that speaks the embed API, oEmbed and
+    // thumbnails are routed, and the video ids played here are looked up on the local site instead
+    // (downloads.setTestSource), which the engine accepts after allowTestOrigin.
+    const FAKE_PLAYER = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;height:100vh;display:grid;place-items:center;background:#222;color:#fff;font:600 18px system-ui"><div id="t"></div><script>
+const id = location.pathname.split('/').pop();
+document.getElementById('t').textContent = '▶ ' + id;
+addEventListener('message', (e) => {
+  let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+  if (m.event === 'listening' && !window.__ready) {
+    window.__ready = true;
+    parent.postMessage(JSON.stringify({ event: 'onReady', info: null }), '*');
+    parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: 1, videoData: { video_id: id, title: 'Title ' + id, author: 'Channel' } } }), '*');
+  }
+});
+</script></body></html>`;
+    browser = await chromium.launch();
+    const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+    await context.route('https://www.youtube-nocookie.com/**', (q) => q.fulfill({ status: 200, contentType: 'text/html', body: FAKE_PLAYER }));
+    await context.route('https://www.youtube.com/oembed**', (q) => {
+        const id = new URL(new URL(q.request().url()).searchParams.get('url')).searchParams.get('v');
+        q.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ title: `Title ${id}`, author_name: 'Channel' }) });
+    });
+    await context.route('https://noembed.com/**', (q) => q.fulfill({ status: 404, body: '' }));
+    await context.route('https://i.ytimg.com/**', (q) => q.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#3a7bd5"/></svg>' }));
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)));
+    const boot = async () => {
+        await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+        await page.waitForSelector('.vfs-desktop-icon', { timeout: 60000 });
+        await page.waitForFunction(() => !document.querySelector('#wos-background-spinner.active'), null, { timeout: 60000 }).catch(() => {});
+    };
+    await boot();
+    check('YouTube Player installs from the registry, with downloads.js and sandbox.js', await ensureApp(page, 'youtube-player', 'ui.youtube-player')
+        && await page.evaluate(() => ['downloads.js', 'sandbox.js'].every((n) => window.platform.host.getFS().existsSync(`/opt/apps/youtube-player/${n}`))));
+    check('there is no separate YouTube Downloader any more', await page.evaluate(() => !window.platform.host.getCommand('ui.yt-downloader')));
+    const VID = 'jNQXAC9IVRw', SLOW = 'M7lc1UVf-VE', GONE = 'kJQP7kiw5Fk', NEXT = 'dQw4w9WgXcQ';
+    const appFrame = () => until(async () => page.frames().find((fr) => fr.url().includes('youtube-player/main.html')), 20000);
+    const openPlayer = (...args) => page.evaluate((a) => window.platform.host.openWindow('ui.youtube-player', ...a), args);
+    const closeAll = () => page.evaluate(() => document.querySelectorAll('.window').forEach((w) => w.remove()));
+    const vfsBytes = (path) => page.evaluate((p) => { const fs = window.platform.host.getFS(); return fs.existsSync(p) ? fs.readFileSync(p).toString('base64') : null; }, path).then((b) => (b ? Buffer.from(b, 'base64') : null));
+    const API = 'window.__youtubePlayerApp.downloads.api()';
+
+    await openPlayer(`https://www.youtube.com/watch?v=${VID}`);
+    let f = await appFrame();
+    const targetIs = (id) => until(() => f.evaluate((x) => window.__youtubePlayerApp && window.__youtubePlayerApp.downloads.target() === x, id), 15000);
+    check('playing a video: the Download button is on, for that video', !!await targetIs(VID) && await f.locator('#dl-btn:not([disabled])').count() === 1);
+    check('the sidebar has Downloads', await f.locator('#nav-downloads', { hasText: 'Downloads' }).count() === 1);
+    let sheet = f.locator('#dl-sheet');
+    await f.locator('#dl-btn').click({ force: true });
+    const command = await sheet.locator('.code code').textContent().catch(() => '');
+    check('Download, not paired yet: the setup steps, the relay command with --origin', await sheet.getAttribute('data-view') === 'setup' && await sheet.isVisible() && command === `node ytdl-proxy.mjs --origin ${BASE}`, command);
+    check('…and the button says the panel is open', await f.locator('#dl-btn[aria-expanded="true"]').count() === 1);
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), sheet.locator('[data-action="download-relay"]').click({ force: true })]);
+    check('the relay downloads, the same bytes', dl.suggestedFilename() === 'ytdl-proxy.mjs' && readFileSync(await dl.path()).equals(readFileSync(SCRIPT)), dl.suggestedFilename());
+    const pairing = sheet.locator('input[name="pairing"]');
+    const connect = async (line) => { await pairing.fill(line); await sheet.locator('[data-action="connect"]').click({ force: true }); };
+    await connect('hello');
+    check('a line that isn\'t one: refused', !!await until(async () => /Paste the whole line/.test(await sheet.locator('[data-status="setup-error"]').textContent())));
+    await connect(`http://127.0.0.1:${r.port}#ytp_wrongwrongwrongwrongwrong`);
+    check('a wrong code: refused', !!await until(async () => /doesn't match/.test(await sheet.locator('[data-status="setup-error"]').textContent())));
+    await page.screenshot({ path: `${OUT}/youtube-player-downloads-setup.png` });
+    await f.locator('.brand').click({ force: true });
+    check('a click elsewhere in the window closes the panel', !!await until(async () => !(await sheet.isVisible())));
+
+    // The engine looks up the local site in place of YouTube for these ids.
+    await f.evaluate(({ origin, url, slow, gone, VID, SLOW, GONE }) => {
+        const d = window.__youtubePlayerApp.downloads;
+        d.api().test.allowTestOrigin(origin);
+        d.setTestSource(VID, url); d.setTestSource(SLOW, slow); d.setTestSource(GONE, gone);
+    }, { origin: site.origin, url: site.url, slow: `${site.origin}/slow.mpd`, gone: `${site.origin}/gone.mpd`, VID, SLOW, GONE });
+    const notYt = await f.evaluate(`${API}.test.checkLink('https://vimeo.com/1').message`);
+    check('only YouTube links are looked up', /Only YouTube/.test(notYt), notYt);
+    await f.locator('#dl-btn').click({ force: true });
+    await connect(r.line);
+    check('the right line connects: the panel shows the playing video', !!await until(async () => await sheet.getAttribute('data-view') === 'video') && /Title jNQXAC9IVRw/.test(await sheet.locator('.sheet-head small').textContent()));
+    check('the pairing is saved', await page.evaluate(() => { try { return JSON.parse(window.platform.host.getFS().readFileSync('/home/user1/.local/share/youtube-player/relay.json', 'utf8')).token.startsWith('ytp_'); } catch (_) { return false; } }));
+    const t0 = Date.now();
+    const ready = await until(async () => (await sheet.locator('[data-status="engine"]').getAttribute('data-phase')) === 'ready', 180000);
+    const eng = await f.evaluate(`${API}.engine()`);
+    check('the engine starts: Python and yt-dlp', !!ready && /^2026\./.test(eng.ytdlp) && /^3\.12/.test(eng.python), `${JSON.stringify(eng)} after ${Math.round((Date.now() - t0) / 1000)} s`);
+    check('the footer: relay and engine', /Relay 127\.0\.0\.1:\d+/.test(await sheet.locator('[data-status="relay"]').textContent()) && /yt-dlp 2026/.test(await sheet.locator('[data-status="engine"]').textContent()));
+    await until(async () => (await sheet.locator('[data-choice]').count()) > 0, 60000);
+    const ids = await sheet.locator('[data-choice]').evaluateAll((els) => els.map((e) => e.dataset.choice));
+    check('the qualities on offer (360p, 180p, audio, MP3), 360p picked', JSON.stringify(ids) === JSON.stringify(['v360', 'v180', 'audio', 'mp3']) && await sheet.locator('[data-choice="v360"][aria-checked="true"]').count() === 1, JSON.stringify(ids));
+    check('saves into Files, ~/Videos/YouTube, by default', await sheet.locator('[data-dest="files"][aria-checked="true"]').count() === 1 && /~\/Videos\/YouTube/.test(await sheet.locator('[data-dest="files"]').textContent()));
+
+    const row = (i) => sheet.locator('[data-download]').nth(i);
+    const waitDone = (i, timeout = 120000) => until(async () => { const s = await row(i).getAttribute('data-state'); return ['done', 'failed', 'cancelled'].includes(s) && s; }, timeout);
+    await sheet.locator('[data-action="download"]').click({ force: true });
+    const ring = await until(async () => (await f.locator('#dl-btn.busy').count()) === 1, 30000);
+    check('while it downloads, the Download button shows its progress', !!ring);
+    const s1 = await waitDone(0);
+    const status1 = await row(0).locator('[data-status="download"]').textContent();
+    check('360p: downloaded, joined and saved in Files', s1 === 'done' && /^Saved in ~\/Videos\/YouTube · /.test(status1), `${s1}: ${status1} ${(await f.evaluate(`${API}.test.log().slice(-4)`)).join(' | ')}`);
+    const mp4 = await vfsBytes('/home/user1/Videos/YouTube/video.mp4');
+    const p1 = mp4 ? probe(mp4, 'mp4') : '';
+    check('…and it is H.264 640×360 with AAC audio', /h264\|video\|640\|360/.test(p1) && /aac\|audio/.test(p1), p1);
+    check('…and the row remembers the video (for its thumbnail)', await f.evaluate((v) => window.__youtubePlayerApp.downloads.api().list()[0].videoId === v, VID));
+    await sleep(400);
+    await page.screenshot({ path: `${OUT}/youtube-player-downloads-panel.png` });
+    await page.evaluate(() => window.platform.host.getCommand('set-appearance-mode')?.exec('dark'));
+    await sleep(500);
+    await page.screenshot({ path: `${OUT}/youtube-player-downloads-dark.png` });
+    await page.evaluate(() => window.platform.host.getCommand('set-appearance-mode')?.exec('system'));
+
+    await sheet.locator('[data-action="download"]').click({ force: true });
+    await waitDone(0);
+    check('the same again: saved as "video (2).mp4"', !!await vfsBytes('/home/user1/Videos/YouTube/video (2).mp4'));
+    await sheet.locator('[data-choice="mp3"]').click({ force: true });
+    await sheet.locator('[data-action="download"]').click({ force: true });
+    const s3 = await waitDone(0);
+    const mp3 = await vfsBytes('/home/user1/Videos/YouTube/video.mp3');
+    const p3 = mp3 ? probe(mp3, 'mp3') : '';
+    check('MP3: made with ffmpeg.wasm', s3 === 'done' && /mp3\|audio/.test(p3), `${s3} ${p3}`);
+
+    await sheet.locator('[data-choice="audio"]').click({ force: true });
+    await sheet.locator('[data-dest="computer"]').click({ force: true });
+    const [comp] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), sheet.locator('[data-action="download"]').click({ force: true })]);
+    const compBytes = readFileSync(await comp.path());
+    check('"This computer": a browser download of the m4a', comp.suggestedFilename() === 'video.m4a' && /aac\|audio/.test(probe(compBytes, 'm4a')), comp.suggestedFilename());
+    await waitDone(0);
+    check('…and the row offers to save it again', await row(0).locator('[data-action="save-computer"]').count() === 1 && /Saved to this computer/.test(await row(0).locator('[data-status="download"]').textContent()));
+    await sheet.locator('[data-dest="files"]').click({ force: true });
+    check('the panel lists this video\'s downloads (at most five)', await sheet.locator('[data-download]').count() === 4, await sheet.locator('[data-download]').count());
+
+    // The panel follows the player: another video plays, its options come up; cancel stops a download.
+    await f.evaluate((id) => window.__youtubePlayerApp.loadFromInput(id), SLOW);
+    check('another video plays: the open panel switches to it', !!await until(async () => /Title M7lc1UVf-VE/.test(await sheet.locator('.sheet-head small').textContent()) && (await sheet.locator('[data-choice="v360"]').count()) === 1, 60000)
+        && await sheet.locator('[data-download]').count() === 0);
+    await sheet.locator('[data-choice="v360"]').click({ force: true });
+    await sheet.locator('[data-action="download"]').click({ force: true });
+    const going = await until(async () => (await row(0).getAttribute('data-state')) === 'downloading', 60000);
+    await row(0).locator('[data-action="cancel"]').click({ force: true });
+    const sc = await waitDone(0, 30000);
+    check('cancel stops a download', !!going && sc === 'cancelled', sc);
+    await f.evaluate((id) => window.__youtubePlayerApp.loadFromInput(id), GONE);
+    const goneErr = await until(async () => { const t = await sheet.locator('[data-status="dl-error"]').textContent(); return /404/.test(t) && t; }, 60000);
+    check('a video yt-dlp can\'t read: its reason, and Try again', !!goneErr && await sheet.locator('[data-action="retry-lookup"]').count() === 1, goneErr);
+    await f.evaluate((id) => window.__youtubePlayerApp.loadFromInput(id), VID);
+    check('…and the next video\'s options come up (remembered from before)', !!await until(async () => (await sheet.locator('[data-choice="v360"]').count()) === 1, 30000));
+    await page.keyboard.press('Escape');
+    check('Esc closes the panel', !!await until(async () => !(await sheet.isVisible())) && await f.locator('#dl-btn[aria-expanded="false"]').count() === 1);
+
+    // A YouTube playlist: nothing to download until the player says which video it's on.
+    await f.evaluate(() => window.__youtubePlayerApp.loadFromInput('https://www.youtube.com/playlist?list=PLxyz1234567890'));
+    check('a playlist link: no video yet, Download is off', !!await until(async () => (await f.locator('#dl-btn[disabled]').count()) === 1));
+    const pl = await until(async () => page.frames().find((fr) => fr.url().includes('youtube-nocookie.com/embed/videoseries')), 15000);
+    await pl.evaluate((id) => parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { videoData: { video_id: id, title: 'Next one', author: 'Channel' } } }), '*'), NEXT);
+    check('…the player moves to a video: Download is for that one', !!await targetIs(NEXT) && await f.locator('#dl-btn:not([disabled])').count() === 1);
+
+    // The Downloads view.
+    await f.locator('#nav-downloads').click({ force: true });
+    const viewRows = await until(async () => { const n = await f.locator('#tracks [data-download]').count(); return n >= 5 && n; });
+    check('Downloads: every download listed, newest first (the cancelled one), with the count in the sidebar', !!viewRows && /\d+ downloads/.test(await f.locator('#downloads-count').textContent()) && await f.locator('#tracks [data-download]').first().getAttribute('data-state') === 'cancelled', `${viewRows} ${await f.locator('#downloads-count').textContent()}`);
+    check('…with thumbnails from the video ids, and Clear finished', await f.locator('#tracks [data-download] .thumb img').count() >= 4 && await f.locator('[data-action="clear-downloads"]').count() === 1);
+    await sleep(400);
+    await page.screenshot({ path: `${OUT}/youtube-player-downloads-list.png` });
+    await f.locator('#tracks [data-download][data-state="done"] [data-action="reveal"]').last().evaluate((el) => el.click());
+    check('Show in Files opens the folder', !!await until(async () => {
+        for (const fr of page.frames()) if (await fr.locator('.file-item', { hasText: 'video.mp4' }).count().catch(() => 0)) return true;
+        return false;
+    }, 15000));
+    f = await appFrame();
+
+    // The solver sandbox.
+    const two = await f.evaluate(`${API}.test.solve('console.log(1 + 1)')`);
+    check('the sandbox runs code and returns what it printed', two === '2', two);
+    const sb = await f.evaluate(`${API}.test.sandbox()`);
+    check('the sandbox frame is opaque, with no storage', sb && sb.origin === 'null' && sb.storage === 'none', JSON.stringify(sb));
+    const probeUrl = `${site.origin}/sandbox-probe`;
+    const probeCode = [
+        'var out = [];',
+        `try { var x = new XMLHttpRequest(); x.open('GET', '${probeUrl}', false); x.send(); out.push('xhr ' + x.status); } catch (e) { out.push('xhr blocked'); }`,
+        `try { importScripts('${probeUrl}'); out.push('import ran'); } catch (e) { out.push('import blocked'); }`,
+        `try { fetch('${probeUrl}').catch(function () {}); out.push('fetch called'); } catch (e) { out.push('fetch threw'); }`,
+        "out.push('origin ' + self.origin, 'platform ' + typeof platform);",
+        "console.log(out.join(', '));",
+    ].join('\n');
+    const beforeProbe = site.requests.filter((q) => q.path === '/sandbox-probe').length;
+    const net1 = await f.evaluate(([api, code]) => eval(api).test.solve(code), [API, probeCode]);
+    await sleep(800);
+    check('the sandbox: XHR and importScripts blocked, origin null, no platform', /xhr blocked/.test(net1) && /import blocked/.test(net1) && /origin null/.test(net1) && /platform undefined/.test(net1), net1);
+    check('…and nothing reached the network from it', site.requests.filter((q) => q.path === '/sandbox-probe').length === beforeProbe);
+    const t1 = Date.now();
+    const spin = await f.evaluate(`${API}.test.solve('while (true) {}', 1500).then(() => 'finished', (e) => e.message)`);
+    check('an endless solver is stopped by its timeout', /timed out/.test(spin) && Date.now() - t1 < 8000, `${spin} in ${Date.now() - t1} ms`);
+    check('…and the sandbox works again after', await f.evaluate(`${API}.test.solve('console.log("again")')`) === 'again');
+
+    // After a reload: the list is still there; a deleted file is noticed.
+    await closeAll();
+    await boot();
+    await ensureApp(page, 'youtube-player', 'ui.youtube-player');
+    await openPlayer();
+    f = await appFrame();
+    sheet = f.locator('#dl-sheet');
+    check('after a reload: the sidebar counts the downloads at once', !!await until(async () => /\d+ downloads/.test(await f.locator('#downloads-count').textContent())));
+    await f.locator('#nav-downloads').click({ force: true });
+    const rows = await until(async () => { const n = await f.locator('#tracks [data-download]').count(); return n >= 5 && n; });
+    check('…and the Downloads view lists them', !!rows && /Saved in ~\/Videos\/YouTube/.test(await f.locator('#tracks [data-download][data-state="done"]').last().locator('[data-status="download"]').textContent()), rows);
+    await page.evaluate(() => { const fs = window.platform.host.getFS(); fs.unlinkSync('/home/user1/Videos/YouTube/video.mp3'); window.dispatchEvent(new CustomEvent('vfs:changed', { detail: { path: '/home/user1/Videos/YouTube' } })); });
+    check('a deleted file: the row says so', !!await until(async () => (await f.locator('#tracks [data-download]', { hasText: 'Moved or deleted' }).count()) === 1));
+
+    // The relay down, then back with a new code: the panel goes back to setup.
+    await f.evaluate(({ origin, url, VID }) => { const d = window.__youtubePlayerApp.downloads; d.api().test.allowTestOrigin(origin); d.setTestSource(VID, url); window.__youtubePlayerApp.loadFromInput(VID); }, { origin: site.origin, url: site.url, VID });
+    await targetIs(VID);
+    await f.locator('#dl-btn').click({ force: true });
+    await until(async () => await sheet.getAttribute('data-view') === 'video');
+    await page.evaluate(() => window.platform.host.getCommand('set-appearance-mode')?.exec('light'));
+    await sleep(500);
+    await page.screenshot({ path: `${OUT}/youtube-player-downloads-light.png` });
+    await page.evaluate(() => window.platform.host.getCommand('set-appearance-mode')?.exec('system'));
+    r.child.kill();
+    const downText = await until(async () => { const t = await sheet.locator('[data-status="relay"]').textContent(); return /Nothing answers/.test(t) && t; }, 25000);
+    check('the relay down: the panel says how to start it', !!downText, downText);
+    await startRelay({ port: r.port, state: r.state, extra: ['--new-code'], testOrigin: site.origin });
+    const back = await until(async () => await sheet.getAttribute('data-view') === 'setup' && /doesn't match/.test(await sheet.locator('[data-status="setup-error"]').textContent()), 25000);
+    check('a new pairing code: back to setup, saying why', !!back);
+    check('no page errors', errors.length === 0, errors.join(' | '));
+} catch (e) {
+    failed++;
+    console.log(`FAIL  ${e.stack || e}`);
+} finally {
+    for (const c of relays) c.kill();
+    if (browser) await browser.close();
+    if (site) await site.close();
+}
+console.log(failed ? `${failed} check(s) failed` : 'all checks passed');
+process.exit(failed ? 1 : 0);

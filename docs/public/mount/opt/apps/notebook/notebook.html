@@ -279,6 +279,21 @@ button, input, select { font-family: inherit; }
 .out-clear:hover { color: var(--vs-text); }
 .cell:hover .cell-output.has-output + .out-clear, .out-clear:focus-visible { opacity: 1; }
 .cell-output:not(.has-output) + .out-clear { display: none; }
+.cell.running .out-clear { display: none; }   /* output still coming in; it would also cover input's Stop */
+/* input() / sys.stdin: a field under the running cell */
+.out-input { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.in-label { flex-shrink: 1; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: pre; color: var(--vs-text-2); }
+.in-field {
+  flex: 1 1 160px; min-width: 80px; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; outline: none;
+  background: var(--vs-recessed); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12); color: var(--vs-text); font: inherit;
+}
+.in-field:focus { box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 2px var(--vs-selected-rim); }
+.in-stop {
+  flex-shrink: 0; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--vs-fill-2); color: var(--vs-text-2); cursor: pointer;
+}
+.in-stop .ms { font-size: 16px; }
+.in-stop:hover { background: var(--vs-fill-3); color: var(--vs-text); }
 .nb-progress-wrap { margin: 2px 0 4px; }
 .nb-prog-label { margin-bottom: 5px; color: var(--vs-text-2); font: 11.5px var(--nb-mono); white-space: pre; }
 .nb-prog-bar { height: 6px; overflow: hidden; border-radius: 3px; background: var(--vs-fill-2); }
@@ -567,6 +582,7 @@ function setKernel(state, msg, tip) {
 function refreshKernel() {
   if (pyLoading) setKernel(pending ? 'busy' : 'loading', 'Starting Python…', 'Downloading Python (Pyodide). Cells you run now will start when it is ready.');
   else if (kernelFailed && !pyReady) setKernel('error', 'Python failed to load', 'Python could not be downloaded. Click to try again.');
+  else if (asking) setKernel('busy', 'Waiting for input…', 'The running cell is waiting for you to type a line under it.');
   else if (pending) setKernel('busy', pending > 1 ? `Running… (${pending - 1} queued)` : 'Running…');
   else if (pyReady) setKernel('ready', `Python ${pyVersion}`, `Python ${pyVersion} runs in your browser (Pyodide ${pyodide && pyodide.version || ''})`);
   else setKernel('loading', 'Python not started');
@@ -624,7 +640,7 @@ def _patch_mpl():
 def _nb_format_exc(e):
     # Only the cell's own frames: drop Pyodide's evaluation machinery.
     lines = _tb.format_exception(type(e), e, e.__traceback__)
-    keep = [l for l in lines if '/_pyodide/' not in l and '/pyodide/' not in l and 'in __nb_exec' not in l]
+    keep = [l for l in lines if '/_pyodide/' not in l and '/pyodide/' not in l and 'in __nb_exec' not in l and 'File "<nb>"' not in l]
     return ''.join(keep).replace('File "<exec>", line', 'Cell, line').rstrip()
 
 async def __nb_exec(code):
@@ -669,6 +685,64 @@ async def __nb_exec(code):
     return (__nb_cap.getvalue(), err, res_text, res_html if isinstance(res_html, str) else None)
 `;
 
+// input(), sys.stdin and getpass: the cell pauses (run_sync, JSPI) while a field under it
+// takes the line (window.__nbAsk). Compiled as '<nb>', so tracebacks leave these frames out.
+// Without JSPI it falls back to the browser's prompt(). (Pyodide's own stdin calls prompt()
+// unbound, so every read failed with OSError: [Errno 29] I/O error.)
+const INPUT_PY = String.raw`
+import builtins, getpass, io, sys
+from pyodide.ffi import run_sync, can_run_sync
+from js import window as _nb_window
+
+def _nb_ask(prompt='', password=False):
+    prompt = str(prompt)
+    cut = prompt.rfind('\n') + 1
+    if cut:
+        sys.stdout.write(prompt[:cut])
+    label = prompt[cut:]
+    if can_run_sync():
+        reply = str(run_sync(_nb_window.__nbAsk(label, bool(password))))
+    else:
+        line = _nb_window.prompt(prompt)
+        reply = 'd' if line is None else 'l' + str(line)
+    if reply in ('c', 'd'):
+        if label:
+            sys.stdout.write(label + '\n')
+        raise KeyboardInterrupt if reply == 'c' else EOFError
+    line = reply[1:]
+    sys.stdout.write(label + ('' if password else line) + '\n')
+    return line
+
+def _nb_input(prompt=''):
+    return _nb_ask(prompt)
+
+def _nb_getpass(prompt='Password: ', stream=None):
+    return _nb_ask(prompt, password=True)
+
+class _NbStdin(io.TextIOBase):
+    encoding = 'utf-8'
+    errors = 'strict'
+    def readable(self): return True
+    def isatty(self): return False
+    def readline(self, size=-1):
+        try:
+            return _nb_ask('') + '\n'
+        except EOFError:
+            return ''
+    def read(self, size=-1):
+        lines = []
+        while True:
+            line = self.readline()
+            if not line:
+                break
+            lines.append(line)
+        return ''.join(lines)
+
+builtins.input = _nb_input
+getpass.getpass = _nb_getpass
+sys.stdin = _NbStdin()
+`;
+
 function loadScript(src, integrity) {
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -691,6 +765,11 @@ async function ensurePy() {
       const py = await loadPyodide({ indexURL: PYODIDE_INDEX });
       await py.loadPackage('micropip');   // needed before `import micropip` in cells
       await py.runPythonAsync(BOOT_PY);
+      // Reads of file descriptor 0 itself (sys.__stdin__); cells' reads go through INPUT_PY.
+      py.setStdin({ stdin: () => window.prompt() ?? undefined });
+      py.globals.set('_nb_src', INPUT_PY);
+      // Its own namespace: a cell assigning `sys` or `run_sync` mustn't break input().
+      py.runPython("exec(compile(_nb_src, '<nb>', 'exec'), {'__name__': '_nb_input'})\ndel _nb_src");
       pyVersion = py.runPython('import sys; sys.version.split()[0]');
       pyodide = py;
       pyReady = true;
@@ -1067,9 +1146,48 @@ function runCell(cell) {
   return enqueue(() => runCode(cell, src));
 }
 
+// input() / sys.stdin / getpass (INPUT_PY): Python waits on the promise this returns while a
+// field under the running cell takes the line. Replies: 'l' + line, 'd' (end of input,
+// EOFError) or 'c' (stop, KeyboardInterrupt).
+let runningCell = null;
+let asking = null;   // { cell, row, finish }
+window.__nbAsk = (label, password) => new Promise((resolve) => {
+  const cell = runningCell;
+  if (!cell || !cells.includes(cell) || asking) { resolve('d'); return; }
+  label = String(label || '');
+  const field = h('input', {
+    class: 'in-field', type: password ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false',
+    'aria-label': label.trim() || 'Input for the running cell',
+    title: 'Enter sends the line. Ctrl+D on an empty line ends the input.',
+  });
+  const stop = h('button', { class: 'in-stop', type: 'button', title: 'Stop the cell', 'aria-label': 'Stop the cell' }, icon('stop'));
+  const row = h('div', { class: 'out-input' }, label ? h('span', { class: 'in-label', text: label }) : null, field, stop);
+  const finish = (reply) => {
+    if (asking !== entry) return;
+    asking = null;
+    row.remove();
+    setHasOutput(cell, cell.outputEl.childNodes.length > 0);
+    refreshKernel();
+    resolve(reply);
+  };
+  const entry = { cell, row, finish };
+  field.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); finish('l' + field.value); }
+    else if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'd' && !field.value) { e.preventDefault(); finish('d'); }
+  });
+  stop.addEventListener('click', (e) => { e.stopPropagation(); finish('c'); });
+  asking = entry;
+  cell.outputEl.append(row);
+  setHasOutput(cell, true);
+  refreshKernel();
+  field.focus({ preventScroll: true });
+  row.scrollIntoView({ block: 'nearest' });
+});
+
 async function runCode(cell, src) {
   cell.el.classList.remove('queued');
   if (!cells.includes(cell)) { pending--; refreshKernel(); return false; }
+  runningCell = cell;
   cell.running = true;
   cell.el.classList.add('running');
   renderOutputs(cell, []);
@@ -1132,6 +1250,8 @@ async function runCode(cell, src) {
     clearInterval(ticker);
     window.__nb_progress = null;
     window.__nbStream = null;
+    if (asking && asking.cell === cell) asking.finish('d');
+    runningCell = null;
     cell.running = false;
     cell.el.classList.remove('running');
     setExecInfo(cell, ok ? 'ok' : 'err', performance.now() - t0);
@@ -1160,7 +1280,11 @@ function runFromUser(cell, mode) {
 }
 
 async function runAll() {
-  if (runAllState) { runAllState.stop = true; return; }
+  if (runAllState) {
+    runAllState.stop = true;
+    if (asking) asking.finish('c');   // a cell waiting for input would never finish
+    return;
+  }
   const state = runAllState = { stop: false };
   setRunAllButton(true);
   const list = [...cells];
@@ -1169,7 +1293,7 @@ async function runAll() {
     if (state.stop) break;
     if (!cells.includes(c)) continue;
     const ok = await runCell(c);
-    if (!ok && c.type === 'code') { failed = c; break; }
+    if (!ok && c.type === 'code') { if (!state.stop) failed = c; break; }
   }
   runAllState = null;
   setRunAllButton(false);
@@ -1577,6 +1701,7 @@ function finishInit() {
 }
 
 function initApp(b) {
+  if (b && b === bridge && inited) return;   // the load event handing over the bridge it already has
   if (b) bridge = b;
   if (inited) {
     // The standalone fallback ran first; the real bridge brings the file to open.
@@ -1835,6 +1960,16 @@ print('conv3d weight grad populated:', not np.allclose(vol_layer.weight.grad, 0)
 
 // Called by main.js once the bridge is injected
 window.__nbInit = initApp;
+
+// main.js puts the bridge on the frame element, so the file opens as soon as this script runs.
+// (It also hands it over at the frame's load event, which waits for every font and script.)
+try {
+  const early = window.frameElement && window.frameElement.__nbBridge;
+  if (early && typeof early.readFile === 'function') {
+    window.__nbBridge = early;
+    initApp(early);
+  }
+} catch (_) {}
 
 // Opened on its own (not from main.js): start with the example notebook.
 setTimeout(() => { if (!inited && window.parent === window) initApp(null); }, 150);

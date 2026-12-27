@@ -24,6 +24,7 @@
     --vs-on-strong: #1c1c1e;
     --vs-scroll: rgba(255, 255, 255, 0.22);
     --vs-menu-bg: rgba(58, 58, 64, 0.82);
+    --sheet-bg: rgba(44, 44, 50, 0.93);
     --vs-danger: #ff7a70;
     --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     --yt: #ff4e45;
@@ -47,6 +48,7 @@
     --vs-on-strong: #ffffff;
     --vs-scroll: rgba(0, 0, 0, 0.22);
     --vs-menu-bg: rgba(250, 250, 252, 0.88);
+    --sheet-bg: rgba(250, 250, 252, 0.95);
     --vs-danger: #d70015;
     --yt: #e0241b;
     --yt-2: #ff6a3d;
@@ -156,6 +158,86 @@
   .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .toast:has(button) { padding-right: 6px; }
 
+  /* ── Downloads: the panel under the Download button, and the Downloads view ── */
+  #dl-btn { position: relative; }
+  #dl-btn[aria-expanded="true"] { background: var(--vs-fill-2); color: var(--vs-text); }
+  #dl-btn.busy { color: var(--yt); }
+  #dl-btn.busy::after { content: ''; position: absolute; inset: 2px; border-radius: 50%; pointer-events: none; background: conic-gradient(var(--yt) calc(var(--p, 0) * 1%), var(--vs-fill-2) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); }
+  .sheet { position: absolute; z-index: 15; display: flex; flex-direction: column; width: min(500px, calc(100% - 24px)); overflow: hidden; border-radius: 22px; background: var(--sheet-bg); -webkit-backdrop-filter: blur(34px) saturate(170%); backdrop-filter: blur(34px) saturate(170%); box-shadow: inset 0 0 0 1px var(--vs-stroke), 0 18px 50px rgba(0, 0, 0, 0.32); animation: sheet-in 0.18s var(--vs-ease); }
+  .sheet[hidden] { display: none; }
+  .sheet:focus { outline: none; }
+  @keyframes sheet-in { from { opacity: 0; transform: translateY(-4px) scale(0.985); } }
+  .sheet-head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 8px 16px; }
+  .sheet-head > svg { color: var(--yt); }
+  .sheet-head .t { flex: 1; min-width: 0; }
+  .sheet-head b { display: block; font-size: 14px; font-weight: 650; }
+  .sheet-head small { display: block; overflow: hidden; color: var(--vs-text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 14px; overflow-y: auto; }
+  .sheet-foot { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px 10px 16px; border-top: 1px solid var(--vs-separator); color: var(--vs-text-2); font-size: 11.5px; }
+  .sheet-foot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-foot > .dot, .sheet-foot > .sep { flex: none; }
+  .sheet-foot .grow { flex: 1; }
+  .sheet-foot .sep { color: var(--vs-text-3); }
+  .sheet-foot [data-phase="failed"] { color: var(--vs-danger); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--vs-text-3); }
+  .dot.on { background: #30d158; }
+  .dot.warn { background: #ffd60a; }
+  .dot.off { background: var(--vs-danger); }
+  .sub { margin: -6px 0 0; color: var(--vs-text-2); font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--vs-recessed); color: var(--vs-text-2); font-weight: 500; cursor: pointer; transition: background 0.15s var(--vs-ease), color 0.15s var(--vs-ease); }
+  .chip svg { width: 15px; height: 15px; }
+  .chip small { color: var(--vs-text-3); font-size: 11px; }
+  .chip:hover { color: var(--vs-text); }
+  .chip.on { background: linear-gradient(135deg, var(--yt-2), var(--yt)); color: #fff; }
+  .chip.on small { color: rgba(255, 255, 255, 0.8); }
+  .chip.skel { width: 74px; background: var(--vs-fill-2); cursor: default; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.45; } }
+  .chip:focus-visible, .seg:focus-visible, .btn:focus-visible, .icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+  .seg-row, .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .seg-row { gap: 6px; }
+  .seg { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 1px var(--vs-stroke); color: var(--vs-text-2); cursor: pointer; }
+  .seg svg { width: 16px; height: 16px; }
+  .seg small { max-width: 160px; overflow: hidden; color: var(--vs-text-3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .seg:hover { background: var(--vs-fill); color: var(--vs-text); }
+  .seg.on { background: var(--vs-fill-2); box-shadow: inset 0 0 0 1.5px var(--vs-selected-rim); color: var(--vs-text); }
+  .linkbtn { flex: none; padding: 2px 4px; border: 0; background: none; color: var(--vs-text-2); font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .linkbtn:hover { color: var(--vs-text); text-decoration: underline; }
+  .note { margin: 0; padding: 9px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.4; }
+  .note.err { background: rgba(255, 105, 97, 0.13); color: var(--vs-danger); }
+  .note.warn { background: rgba(255, 214, 10, 0.13); }
+  .note .row { margin-top: 8px; }
+  .note .btn { color: var(--vs-text); }
+  .stage-text { color: var(--vs-text-2); font-size: 12px; }
+  .intro { margin: 0; color: var(--vs-text-2); font-size: 12.5px; line-height: 1.45; }
+  .steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+  .steps > li { position: relative; display: grid; gap: 8px; padding: 12px 14px 12px 46px; border-radius: 16px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  .steps > li::before { counter-increment: step; content: counter(step); position: absolute; left: 14px; top: 12px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--yt-bg); color: var(--yt); font-size: 12px; font-weight: 700; }
+  .steps h3 { margin: 1px 0 0; font-size: 13px; font-weight: 600; }
+  .steps h3 span { margin-left: 6px; color: var(--vs-text-3); font-size: 11.5px; font-weight: 400; }
+  .code { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; padding: 3px 3px 3px 12px; border-radius: 10px; background: var(--vs-recessed); }
+  .code code { flex: 1; min-width: 0; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+  .field { flex: 1; min-width: 0; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--vs-recessed); color: var(--vs-text); font: 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; outline: none; }
+  .field::placeholder { color: var(--vs-text-3); }
+  .field:focus { box-shadow: 0 0 0 2px var(--vs-selected-rim); }
+  .fine { margin: 0; color: var(--vs-text-3); font-size: 11.5px; line-height: 1.45; }
+  .sec-label { margin: 2px 0 -6px; color: var(--vs-text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .btn.accent { background: linear-gradient(135deg, var(--yt-2), var(--yt)); box-shadow: 0 4px 14px var(--yt-glow); color: #fff; font-weight: 600; }
+  .btn.accent:hover:not(:disabled) { background: linear-gradient(135deg, var(--yt-2), var(--yt)); filter: brightness(1.08); }
+  .dl-list { display: grid; gap: 6px; }
+  .dl-row .actions { opacity: 1; }
+  .dl-row .lbl { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--vs-fill-2); color: var(--vs-text-2); font-size: 11px; font-weight: 500; }
+  .dl-bar { display: block; height: 4px; margin: 5px 0 4px; overflow: hidden; border-radius: 999px; background: var(--vs-recessed); }
+  .dl-bar > span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--yt); transition: width 0.4s var(--vs-ease); }
+  .dl-row.done .dl-bar > span { background: #30d158; }
+  .dl-row.failed .dl-bar > span, .dl-row.cancelled .dl-bar > span { background: var(--vs-text-3); }
+  .dl-row.processing .dl-bar > span { animation: pulse 1.2s ease-in-out infinite; }
+  .dl-row .dl-status { display: block; overflow: hidden; color: var(--vs-text-3); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .dl-row.failed .dl-status { color: var(--vs-danger); white-space: normal; }
+  .dl-row.compact { padding: 6px 4px 6px 12px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); cursor: default; }
+  .dl-row.compact .title { -webkit-line-clamp: 1; }
+
   /* Narrow windows: the playlists become a strip above the player. */
   @media (max-width: 640px) {
     #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -174,6 +256,7 @@
   <nav class="side" aria-label="Library">
     <div class="brand"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.76-1.77C18.27 5 12 5 12 5s-6.27 0-7.84.43A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.76 1.77C5.73 19 12 19 12 19s6.27 0 7.84-.43a2.5 2.5 0 0 0 1.76-1.77A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8zM10 15V9l5.2 3L10 15z"/></svg><span>YouTube</span></div>
     <button class="nav" id="nav-history" type="button" data-icon="history"><span class="text"><span class="name">Recently played</span><small id="history-count"></small></span></button>
+    <button class="nav" id="nav-downloads" type="button" data-icon="download"><span class="text"><span class="name">Downloads</span><small id="downloads-count"></small></span></button>
     <div class="side-label"><span>Playlists</span><button class="icon-btn sm" id="new-list" type="button" title="New playlist" aria-label="New playlist" data-icon="add"></button></div>
     <div class="lists" id="lists"></div>
   </nav>
@@ -206,6 +289,7 @@
       <button class="icon-btn" id="shuffle-btn" type="button" title="Shuffle" aria-label="Shuffle" aria-pressed="false" data-icon="shuffle"></button>
       <button class="icon-btn" id="repeat-btn" type="button" title="Repeat playlist" aria-label="Repeat playlist" aria-pressed="false" data-icon="repeat"></button>
       <div class="now-title" id="now-title"><b>Nothing playing</b><small></small></div>
+      <button class="icon-btn" id="dl-btn" type="button" title="Download (D)" aria-label="Download" aria-haspopup="dialog" aria-expanded="false" aria-controls="dl-sheet" data-icon="download"></button>
       <button class="icon-btn" id="save-btn" type="button" title="Save to playlist" aria-label="Save to playlist" data-icon="playlist_add"></button>
       <button class="icon-btn" id="yt-btn" type="button" title="Watch on YouTube" aria-label="Watch on YouTube" data-icon="open_in_new"></button>
     </div>
@@ -226,6 +310,8 @@
   </div>
 
   <div class="toast" id="toast" role="status" hidden></div>
+  <!-- Download options for the playing video (drawn by the script; downloads.js does the work). -->
+  <section class="sheet" id="dl-sheet" role="dialog" aria-label="Download" tabindex="-1" hidden></section>
 </div>
 
 <script>
@@ -261,6 +347,16 @@
     playlist_add: 'M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z',
     open_in_new: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z',
     video: 'M10 8.64v6.72L15.27 12z M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z',
+    download: 'M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z',
+    folder: 'M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
+    folder_open: 'M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z',
+    computer: 'M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z',
+    check: 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+    copy: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
+    warning: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
+    music: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z',
+    movie: 'M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z',
+    refresh: 'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
   };
 
   // ── DOM helpers ─────────────────────────────────────────────
@@ -309,6 +405,9 @@
   const placeholder = $('placeholder');
   const lists = $('lists');
   const navHistory = $('nav-history');
+  const navDownloads = $('nav-downloads');
+  const dlBtn = $('dl-btn');
+  const sheet = $('dl-sheet');
   const heading = $('heading');
   const headActions = $('head-actions');
   const tracks = $('tracks');
@@ -470,6 +569,7 @@
     repeat: library.repeat,
     view: library.lastPlaylist || 'history', // 'history' | a playlist id
     playing: null,          // { videoId, playlistId, listId } — listId when playing from a playlist
+    nowVideo: null,         // the video the player says it's on (a YouTube playlist moves on by itself)
     isPlaying: false,
     ready: false,           // the player page for the current src has loaded
     creating: false,
@@ -590,6 +690,7 @@
   function renderSide() {
     navHistory.classList.toggle('active', state.view === 'history');
     $('history-count').textContent = plural(state.history.length, 'video');
+    renderDownloadsNav();
     let focus = null;
     const items = state.playlists.map((p) => {
       if (state.renaming === p.id) {
@@ -617,6 +718,7 @@
   }
 
   function renderHead() {
+    if (state.view === 'downloads') return renderDownloadsHead();
     const list = currentList();
     if (!list) {
       heading.replaceChildren('Recently played', h('small', {}, state.history.length ? plural(state.history.length, 'video') : ''));
@@ -634,8 +736,8 @@
     );
   }
 
-  function thumb(videoId) {
-    const el = h('span', { class: 'thumb' }, icon(videoId ? 'video' : 'list'));
+  function thumb(videoId, fallback) {
+    const el = h('span', { class: 'thumb' }, icon(fallback || (videoId ? 'video' : 'list')));
     if (videoId) {
       const img = h('img', { src: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
       img.addEventListener('error', () => img.remove(), { once: true });
@@ -647,6 +749,7 @@
   const stop = (fn) => (e) => { e.stopPropagation(); fn(e); };
 
   function renderTracks() {
+    if (state.view === 'downloads') return renderDownloadRows();
     const list = currentList();
     if (!list) return renderHistoryRows();
     const playingAt = state.playing && state.playing.listId === list.id ? playingIndex() : -1;
@@ -748,12 +851,15 @@
     repeatBtn.setAttribute('aria-pressed', String(state.repeat));
     saveBtn.disabled = !(p && p.videoId);
     ytBtn.disabled = !p;
+    renderDlButton();
   }
 
   // ── Playback ───────────────────────────────────────────────
   function load(videoId, playlistId) {
     state.ready = false;
     state.isPlaying = false;
+    state.nowVideo = videoId || null;
+    targetChanged();
     frame.src = buildEmbedSrc({ videoId, playlistId });
     frame.style.display = 'block';
     placeholder.style.display = 'none';
@@ -880,6 +986,11 @@
     else if ((msg.event === 'infoDelivery' || msg.event === 'initialDelivery') && info && typeof info === 'object') {
       const data = info.videoData;
       if (data && typeof data.title === 'string' && data.video_id) learnTitle(String(data.video_id), data.title, data.author);
+      if (data && VIDEO_ID_RE.test(String(data.video_id)) && String(data.video_id) !== state.nowVideo) {
+        state.nowVideo = String(data.video_id);
+        targetChanged();
+        renderNow();
+      }
       if (typeof info.playerState === 'number') onPlayerState(info.playerState);
     }
   });
@@ -907,11 +1018,13 @@
   // ── Playlists ──────────────────────────────────────────────
   // Switching views keeps the sidebar's buttons (a double-click on one renames it).
   function select(view) {
-    if (view !== 'history' && !findList(view)) return;
+    if (view !== 'history' && view !== 'downloads' && !findList(view)) return;
     state.view = view;
-    if (view !== 'history') { state.lastPlaylist = view; saveLibrary(); }
+    if (view !== 'history' && view !== 'downloads') { state.lastPlaylist = view; saveLibrary(); }
+    if (view === 'downloads') { downloads(true); dl.listKey = ''; }
     msgRow.textContent = '';
     navHistory.classList.toggle('active', view === 'history');
+    navDownloads.classList.toggle('active', view === 'downloads');
     lists.querySelectorAll('.nav').forEach((el) => el.classList.toggle('active', el.dataset.list === view));
     renderHead();
     renderTracks();
@@ -1001,7 +1114,7 @@
 
   function saveToPlaylist(videoId) {
     if (!videoId) return;
-    const list = state.view !== 'history' ? currentList() : findList(state.lastPlaylist) || state.playlists[0] || createPlaylist('My playlist', false);
+    const list = currentList() || findList(state.lastPlaylist) || state.playlists[0] || createPlaylist('My playlist', false);
     const added = addVideos(list, [videoId]);
     showToast(added ? `Saved to “${list.name}”` : `Already in “${list.name}”`);
     render();
@@ -1094,7 +1207,451 @@
   dropTarget(tracks, (e) => {
     const list = currentList() || targetList();
     if (list) addDroppedVideo(e, list);
-  }, () => !state.drag || (!!currentList() && state.drag.from !== state.view));
+  }, () => state.view !== 'downloads' && (!state.drag || (!!currentList() && state.drag.from !== state.view)));
+
+  // ── Downloads ──────────────────────────────────────────────
+  // The engine and the list of downloads live in downloads.js, which main.js loads once and keeps:
+  // every window shares them, and a download carries on after its window closes. This page draws
+  // them: the Download panel for the playing video, and the Downloads view. Everything shown is text
+  // (textContent); thumbnails come only from i.ytimg.com, by video id.
+  const DL_RELAY = DATA_DIR + '/relay.json';
+  const DL_LIST = DATA_DIR + '/downloads.json';
+  const dl = {
+    open: false, target: null, info: null, loading: false, error: '', choice: '', confirm: '', actionError: '',
+    setupError: '', relay: null, pairing: '', connecting: false, seq: 0, key: '', listKey: '',
+  };
+  const testSources = new Map();    // tests: a local video site in place of YouTube, per video id
+  let dlApi = null;
+  let dlUnsub = null;
+  let dlTimer = 0;
+  let relayTimer = 0;
+
+  // The module, loaded when it's first needed (or at once, if downloads were used before).
+  function downloads(load) {
+    if (dlApi) return dlApi;
+    if (!load) {
+      try { const fs = getFS(); if (!fs.existsSync(DL_RELAY) && !fs.existsSync(DL_LIST)) return null; } catch (_) { return null; }
+    }
+    try { dlApi = platform.host.callCommand('youtube-player.downloads') || null; } catch (e) { console.error('youtube-player: downloads', e); }
+    if (dlApi) { dlUnsub = dlApi.subscribe(onDownloadsEvent); dlApi.refreshMissing(); }
+    return dlApi;
+  }
+  function onDownloadsEvent(ev) {
+    if (ev && ev.type === 'unpaired') { dl.setupError = ev.error || ''; dl.relay = null; }
+    if (dlTimer) return;
+    dlTimer = setTimeout(() => { dlTimer = 0; refreshDownloads(); }, 150);
+  }
+  function refreshDownloads() {
+    renderDownloadsNav();
+    renderDlButton();
+    if (state.view === 'downloads') { renderHead(); renderTracks(); }
+    if (dl.open) renderSheet();
+  }
+  const onVfsChanged = () => { if (dlApi) dlApi.refreshMissing(); };
+  try { platform.window.addEventListener('vfs:changed', onVfsChanged); } catch (_) {}
+  const missingTimer = setInterval(() => { if (dlApi && state.view === 'downloads') dlApi.refreshMissing(); }, 5000);
+  window.addEventListener('pagehide', () => {
+    if (dlUnsub) dlUnsub();
+    clearInterval(relayTimer);
+    clearInterval(missingTimer);
+    try { platform.window.removeEventListener('vfs:changed', onVfsChanged); } catch (_) {}
+  });
+
+  // What the panel downloads: the video the player is on.
+  const downloadTarget = () => state.nowVideo || (state.playing && state.playing.videoId) || null;
+  const sourceUrl = (id) => testSources.get(id) || `https://www.youtube.com/watch?v=${id}`;
+  function targetChanged() {
+    if (!dl.open) return;
+    syncTarget();
+    renderSheet();
+  }
+  function syncTarget() {
+    const id = downloadTarget();
+    if (id === dl.target && (dl.info || dl.loading)) return;   // an error is tried again
+    dl.target = id;
+    dl.info = null;
+    dl.loading = false;
+    dl.error = '';
+    dl.actionError = '';
+    dl.confirm = '';
+    if (id && dlApi && dlApi.relay() && dlApi.hasJspi()) lookUpTarget(false);
+  }
+  function lookUpTarget(fresh) {
+    const id = dl.target;
+    const api = dlApi;
+    if (!id || !api) return;
+    const url = sourceUrl(id);
+    const seq = ++dl.seq;
+    const cached = !fresh && api.cachedInfo(url);
+    if (cached) { setInfo(cached); return; }
+    dl.loading = true;
+    dl.error = '';
+    dl.info = null;
+    api.lookUp(url, { fresh }).then((r) => {
+      if (seq !== dl.seq) return;
+      dl.loading = false;
+      if (r && r.ok) setInfo(r);
+      else if (!(r && r.cancelled)) dl.error = (r && r.error) || "yt-dlp couldn't read this video.";
+      if (dl.open) renderSheet();
+    });
+  }
+  function setInfo(r) {
+    dl.info = r;
+    dl.error = '';
+    if (!r.choices.some((c) => c.id === dl.choice)) {
+      const videos = r.choices.filter((c) => c.kind === 'video');
+      dl.choice = (videos.find((c) => c.height <= 1080) || videos[0] || r.choices[0] || {}).id || '';
+    }
+  }
+
+  // ── The panel ──
+  function openSheet() {
+    const api = downloads(true);
+    if (!api) { showToast("Downloads aren't available."); return; }
+    dl.open = true;
+    dl.key = '';
+    sheet.hidden = false;
+    syncTarget();
+    renderSheet();
+    renderDlButton();
+    startRelayChecks();
+    const first = sheet.querySelector('.chip.on, input, .btn.accent');
+    if (first) first.focus({ preventScroll: true });
+  }
+  function closeSheet() {
+    if (!dl.open) return;
+    dl.open = false;
+    dl.confirm = '';
+    sheet.hidden = true;
+    clearInterval(relayTimer);
+    relayTimer = 0;
+    renderDlButton();
+  }
+  function toggleSheet() { if (dl.open) closeSheet(); else openSheet(); }
+
+  // The relay is checked while the panel is open: now, then every 15 s.
+  function startRelayChecks() {
+    clearInterval(relayTimer);
+    const check = () => {
+      const api = dlApi;
+      if (!api || !api.relay() || !dl.open) return;
+      api.checkRelay().then((r) => {
+        if (!dl.open || !api.relay()) return;
+        if (r.kind === 'pair') { api.unpair(); dl.setupError = r.error; dl.relay = null; }
+        else dl.relay = r;
+        renderSheet();
+      });
+    };
+    check();
+    relayTimer = setInterval(check, 15000);
+  }
+
+  // Below the Download button, kept inside the window (it moves up over the video when it must).
+  function placeSheet() {
+    if (!dl.open) return;
+    const app = $('app').getBoundingClientRect();
+    const b = dlBtn.getBoundingClientRect();
+    sheet.style.maxHeight = `${Math.max(200, app.height - 24)}px`;
+    sheet.style.right = `${Math.max(12, Math.round(app.right - b.right - 6))}px`;
+    const top = Math.min(b.bottom - app.top + 6, app.height - 12 - sheet.offsetHeight);
+    sheet.style.top = `${Math.max(12, Math.round(top))}px`;
+  }
+  window.addEventListener('resize', placeSheet);
+
+  const rowsKey = (list) => list.map((d) => `${d.id}:${d.status}:${d.missing ? 1 : 0}:${d.hasBlob ? 1 : 0}`).join('|');
+  const statusText = (d) => d.text + (d.error && d.status === 'done' ? ` · ${d.error}` : '');
+  // Progress only: the bars and the status lines of rows already drawn.
+  function patchRows(container, list) {
+    const byId = new Map(list.map((d) => [d.id, d]));
+    for (const row of container.querySelectorAll('[data-download]')) {
+      const d = byId.get(row.dataset.download);
+      if (!d) continue;
+      row.querySelector('.dl-bar > span').style.width = `${d.percent}%`;
+      row.querySelector('.dl-status').textContent = statusText(d);
+    }
+  }
+
+  function renderSheet() {
+    if (!dl.open) return;
+    const api = dlApi;
+    const relay = api && api.relay();
+    const view = !api ? 'none' : !relay ? 'setup' : !dl.target ? 'empty' : 'video';
+    const eng = api ? api.engine() : null;
+    const settings = api ? api.settings() : null;
+    const mine = view === 'video' ? api.list().filter((d) => d.videoId === dl.target).slice(0, 5) : [];
+    const key = JSON.stringify(view === 'setup'
+      ? [view, dl.setupError, dl.connecting]
+      : [view, dl.target, dl.loading, dl.error, dl.info && dl.info.url, dl.choice, dl.confirm, dl.actionError, settings,
+        rowsKey(mine), eng && [eng.phase, eng.text, eng.busy], dl.relay && [dl.relay.ok, dl.relay.error], titleOf(dl.target)]);
+    if (key === dl.key && sheet.dataset.view === view) {
+      patchRows(sheet, mine);
+      return;
+    }
+    dl.key = key;
+    const hadFocus = document.activeElement && sheet.contains(document.activeElement) ? document.activeElement.getAttribute('name') || document.activeElement.dataset.action || document.activeElement.dataset.choice || '' : '';
+    sheet.dataset.view = view;
+    if (view === 'none') sheet.replaceChildren(sheetHead('Download', ''), h('div', { class: 'sheet-body' }, h('p', { class: 'note err' }, "Downloads aren't available.")));
+    else if (view === 'setup') sheet.replaceChildren(...setupView(api));
+    else sheet.replaceChildren(...videoView(api, view, eng, settings, mine));
+    if (hadFocus) {
+      const q = CSS.escape(hadFocus);
+      const el = sheet.querySelector(`[name="${q}"], [data-action="${q}"], [data-choice="${q}"]`);
+      if (el) { el.focus({ preventScroll: true }); if (el.tagName === 'INPUT') el.setSelectionRange(el.value.length, el.value.length); }
+    }
+    placeSheet();
+  }
+
+  function sheetHead(title, sub) {
+    return h('div', { class: 'sheet-head' }, icon('download'),
+      h('span', { class: 't' }, h('b', {}, title), sub ? h('small', { title: sub }, sub) : null),
+      h('button', { class: 'icon-btn sm', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close', dataset: { action: 'close-downloads' }, onclick: closeSheet }, icon('close')));
+  }
+  const noJspi = () => h('p', { class: 'note warn', dataset: { status: 'no-jspi' } }, h('b', {}, "This browser can't run the downloader. "), 'It needs WebAssembly JSPI: Chrome or Edge 137 or newer.');
+
+  function copyButton(text) {
+    const btn = h('button', { class: 'icon-btn sm', type: 'button', title: 'Copy', 'aria-label': `Copy ${text}` }, icon('copy'));
+    btn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); btn.replaceChildren(icon('check')); setTimeout(() => btn.replaceChildren(icon('copy')), 1500); } catch (_) { /* no clipboard */ }
+    });
+    return btn;
+  }
+
+  function setupView(api) {
+    const command = api.relayCommand(location.origin);
+    const field = h('input', { class: 'field', name: 'pairing', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'http://127.0.0.1:7824#ytp_…', 'aria-label': 'The line the relay printed' });
+    field.value = dl.pairing;
+    const connect = h('button', { class: 'btn sm accent', type: 'submit', dataset: { action: 'connect' }, disabled: dl.connecting || !dl.pairing.trim() }, dl.connecting ? 'Connecting…' : 'Connect');
+    field.addEventListener('input', () => { dl.pairing = field.value; connect.disabled = dl.connecting || !field.value.trim(); });
+    const getRelay = () => api.downloadRelayScript().catch((e) => { dl.setupError = `Couldn't download the relay: ${e.message}`; renderSheet(); });
+    return [
+      sheetHead('Download videos', 'Into Files, or onto this computer'),
+      h('div', { class: 'sheet-body' },
+        api.hasJspi() ? null : noJspi(),
+        h('p', { class: 'intro' }, "yt-dlp runs right here, in the browser. A web page can't reach YouTube by itself, so a small relay on this computer passes the requests on. It talks only to YouTube's servers."),
+        h('ol', { class: 'steps' },
+          h('li', {},
+            h('h3', {}, 'Run the relay', h('span', {}, 'needs Node.js 18 or newer')),
+            h('div', { class: 'row' },
+              h('button', { class: 'btn sm', type: 'button', dataset: { action: 'download-relay' }, onclick: getRelay }, icon('download'), 'ytdl-proxy.mjs'),
+              h('span', { class: 'stage-text' }, 'then, in a terminal:')),
+            h('div', { class: 'code' }, h('code', {}, command), copyButton(command))),
+          h('li', {},
+            h('h3', {}, 'Paste the line it prints'),
+            h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); connectRelay(); } }, field, connect),
+            dl.setupError ? h('p', { class: 'note err', role: 'alert', dataset: { status: 'setup-error' } }, dl.setupError) : null)),
+        h('p', { class: 'fine' }, 'The first download fetches Python (12 MB) and yt-dlp (3 MB), and ffmpeg (35 MB) for HD and MP3. Download only videos you have the right to keep.')),
+    ];
+  }
+
+  async function connectRelay() {
+    const api = dlApi;
+    if (!api || dl.connecting || !dl.pairing.trim()) return;
+    dl.connecting = true;
+    dl.setupError = '';
+    renderSheet();
+    const r = await api.pair(dl.pairing);
+    dl.connecting = false;
+    if (!r.ok) { dl.setupError = r.error; renderSheet(); return; }
+    dl.pairing = '';
+    dl.relay = r;
+    dl.target = null;
+    syncTarget();
+    renderSheet();
+    startRelayChecks();
+  }
+  function disconnectRelay() {
+    if (!dlApi) return;
+    dlApi.unpair();
+    dl.relay = null;
+    dl.info = null;
+    dl.target = null;
+    dl.error = '';
+    renderSheet();
+  }
+
+  function lookingText(api, eng) {
+    if (eng.phase === 'starting') return eng.detail || 'Starting the downloader…';
+    if (api.list().some((d) => d.active)) return 'Looking up the qualities, after the download in progress…';
+    return 'Looking up the qualities…';
+  }
+
+  function videoView(api, view, eng, settings, mine) {
+    const relay = api.relay();
+    const info = dl.info;
+    const title = (dl.target && titleOf(dl.target)) || (info && info.title) || (dl.target ? `Video ${dl.target}` : '');
+    const body = [];
+    if (!api.hasJspi()) body.push(noJspi());
+    if (view === 'empty') {
+      body.push(h('p', { class: 'intro', dataset: { status: 'nothing-playing' } }, 'Play a video, then download it here.'));
+    } else {
+      if (eng.phase === 'failed') {
+        body.push(h('div', { class: 'note err', dataset: { status: 'engine-failed' } }, h('b', {}, "The downloader couldn't start. "), eng.error,
+          h('div', { class: 'row' }, h('button', { class: 'btn sm', type: 'button', dataset: { action: 'retry-engine' }, onclick: () => { api.retryEngine(); lookUpTarget(true); renderSheet(); } }, icon('refresh'), 'Try again'))));
+      }
+      if (dl.loading) {
+        body.push(h('div', { class: 'chips', 'aria-busy': 'true' }, ...[0, 1, 2, 3].map(() => h('span', { class: 'chip skel' }))),
+          h('div', { class: 'stage-text', dataset: { status: 'stage' } }, lookingText(api, eng)));
+      }
+      if (dl.error && eng.phase !== 'failed') {
+        body.push(h('div', { class: 'note err', role: 'alert', dataset: { status: 'dl-error' } }, dl.error,
+          h('div', { class: 'row' }, h('button', { class: 'btn sm', type: 'button', dataset: { action: 'retry-lookup' }, onclick: () => { lookUpTarget(true); renderSheet(); } }, icon('refresh'), 'Try again'))));
+      }
+      if (info) {
+        const meta = [info.channel, api.fmtTime(info.duration)].filter(Boolean).join(' · ');
+        if (meta) body.push(h('p', { class: 'sub' }, meta));
+        if (info.choices.length) {
+          body.push(h('div', { class: 'chips', role: 'radiogroup', 'aria-label': 'Quality' }, ...info.choices.map((c) => h('button', {
+            class: `chip${dl.choice === c.id ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(dl.choice === c.id), dataset: { choice: c.id },
+            onclick: () => { dl.choice = c.id; dl.confirm = ''; dl.actionError = ''; renderSheet(); },
+          }, icon(c.kind === 'audio' ? 'music' : 'movie'), c.label, c.size ? h('small', {}, api.fmtBytes(c.size)) : null))));
+        } else {
+          body.push(h('p', { class: 'note err' }, 'Nothing downloadable was offered for this video.'));
+        }
+        const dest = (name, ic, label, sub) => h('button', {
+          class: `seg${settings.dest === name ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(settings.dest === name), dataset: { dest: name },
+          onclick: () => { dl.confirm = ''; dl.actionError = ''; api.setSettings({ ...settings, dest: name }); },
+        }, icon(ic), h('span', {}, label), sub ? h('small', { title: settings.folder }, sub) : null);
+        body.push(h('div', { class: 'seg-row', role: 'radiogroup', 'aria-label': 'Save to' },
+          dest('files', 'folder', 'Files', api.tilde(settings.folder)),
+          dest('computer', 'computer', 'This computer'),
+          settings.dest === 'files' ? h('button', { class: 'linkbtn', type: 'button', dataset: { action: 'pick-folder' }, onclick: pickFolder }, 'Change folder…') : null));
+        if (dl.confirm) {
+          body.push(h('div', { class: 'note warn', dataset: { status: 'confirm' } }, dl.confirm,
+            h('div', { class: 'row' },
+              h('button', { class: 'btn sm accent', type: 'button', dataset: { action: 'confirm-download' }, onclick: () => startDownload(true) }, 'Save anyway'),
+              h('button', { class: 'btn sm', type: 'button', dataset: { action: 'cancel-confirm' }, onclick: () => { dl.confirm = ''; renderSheet(); } }, 'Cancel'))));
+        } else {
+          body.push(h('div', { class: 'row' }, h('button', { class: 'btn accent', type: 'button', dataset: { action: 'download' }, disabled: !info.choices.some((c) => c.id === dl.choice), onclick: () => startDownload(false) }, icon('download'), 'Download')));
+        }
+        if (dl.actionError) body.push(h('p', { class: 'note err', role: 'alert', dataset: { status: 'action-error' } }, dl.actionError));
+      }
+      if (mine.length) body.push(h('div', { class: 'sec-label' }, 'This video'), h('div', { class: 'dl-list' }, ...mine.map((d) => downloadRow(d, true))));
+    }
+    const down = dl.relay && !dl.relay.ok;
+    return [
+      sheetHead('Download', title),
+      h('div', { class: 'sheet-body' }, ...body),
+      h('div', { class: 'sheet-foot' },
+        h('span', { class: `dot ${down ? 'off' : dl.relay ? 'on' : 'warn'}` }),
+        h('span', { dataset: { status: 'relay' }, title: down ? dl.relay.error : relay.url }, down ? dl.relay.error : `Relay ${relay.url.replace(/^http:\/\//, '')}`),
+        h('span', { class: 'sep' }, '·'),
+        h('span', { class: 'grow', dataset: { status: 'engine', phase: eng.phase }, title: eng.text }, eng.phase === 'ready' && eng.stage !== 'solving' && eng.stage !== 'ffmpeg' ? `yt-dlp ${eng.ytdlp}` : eng.text),
+        h('button', { class: 'linkbtn', type: 'button', dataset: { action: 'show-downloads' }, onclick: () => { closeSheet(); select('downloads'); } }, 'All downloads'),
+        h('button', { class: 'linkbtn', type: 'button', dataset: { action: 'disconnect' }, onclick: disconnectRelay }, 'Disconnect')),
+    ];
+  }
+
+  function startDownload(confirmed) {
+    const api = dlApi;
+    const info = dl.info;
+    const choice = info && info.choices.find((c) => c.id === dl.choice);
+    if (!api || !choice) return;
+    const settings = api.settings();
+    const verdict = api.check(choice, settings);
+    dl.actionError = '';
+    if (verdict.error) { dl.actionError = verdict.error; renderSheet(); return; }
+    if (verdict.confirm && !confirmed) { dl.confirm = verdict.confirm; renderSheet(); return; }
+    dl.confirm = '';
+    try {
+      api.start(info, choice.id, settings, dl.target);
+      showToast(`Downloading “${titleOf(dl.target) || info.title}” (${choice.label})`);
+    } catch (e) {
+      dl.actionError = e.message;
+    }
+    renderSheet();
+  }
+
+  async function pickFolder() {
+    const api = dlApi;
+    const settings = api.settings();
+    let dir = null;
+    try { dir = await platform.host.showFileDialog({ mode: 'folder', title: 'Save downloads in', start: settings.folder, anchor: window }); }
+    catch (e) { dl.actionError = e.message; renderSheet(); return; }
+    if (!dir) return;
+    try {
+      if (platform.host.pathPolicy.isKernelOwned(dir)) { dl.actionError = `${dir} belongs to the system. Pick a folder in your home.`; renderSheet(); return; }
+    } catch (_) { /* no policy */ }
+    dl.actionError = '';
+    api.setSettings({ dest: 'files', folder: dir });
+  }
+
+  // ── Rows (the panel's, compact, and the Downloads view's) ──
+  function downloadRow(d, compact) {
+    const api = dlApi;
+    const inFiles = d.status === 'done' && !!d.path && !d.missing;
+    const canSave = inFiles || (d.status === 'done' && d.hasBlob);
+    const act = (name, label, ic, fn) => h('button', { class: 'icon-btn sm', type: 'button', title: label, 'aria-label': label, dataset: { action: name }, onclick: stop(fn) }, icon(ic));
+    const bar = h('span', {});
+    bar.style.width = `${d.percent}%`;
+    const row = h('div', { class: `track dl-row ${d.status}${compact ? ' compact' : ''}`, dataset: { download: d.id, state: d.status } },
+      compact ? null : thumb(d.videoId, d.kind === 'audio' ? 'music' : 'movie'),
+      h('span', { class: 'info' },
+        h('span', { class: 'title', title: d.path || d.title || '' }, d.title || 'Video', d.label ? h('span', { class: 'lbl' }, d.label) : null),
+        h('span', { class: 'dl-bar' }, bar),
+        h('span', { class: 'dl-status', dataset: { status: 'download' } }, statusText(d))),
+      h('span', { class: 'actions' },
+        d.active ? act('cancel', 'Cancel', 'close', () => api.cancel(d.id)) : null,
+        inFiles ? act('open', 'Open', 'play', () => openDownload(d)) : null,
+        inFiles ? act('reveal', 'Show in Files', 'folder_open', () => api.reveal(d.id)) : null,
+        canSave ? act('save-computer', 'Save to this computer', 'computer', () => saveDownload(d)) : null,
+        d.active ? null : act('remove', 'Remove from the list', 'trash', () => api.remove(d.id))));
+    if (inFiles && !compact) row.addEventListener('dblclick', () => openDownload(d));
+    return row;
+  }
+  function openDownload(d) {
+    try { dlApi.open(d.id); } catch (e) { showToast(`Couldn't open it: ${e.message}`); }
+  }
+  function saveDownload(d) {
+    try { dlApi.saveToComputer(d.id); } catch (e) { showToast(`Couldn't save it: ${e.message}`); }
+  }
+
+  // ── The Downloads view ──
+  function renderDownloadsHead() {
+    const list = dlApi ? dlApi.list() : [];
+    heading.replaceChildren('Downloads', h('small', {}, list.length ? plural(list.length, 'download') : ''));
+    headActions.replaceChildren(...(list.some((d) => !d.active)
+      ? [h('button', { class: 'btn sm', type: 'button', dataset: { action: 'clear-downloads' }, onclick: () => dlApi.clearFinished() }, icon('trash'), 'Clear finished')]
+      : []));
+  }
+  function renderDownloadRows() {
+    const list = dlApi ? dlApi.list() : [];
+    if (!list.length) {
+      dl.listKey = '';
+      tracks.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'No downloads yet'), 'Play a video, then press Download under the player to save it into Files or onto this computer.'));
+      return;
+    }
+    const key = rowsKey(list);
+    if (key === dl.listKey && tracks.querySelector('[data-download]')) { patchRows(tracks, list); return; }
+    dl.listKey = key;
+    tracks.replaceChildren(h('div', { class: 'dl-list' }, ...list.map((d) => downloadRow(d, false))));
+  }
+  function renderDownloadsNav() {
+    navDownloads.classList.toggle('active', state.view === 'downloads');
+    const list = dlApi ? dlApi.list() : [];
+    const active = list.filter((d) => d.active).length;
+    $('downloads-count').textContent = active ? `${active} downloading` : list.length ? plural(list.length, 'download') : '';
+    navDownloads.classList.toggle('is-playing', active > 0);
+  }
+  function renderDlButton() {
+    const id = downloadTarget();
+    dlBtn.disabled = !id && !dl.open;
+    dlBtn.setAttribute('aria-expanded', String(dl.open));
+    const mine = id && dlApi ? dlApi.list().filter((d) => d.active && d.videoId === id) : [];
+    dlBtn.classList.toggle('busy', mine.length > 0);
+    if (mine.length) dlBtn.style.setProperty('--p', String(Math.max(3, Math.round(Math.max(...mine.map((d) => d.percent))))));
+    dlBtn.title = mine.length ? `Downloading: ${mine[0].text}` : 'Download (D)';
+  }
+
+  // Esc closes the panel (wherever the focus is in this window); so does a click anywhere else in it.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !dl.open) return;
+    const inside = sheet.contains(document.activeElement);
+    closeSheet();
+    if (inside) dlBtn.focus();
+  }, true);
+  document.addEventListener('mousedown', (e) => {
+    if (dl.open && !sheet.contains(e.target) && !dlBtn.contains(e.target)) closeSheet();
+  });
 
   // ── Wiring ─────────────────────────────────────────────────
   function submit() {
@@ -1132,6 +1689,8 @@
   });
 
   navHistory.addEventListener('click', () => select('history'));
+  navDownloads.addEventListener('click', () => select('downloads'));
+  dlBtn.addEventListener('click', toggleSheet);
   $('new-list').addEventListener('click', () => { state.creating = true; renderSide(); });
   toggleBtn.addEventListener('click', togglePlay);
   prevBtn.addEventListener('click', () => step(-1, false));
@@ -1149,6 +1708,7 @@
     else if (e.key === 'N' && e.shiftKey) step(1, false);
     else if (e.key === 'P' && e.shiftKey) step(-1, false);
     else if (e.key === '/') { e.preventDefault(); input.focus(); }
+    else if (e.key === 'd' && (dl.open || downloadTarget())) { e.preventDefault(); toggleSheet(); }
   });
 
   // Test/introspection hook, mirroring window.__terminalApp elsewhere in this
@@ -1163,9 +1723,21 @@
     loadFromInput: (raw) => { input.value = raw; submit(); },
     addFromInput: (raw) => { input.value = raw; addFromInput(); },
     select,
+    // Downloads: the shared module (downloads.js; .test has its helpers), the panel, and a local
+    // video site to look up in place of YouTube for a video id (the module must allow its origin).
+    downloads: {
+      api: () => downloads(true),
+      open: openSheet,
+      close: closeSheet,
+      isOpen: () => dl.open,
+      target: downloadTarget,
+      setTestSource: (videoId, url) => { testSources.set(String(videoId), String(url)); },
+      state: () => ({ target: dl.target, loading: dl.loading, error: dl.error, choice: dl.choice, info: dl.info ? { title: dl.info.title, choices: dl.info.choices.map((c) => c.id) } : null }),
+    },
   };
 
   if (state.view !== 'history' && !currentList()) state.view = 'history';
+  downloads(false);
   render();
 
   // Opened with a link (another app's "Open in YouTube Player"): play it. A value, checked

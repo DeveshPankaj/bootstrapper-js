@@ -16,7 +16,7 @@ const PROVIDED = ['platform', 'fs', 'React', 'ReactDOM', 'window', 'document', '
 const BROWSER = Object.getOwnPropertyNames(globalThis).concat(['navigator', 'location', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle',
   'HTMLElement', 'Element', 'Node', 'Image', 'ImageData', 'createImageBitmap', 'CustomEvent', 'Event', 'DOMParser', 'XMLSerializer', 'Blob', 'File', 'FileReader', 'Response',
   'Request', 'Headers', 'DecompressionStream', 'CompressionStream', 'TextDecoder', 'TextEncoder', 'crypto', 'fetch', 'localStorage', 'sessionStorage', 'alert', 'confirm', 'prompt',
-  'structuredClone', 'queueMicrotask', 'AbortController', 'OffscreenCanvas', 'ResizeObserver', 'MutationObserver', 'IntersectionObserver', 'URL', 'URLSearchParams'])
+  'structuredClone', 'queueMicrotask', 'AbortController', 'OffscreenCanvas', 'ResizeObserver', 'MutationObserver', 'IntersectionObserver', 'URL', 'URLSearchParams', 'Worker'])
 const allowed = new Set([...PROVIDED, ...BROWSER, ...extra])
 
 let bad = 0

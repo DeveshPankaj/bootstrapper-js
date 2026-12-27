@@ -36,6 +36,7 @@ const scripts = [
     'testing/scripts/test-bookmarks.mjs',
     'testing/scripts/test-youtube-player.mjs',
     'testing/scripts/test-notebook-ui.mjs',
+    'testing/scripts/test-notebook-input.mjs',
     'testing/scripts/test-vector-store.mjs',
     'testing/scripts/test-spreadsheet.mjs',
     'testing/scripts/test-sqlite-charts.mjs',
@@ -66,6 +67,8 @@ const scripts = [
     'testing/scripts/test-nn-builder.mjs',
     'testing/scripts/test-nn-api.mjs',
     'testing/scripts/test-second-guess.mjs',
+    'testing/scripts/test-esp-workbench.mjs',
+    'testing/scripts/test-youtube-player-downloads.mjs',
     'testing/scripts/perf/test-boot-loading.mjs',
 ].filter(s => !filter || filter.test(s));
 

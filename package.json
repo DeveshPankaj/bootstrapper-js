@@ -8,11 +8,13 @@
 	},
 	"devDependencies": {
 		"@anthropic-ai/sdk": "1.23.0",
+		"@jtarrio/webrtlsdr": "3.0.7",
 		"@types/node": "^20.7.0",
 		"@types/react": "^19.0.8",
 		"@types/react-dom": "^19.0.3",
 		"@types/serviceworker": "^0.0.79",
 		"copy-webpack-plugin": "^12.0.2",
+		"esptool-js": "0.8.0",
 		"html-webpack-plugin": "^5.5.3",
 		"pdfjs-dist": "6.5.438",
 		"playwright": "^1.62.1",

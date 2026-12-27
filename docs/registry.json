@@ -716,8 +716,8 @@
     {
       "id": "youtube-player",
       "name": "YouTube Player",
-      "description": "Watch YouTube links and build your own playlists: thumbnails and titles, play all, shuffle, repeat and auto-advance, plus a recently-played list.",
-      "version": "2.0.0",
+      "description": "Watch YouTube links and build your own playlists (play all, shuffle, repeat, auto-advance, recently played), and download what you play: pick a quality (up to 4K, or the audio as m4a or MP3) and it lands in Files or on this computer. yt-dlp and ffmpeg run in the browser; a tiny relay you run on this computer (ytdl-proxy.mjs, offered in the app) passes the requests to YouTube, and only to YouTube. Downloading needs Chrome or Edge 137+. Download only videos you have the right to keep.",
+      "version": "3.0.0",
       "icon": "smart_display",
       "category": "Media",
       "author": "bootstrapper-js",
@@ -726,12 +726,22 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/youtube-player/main.js",
-          "sha256": "baa0d1c631d3fbc767028b46ae93ece6ead6c691f5b6d045acb7e2ec21f4afaa"
+          "sha256": "e81f6690d9badb378f971f0a433cd08913a15dbb6d022191ed3823e241ab99c1"
         },
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/youtube-player/main.html",
-          "sha256": "cc4eafc50ccf1011713cfb7e9c2b502ae1fd3198d30c094bc162f2a2ea940305"
+          "sha256": "7904df02431da58d6a786bfa13bea89786002373e6a7ec4ca8910fb14d6958d6"
+        },
+        {
+          "dest": "downloads.js",
+          "src": "/public/mount/opt/apps/youtube-player/downloads.js",
+          "sha256": "a714554a56e0520f86e9fb0a5648c25ec94e15a76f7c27da47ea38b13b8b68c2"
+        },
+        {
+          "dest": "sandbox.js",
+          "src": "/public/mount/opt/apps/youtube-player/sandbox.js",
+          "sha256": "d58e263a9134725322b4327f5d9b61f565fa5d6b797f229f9c779da8f94fc5e3"
         }
       ],
       "main": "main.js"
@@ -966,7 +976,7 @@
       "id": "notebook",
       "name": "Notebook",
       "description": "Jupyter-style Python notebook that runs in your browser (Pyodide): code and text cells, live output, results and tables, an outline, keyboard shortcuts, and .ipynb files from the VFS.",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "icon": "menu_book",
       "category": "Development",
       "author": "bootstrapper-js",
@@ -975,12 +985,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/notebook/main.js",
-          "sha256": "b92a4ad5500a1754878d73f9e47fc21898cd483bb78f1d437cb98a0f534c56e1"
+          "sha256": "1be08bfe15d33a656ab61f6d28c2c58bbbea66ab9a755d6e609b01dbce07b41b"
         },
         {
           "dest": "notebook.html",
           "src": "/public/mount/opt/apps/notebook/notebook.html",
-          "sha256": "d525fe907cac6575c0d9f3f61be3f5707367c85d1dcba6bda9623df3ba9caabf"
+          "sha256": "0df1db9eac16a78630801344cdda67e8e4a8709c4925d6ea1289cd0393bd07fe"
         }
       ],
       "main": "main.js"
@@ -1147,6 +1157,349 @@
           "dest": "main.html",
           "src": "/public/mount/opt/apps/alpine-wasm/main.html",
           "sha256": "497286c7b8c66402359dfae4ebca13ed4b8b1fb0d72a3227d9d1eb75210eda87"
+        }
+      ],
+      "main": "main.js"
+    },
+    {
+      "id": "esp-workbench",
+      "name": "ESP Workbench",
+      "description": "ESP32 boards over USB, from the browser, several at once in side-by-side panes: flash MicroPython in one click or your own firmware (.bin, an ESP-IDF build, an ESP Web Tools manifest), a serial console, and the board's MicroPython files beside a project folder. Radio: a spectrum and waterfall from an ESP32 running ESP-SDR or an RTL-SDR dongle, with Bluetooth LE, ADS-B and remote-control decoders and a Wireshark-style packet view (pcapng). Devices: what the air carries, as devices (phones, watches, headphones, thermometers, beacons, Wi-Fi networks), with makers, decoded readings and a warning for trackers that follow you; a board running MicroPython scans with its own radio. MicroPython examples to run as they are or start from: LEDs, buttons, sensors, Wi-Fi, a web server, a web file manager with a Python terminal for updates without USB, ESP-NOW, Bluetooth beacons, a Bluetooth keyboard and mouse on an OLED, a Mini OS with apps, deep sleep. MicroPython boards also connect over Wi-Fi (WebREPL): sync, run and the console without a cable. Needs Chrome or Edge on a computer (Web Serial, WebUSB).",
+      "version": "1.4.4",
+      "icon": "developer_board",
+      "category": "Dev",
+      "author": "bootstrapper-js",
+      "commandName": "ui.esp-workbench",
+      "files": [
+        {
+          "dest": "main.js",
+          "src": "/public/mount/opt/apps/esp-workbench/main.js",
+          "sha256": "840bae2d1b2126ef17191d34b8d87aebd67a6386ae9a518d199e0d569dc1a907"
+        },
+        {
+          "dest": "ui-flash.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ui-flash.js",
+          "sha256": "eff48443944bd612e876b1ea3bf67286cbb9843b214121718be6acb99f3c1d85"
+        },
+        {
+          "dest": "ui-console.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ui-console.js",
+          "sha256": "de84596ecd5bd64443a78956a985313dc538744dc97e3d2fb166d4da09fcd4c9"
+        },
+        {
+          "dest": "ui-upy.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ui-upy.js",
+          "sha256": "95860b6f3a24d814ddbc37db72172a93df7b8363392d820b39929469605663ae"
+        },
+        {
+          "dest": "ui-radio.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ui-radio.js",
+          "sha256": "e5c7d9747afc0e5cb371d573f02eede814ed41feab95cb116eac163d1d693b83"
+        },
+        {
+          "dest": "ui-packets.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ui-packets.js",
+          "sha256": "31298c04989451060d5fa1a6acb86c3b0dba93c687ff4fbedbc3231c9589d3b8"
+        },
+        {
+          "dest": "esp.js",
+          "src": "/public/mount/opt/apps/esp-workbench/esp.js",
+          "sha256": "7148b5fc1c17fd99d6628288a97a4e27ad7103ed3233b62e45be2490d6bb06fd"
+        },
+        {
+          "dest": "serial.js",
+          "src": "/public/mount/opt/apps/esp-workbench/serial.js",
+          "sha256": "91ac5724f62f2774069c0d307a8301b10979441c507c056ea0c63bae1f77d740"
+        },
+        {
+          "dest": "upy.js",
+          "src": "/public/mount/opt/apps/esp-workbench/upy.js",
+          "sha256": "5cc38f8397c727d5a8e72e11be8416b3eac70c006cde47f734aa7784a1a310f3"
+        },
+        {
+          "dest": "espsdr.js",
+          "src": "/public/mount/opt/apps/esp-workbench/espsdr.js",
+          "sha256": "60a97554c45910c1be231dd4d1d667fccf92b4324a875832134e90b3ac12b210"
+        },
+        {
+          "dest": "dsp.js",
+          "src": "/public/mount/opt/apps/esp-workbench/dsp.js",
+          "sha256": "e5f3094bf0f804b0389913da06784ff9466475a11932fcf7c8d800bdeb435166"
+        },
+        {
+          "dest": "ble.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ble.js",
+          "sha256": "ae49f714865d02b5129cc3555e88a1818c243346c10820f870237b482297e456"
+        },
+        {
+          "dest": "adsb.js",
+          "src": "/public/mount/opt/apps/esp-workbench/adsb.js",
+          "sha256": "d7d1837dde6cca12fecb0e293256087df856b552c0dd039aac112c235276f53a"
+        },
+        {
+          "dest": "ook.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ook.js",
+          "sha256": "8ef23200b687e0bf91da14bfc9b6d38c194598c1c5cbda77f9933f65261a1eb6"
+        },
+        {
+          "dest": "pcap.js",
+          "src": "/public/mount/opt/apps/esp-workbench/pcap.js",
+          "sha256": "25e3f07ea48fd33f9b8a26cb6a8403499c9b7ffcca1e9267f1ed1ce9c5340980"
+        },
+        {
+          "dest": "filter.js",
+          "src": "/public/mount/opt/apps/esp-workbench/filter.js",
+          "sha256": "300e044c8d765a92c2d5b25b6754764a596a32fa4611c15e0afc28fba161e445"
+        },
+        {
+          "dest": "records.js",
+          "src": "/public/mount/opt/apps/esp-workbench/records.js",
+          "sha256": "188f6a581580a1d3e8d27c99a26add1b57bbddb17b6fb161a7a09a4a2876ad34"
+        },
+        {
+          "dest": "layout.js",
+          "src": "/public/mount/opt/apps/esp-workbench/layout.js",
+          "sha256": "9b031216862d4a3592613ef9ec732ad566b66a60463607dcff1854d5b8f5ecf9"
+        },
+        {
+          "dest": "ui-devices.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ui-devices.js",
+          "sha256": "b64d91f55c1b0164c3f8ef6d97178fee20cf1fd292f0893ab53aa1542ec2c30c"
+        },
+        {
+          "dest": "identify.js",
+          "src": "/public/mount/opt/apps/esp-workbench/identify.js",
+          "sha256": "23aa6a6f77824610988ee3e7bc842d063a4b079e08e857a3b104888a4c57ac03"
+        },
+        {
+          "dest": "inventory.js",
+          "src": "/public/mount/opt/apps/esp-workbench/inventory.js",
+          "sha256": "2f87700c4b80c05dcd77a5ff30bdd2b73c28f90e7377bab60a47c22cb64793af"
+        },
+        {
+          "dest": "scanner.js",
+          "src": "/public/mount/opt/apps/esp-workbench/scanner.js",
+          "sha256": "951317f9b120298952c2ee2fd4709b7b1d3c39abaed23ffdfee8ebe4d6529be0"
+        },
+        {
+          "dest": "examples.js",
+          "src": "/public/mount/opt/apps/esp-workbench/examples.js",
+          "sha256": "2e1ae372df85fba6be4a04ca9b73ddafeca8382b7559b62e971988102cf2ced5"
+        },
+        {
+          "dest": "webrepl.js",
+          "src": "/public/mount/opt/apps/esp-workbench/webrepl.js",
+          "sha256": "fe7cfafe08082f0fe775400b5f9ef4a9f12d9e1bfac25ba20cb7cfc93a44d952"
+        },
+        {
+          "dest": "ui-webrepl.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ui-webrepl.js",
+          "sha256": "31a3f3c1ebb6b13ce36dd60b0bd090a38188b929b9210d3f38ff2e1ffb3b8387"
+        },
+        {
+          "dest": "examples/index.json",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/index.json",
+          "sha256": "794e56656e1f73e94e9d1bad0ff54dd795ee7a729cd1be4f67742003de474bfd"
+        },
+        {
+          "dest": "examples/hello_board.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/hello_board.py",
+          "sha256": "0977935a771d9dba100fc921a72aa6e225d767b65715fd2d2215520531beb8fd"
+        },
+        {
+          "dest": "examples/blink.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/blink.py",
+          "sha256": "cc2e1c0a09ee37306f7ce536bfbe4860def195084a1bc395f5effc23414b1167"
+        },
+        {
+          "dest": "examples/rgb_led.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/rgb_led.py",
+          "sha256": "e220b873a1c7ad68e320fb5e7bb9e1962a128ef2fe7c2873f6629ef4a7bac7e8"
+        },
+        {
+          "dest": "examples/button.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/button.py",
+          "sha256": "3634716fc96d32b9bea13e9769ef14d5c530d332c05384999e899a2acc3e6574"
+        },
+        {
+          "dest": "examples/pwm_fade.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/pwm_fade.py",
+          "sha256": "5b8804047f7d9ded17c3560c6451d59eb021d2edb49c14497fae497fd94006a1"
+        },
+        {
+          "dest": "examples/asyncio_tasks.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/asyncio_tasks.py",
+          "sha256": "e3b68ea32f4856101d685d4e5fdced5b79228aefed4e4fa91185683387cadc93"
+        },
+        {
+          "dest": "examples/chip_temperature.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/chip_temperature.py",
+          "sha256": "2af3f44ea550c2614b6e920ce1870ffd9b67e177fb7fff14bc8dd359015d9a07"
+        },
+        {
+          "dest": "examples/analog_read.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/analog_read.py",
+          "sha256": "1745c092f8abcf9c444c9e135f178a3d0e7066dc1f533914ac66fbad2cd4b8f9"
+        },
+        {
+          "dest": "examples/i2c_scan.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/i2c_scan.py",
+          "sha256": "0ead25d3631fcc049821ba3a72e74934cb976de9cf21e8ef4c975f498800a517"
+        },
+        {
+          "dest": "examples/dht_sensor.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/dht_sensor.py",
+          "sha256": "34daa6ede6ac0feafe014720c504b30288c6c75768d6e2e41d64d99f6d31ee5e"
+        },
+        {
+          "dest": "examples/touch.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/touch.py",
+          "sha256": "5dc15e1e9bc438508d0493f19e75261e0c41c7cd0f27c76c269e37a1186a903b"
+        },
+        {
+          "dest": "examples/oled_hello.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/oled_hello.py",
+          "sha256": "4b241cd92921112f4ba98c268e74435a727f5026397969374e5bf717e70d9d3f"
+        },
+        {
+          "dest": "examples/oled_status.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/oled_status.py",
+          "sha256": "9d7c6448b4fedc052557e862fcfefb36cc2ceb0841273e9ffa9fe86cae6ada79"
+        },
+        {
+          "dest": "examples/oled_clock.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/oled_clock.py",
+          "sha256": "3dbfe01b0c2a1c15b08014079cb31a4fb52e4d6edc5c94d20c559f22a5b8465e"
+        },
+        {
+          "dest": "examples/mini_os.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/mini_os.py",
+          "sha256": "4872b2e11b2add3b87995b195bc904a3f6d7ba30b0b33238ac5c7043a4fc31fb"
+        },
+        {
+          "dest": "examples/minios/system.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/system.py",
+          "sha256": "63932f9a4db97740a4e55a9f1c577770382780f41cabe9c926eddaaa47cbc0d1"
+        },
+        {
+          "dest": "examples/minios/__init__.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/__init__.py",
+          "sha256": "7c97dfd6c4a139e9558ba2d7277d3ac786520c90bbce970f4bd56da83322957c"
+        },
+        {
+          "dest": "examples/minios/oled.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/oled.py",
+          "sha256": "ad4ae023a0b43a2a4b11982a61c68338787b731ffc6d80513f881b9670885b1e"
+        },
+        {
+          "dest": "examples/minios/hid.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/hid.py",
+          "sha256": "005e0a376127ecacc132852be62883bccdec1ee574cc1d80a08f16d8dcb1d648"
+        },
+        {
+          "dest": "examples/minios/ui.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/ui.py",
+          "sha256": "2985f49d44c33041298bb2dfdb79819f4b477a058d88dbc02a11be31f0681ff7"
+        },
+        {
+          "dest": "examples/minios/shell.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/shell.py",
+          "sha256": "b748d2011d2ac011fd688f129645d027083730a52df7c7d485ed192a1348435f"
+        },
+        {
+          "dest": "examples/minios/app_python.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/app_python.py",
+          "sha256": "bf133116cb6fa05d714149696755b6d8a3e0bc819b2bfd425c39b203bfd9d951"
+        },
+        {
+          "dest": "examples/minios/app_notes.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/app_notes.py",
+          "sha256": "20bf576e2cf76032aad5c073acd2500131cadeef3287dcead641be2ea1b753aa"
+        },
+        {
+          "dest": "examples/minios/app_files.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/app_files.py",
+          "sha256": "0ef86c2b6b109cb8f999a4c5c3e8849516681654733927245b45dede3c180287"
+        },
+        {
+          "dest": "examples/minios/app_clock.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/app_clock.py",
+          "sha256": "1dbc19c237ba1df035f1fce8507e0123f886ced39b9943e10a373710e56d6d20"
+        },
+        {
+          "dest": "examples/minios/app_wifi.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/app_wifi.py",
+          "sha256": "32e9037245d5544fb00d3defde7e6fd990e7ebeda5f100a9e3ad7308e06b4f7a"
+        },
+        {
+          "dest": "examples/minios/app_system.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/minios/app_system.py",
+          "sha256": "c6dfb25dff9e21cc36fdceb51ca94cf36b8dc702c5d597c0461c020eb9913d6a"
+        },
+        {
+          "dest": "examples/wifi_scan.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/wifi_scan.py",
+          "sha256": "105b6c04928f7a0e04117eb078c8c765f4e9d4903aa1f5016775d356265fabbf"
+        },
+        {
+          "dest": "examples/wifi_clock.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/wifi_clock.py",
+          "sha256": "9507b5b01e6a7c68d9b887e0f3264537f367a3b490ad3e038383ef2c3c6a7943"
+        },
+        {
+          "dest": "examples/netcheck.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/netcheck.py",
+          "sha256": "48cb4d5fb182a0799dfb371375ee3b554c39fd1a7a136c7ff62df59b24254d0b"
+        },
+        {
+          "dest": "examples/web_server.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/web_server.py",
+          "sha256": "3d099ab2e1a42e717b0aebb2c9f2ee3ed4ab35f82561ec45c261dea83243b1ce"
+        },
+        {
+          "dest": "examples/espnow_hello.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/espnow_hello.py",
+          "sha256": "e89ec966f07e58874039b6ab6720b47a00f4c2f4b1bbc8883c0ecf0a50a83049"
+        },
+        {
+          "dest": "examples/start_webrepl.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/start_webrepl.py",
+          "sha256": "88f1d96bbdd12a910ab17cad25f522afe42a1ebbf4e6fa0636cfb565c44e0f79"
+        },
+        {
+          "dest": "examples/web_files.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/web_files.py",
+          "sha256": "1a3094a2d220fe4021b3e89321093d0b283a6bdd05ca633e7861b6443d4c78b0"
+        },
+        {
+          "dest": "examples/ble_bthome_beacon.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/ble_bthome_beacon.py",
+          "sha256": "8af6de6178dc5139fb9af2e32ee8918765bd0dd0370ea5f4c181d0bc86095cb9"
+        },
+        {
+          "dest": "examples/ble_beacons.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/ble_beacons.py",
+          "sha256": "34d64231bb55f70067b0afc3bad728f150aa8090fc6e763a4f8dbc33d4c4d531"
+        },
+        {
+          "dest": "examples/ble_uart.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/ble_uart.py",
+          "sha256": "8d63cccd49709d279cdc38426b66bd91a1d3f78d6fafcdf426512064c5138dc1"
+        },
+        {
+          "dest": "examples/ble_keyboard.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/ble_keyboard.py",
+          "sha256": "60793f549f2baafc38845604a61f78461146d9eda8ab7ed36615d827b0a8ba26"
+        },
+        {
+          "dest": "examples/deep_sleep.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/deep_sleep.py",
+          "sha256": "f687ff3cf7b0977db9caf202b68a0d37b4a6da437565a513ca06c9ccecc36dc8"
+        },
+        {
+          "dest": "examples/data_logger.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/data_logger.py",
+          "sha256": "54e11dfea2c73d91fff22792968d1ef357f32b9944f2f92c2ec3a97804c5f8f9"
         }
       ],
       "main": "main.js"

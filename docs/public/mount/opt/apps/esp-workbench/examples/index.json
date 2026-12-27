@@ -1,0 +1,361 @@
+{
+ "version": 1,
+ "categories": [
+  ["start", "Start here"],
+  ["pins", "Pins and timing"],
+  ["sensors", "Sensors"],
+  ["displays", "Displays"],
+  ["wifi", "Wi-Fi"],
+  ["bluetooth", "Bluetooth"],
+  ["power", "Power and files"],
+  ["projects", "Projects"]
+ ],
+ "examples": [
+  {
+   "id": "hello_board", "file": "hello_board.py", "category": "start", "icon": "developer_board",
+   "title": "Board report",
+   "summary": "What this board is and how it's doing: chip, MicroPython version, memory, flash, MAC address, why it last reset, and its files.",
+   "about": "A good first run on a new board. It only reads, so it's safe on any board."
+  },
+  {
+   "id": "blink", "file": "blink.py", "category": "start", "icon": "lightbulb",
+   "title": "Blink",
+   "summary": "The board's LED on and off, the hello world of boards.",
+   "about": "Boards put their LED on different pins, and some light it when the pin is low. The defaults fit common boards for each chip; if nothing blinks, change LED Pin. Espressif's own DevKits have a colour LED instead: use RGB LED for those.",
+   "settings": [
+    { "name": "LED_PIN", "label": "LED pin", "kind": "pin" },
+    { "name": "ACTIVE_LOW", "label": "Lit when low", "kind": "bool", "hint": "On for boards whose LED lights when the pin is low" },
+    { "name": "PERIOD_MS", "label": "One blink (ms)", "kind": "number", "min": 50, "max": 10000, "step": 50 }
+   ]
+  },
+  {
+   "id": "rgb_led", "file": "rgb_led.py", "category": "start", "icon": "palette",
+   "title": "RGB LED",
+   "summary": "A slow rainbow on the board's colour LED, or on a strip of them.",
+   "about": "Espressif's DevKits (S3, C3, C6, S2) have one WS2812 LED, also called a NeoPixel. A strip of them works too: set its pin and how many LEDs it has.",
+   "needs": ["A board with a colour (WS2812) LED, or a WS2812 strip"],
+   "settings": [
+    { "name": "RGB_PIN", "label": "LED pin", "kind": "pin" },
+    { "name": "COUNT", "label": "LEDs", "kind": "number", "min": 1, "max": 300, "step": 1 },
+    { "name": "BRIGHTNESS", "label": "Brightness", "kind": "number", "min": 0.01, "max": 1, "step": 0.01 }
+   ]
+  },
+  {
+   "id": "button", "file": "button.py", "category": "start", "icon": "radio_button_checked",
+   "title": "BOOT button",
+   "summary": "Presses, double presses and long presses on the BOOT button, with an interrupt and debouncing.",
+   "about": "Every board has a BOOT button, so this needs no wiring. The interrupt only notes when the pin changed; the loop decides what the press was once the pin has settled.",
+   "settings": [
+    { "name": "BUTTON_PIN", "label": "Button pin", "kind": "pin" },
+    { "name": "LONG_MS", "label": "Long press (ms)", "kind": "number", "min": 200, "max": 5000, "step": 50 },
+    { "name": "DOUBLE_MS", "label": "Double press gap (ms)", "kind": "number", "min": 100, "max": 1000, "step": 10 }
+   ]
+  },
+  {
+   "id": "pwm_fade", "file": "pwm_fade.py", "category": "pins", "icon": "contrast",
+   "title": "Fade",
+   "summary": "The LED breathing in and out with PWM, with its brightness corrected for the eye.",
+   "about": "PWM switches the pin on and off a thousand times a second; the share of time it's on sets the brightness. Eyes see brightness on a curve, so the duty is raised to the power 2.2 (gamma) to make the fade look even.",
+   "settings": [
+    { "name": "LED_PIN", "label": "LED pin", "kind": "pin" },
+    { "name": "ACTIVE_LOW", "label": "Lit when low", "kind": "bool" },
+    { "name": "BREATH_S", "label": "One breath (s)", "kind": "number", "min": 1, "max": 30, "step": 1 }
+   ]
+  },
+  {
+   "id": "asyncio_tasks", "file": "asyncio_tasks.py", "category": "pins", "icon": "account_tree",
+   "title": "Three at once (asyncio)",
+   "summary": "A blinking LED, a clock and the BOOT button, all running together without threads.",
+   "about": "Each task runs until it awaits; await asyncio.sleep_ms() lets the others run. This is how a program reads sensors, serves a web page and blinks at the same time.",
+   "settings": [
+    { "name": "LED_PIN", "label": "LED pin", "kind": "pin" },
+    { "name": "BUTTON_PIN", "label": "Button pin", "kind": "pin" }
+   ]
+  },
+  {
+   "id": "chip_temperature", "file": "chip_temperature.py", "category": "sensors", "icon": "thermostat",
+   "title": "Chip temperature",
+   "summary": "The processor's own temperature sensor, with the lowest and highest seen and a small chart.",
+   "about": "It measures the chip, not the room: expect a few degrees above room temperature. The classic ESP32's sensor isn't calibrated, so watch how it changes rather than the number.",
+   "settings": [
+    { "name": "EVERY_MS", "label": "Every (ms)", "kind": "number", "min": 100, "max": 60000, "step": 100 }
+   ]
+  },
+  {
+   "id": "analog_read", "file": "analog_read.py", "category": "sensors", "icon": "tune",
+   "title": "Analog input",
+   "summary": "A voltage on a pin as a number and a bar: a potentiometer, a light sensor, a battery divider.",
+   "about": "Wire a potentiometer's ends to 3V3 and GND and its middle pin to the analog pin. Keep the pin below 3.3 V. The defaults are ADC1 pins, which keep working while Wi-Fi is on.",
+   "needs": ["A potentiometer, or another sensor that gives a voltage"],
+   "settings": [
+    { "name": "ADC_PIN", "label": "Analog pin", "kind": "pin" },
+    { "name": "EVERY_MS", "label": "Every (ms)", "kind": "number", "min": 20, "max": 10000, "step": 10 }
+   ]
+  },
+  {
+   "id": "i2c_scan", "file": "i2c_scan.py", "category": "sensors", "icon": "cable",
+   "title": "I2C scan",
+   "summary": "Which I2C sensors and displays are wired up, with a guess at what each one is. Plug them in and out and watch.",
+   "about": "The default pins are the ones Arduino uses for each chip. Most breakout boards have pull-up resistors; a bare chip needs 4.7 kΩ from SDA and SCL to 3V3.",
+   "needs": ["I2C devices: sensors, displays, clocks"],
+   "settings": [
+    { "name": "SDA_PIN", "label": "SDA pin", "kind": "pin" },
+    { "name": "SCL_PIN", "label": "SCL pin", "kind": "pin" },
+    { "name": "FREQ", "label": "Speed (Hz)", "kind": "choice", "options": [100000, 400000] }
+   ]
+  },
+  {
+   "id": "dht_sensor", "file": "dht_sensor.py", "category": "sensors", "icon": "humidity_percentage",
+   "title": "DHT11 / DHT22",
+   "summary": "Temperature and humidity from the common DHT sensors.",
+   "about": "Wire the sensor's data pin to the data pin here, plus 3V3 and GND. A bare sensor (not on a small board) needs a 10 kΩ resistor from data to 3V3.",
+   "needs": ["A DHT11 or DHT22 (AM2302) sensor"],
+   "settings": [
+    { "name": "DHT_PIN", "label": "Data pin", "kind": "pin" },
+    { "name": "DHT_TYPE", "label": "Sensor", "kind": "choice", "options": ["DHT22", "DHT11"] },
+    { "name": "EVERY_S", "label": "Every (s)", "kind": "number", "min": 2, "max": 3600, "step": 1 }
+   ]
+  },
+  {
+   "id": "touch", "file": "touch.py", "category": "sensors", "icon": "touch_app",
+   "title": "Touch",
+   "summary": "A bare wire, or a coin taped to one, becomes a button.",
+   "about": "It learns the untouched level when it starts, so keep your hands off for the first second. Only the ESP32, S2 and S3 can sense touch.",
+   "needs": ["A jumper wire"],
+   "chips": ["ESP32", "ESP32S2", "ESP32S3"],
+   "settings": [
+    { "name": "TOUCH_PIN", "label": "Touch pin", "kind": "pin" },
+    { "name": "CHANGE", "label": "Change that counts (%)", "kind": "number", "min": 2, "max": 80, "step": 1 }
+   ]
+  },
+  {
+   "id": "oled_hello", "file": "oled_hello.py", "category": "displays", "icon": "monitor",
+   "title": "OLED: hello",
+   "summary": "Text, lines and shapes on an SSD1306 or SH1106 OLED screen, then a ball bouncing in a box with the frames per second: the basics to start from.",
+   "about": "It finds the screen at 0x3C or 0x3D. framebuf draws in the board's memory (text, pixel, line, rect, ellipse, …) and show() sends the picture, about 25 ms for the whole screen at 400 kHz. The 8x8 font fits 16 characters on a line. Stop clears the screen and turns it off.",
+   "needs": ["An SSD1306 or SH1106 OLED on I2C (128x64 or 128x32): VCC to 3V3, GND, SDA and SCL to the pins below"],
+   "settings": [
+    { "name": "SDA_PIN", "label": "SDA pin", "kind": "pin" },
+    { "name": "SCL_PIN", "label": "SCL pin", "kind": "pin" },
+    { "name": "DRIVER", "label": "Driver", "kind": "choice", "options": ["SSD1306", "SH1106"], "hint": "Most 0.96-inch modules are SSD1306, most 1.3-inch ones SH1106. A stripe of noise down one side: try the other" },
+    { "name": "HEIGHT", "label": "Height (pixels)", "kind": "choice", "options": [64, 32], "hint": "32 for the 0.91-inch modules" },
+    { "name": "FLIP", "label": "Upside down", "kind": "bool" }
+   ]
+  },
+  {
+   "id": "oled_status", "file": "oled_status.py", "category": "displays", "icon": "monitoring",
+   "title": "OLED: board status",
+   "summary": "The board's own dashboard: Wi-Fi address and signal, chip temperature, free memory and uptime, with a graph of the last two minutes.",
+   "about": "One reading a second and one graph column each, so the 128 columns hold about two minutes. The graphed value is shown inverted. The classic ESP32's temperature sensor isn't calibrated: watch how it changes, not the number. Make it main.py to have it at every start.",
+   "needs": ["An SSD1306 or SH1106 OLED on I2C (128x64 or 128x32): VCC to 3V3, GND, SDA and SCL to the pins below"],
+   "settings": [
+    { "name": "SDA_PIN", "label": "SDA pin", "kind": "pin" },
+    { "name": "SCL_PIN", "label": "SCL pin", "kind": "pin" },
+    { "name": "DRIVER", "label": "Driver", "kind": "choice", "options": ["SSD1306", "SH1106"], "hint": "Most 0.96-inch modules are SSD1306, most 1.3-inch ones SH1106. A stripe of noise down one side: try the other" },
+    { "name": "HEIGHT", "label": "Height (pixels)", "kind": "choice", "options": [64, 32], "hint": "32 for the 0.91-inch modules" },
+    { "name": "FLIP", "label": "Upside down", "kind": "bool" },
+    { "name": "GRAPH", "label": "Graph", "kind": "choice", "options": ["temperature", "memory", "signal"] },
+    { "name": "EVERY_MS", "label": "Every (ms)", "kind": "number", "min": 100, "max": 60000, "step": 100 }
+   ]
+  },
+  {
+   "id": "oled_clock", "file": "oled_clock.py", "category": "displays", "icon": "alarm",
+   "title": "OLED: big clock",
+   "summary": "The time in big seven-segment digits, set from the internet (NTP), with the date and a bar for the seconds. Without a network it counts from when it started.",
+   "about": "It joins the network you give it, or uses the connection the board already has. The board keeps the time until it loses power, so after a soft reset it still knows it. The digits are drawn from rectangles, so any size works.",
+   "needs": ["An SSD1306 or SH1106 OLED on I2C (128x64 or 128x32): VCC to 3V3, GND, SDA and SCL to the pins below"],
+   "settings": [
+    { "name": "SDA_PIN", "label": "SDA pin", "kind": "pin" },
+    { "name": "SCL_PIN", "label": "SCL pin", "kind": "pin" },
+    { "name": "DRIVER", "label": "Driver", "kind": "choice", "options": ["SSD1306", "SH1106"], "hint": "Most 0.96-inch modules are SSD1306, most 1.3-inch ones SH1106. A stripe of noise down one side: try the other" },
+    { "name": "HEIGHT", "label": "Height (pixels)", "kind": "choice", "options": [64, 32], "hint": "32 for the 0.91-inch modules" },
+    { "name": "FLIP", "label": "Upside down", "kind": "bool" },
+    { "name": "WIFI_SSID", "label": "Network", "kind": "text", "maxLength": 32, "hint": "Empty: the connection the board already has, if any" },
+    { "name": "WIFI_PASSWORD", "label": "Password", "kind": "password", "maxLength": 63, "hint": "Not saved by the Workbench; it goes into the code you run or save" },
+    { "name": "UTC_OFFSET_MIN", "label": "Time zone (minutes from UTC)", "kind": "number", "min": -720, "max": 840, "step": 15 },
+    { "name": "NTP_SERVER", "label": "Time server", "kind": "text", "maxLength": 64 }
+   ]
+  },
+  {
+   "id": "wifi_scan", "file": "wifi_scan.py", "category": "wifi", "icon": "wifi_find",
+   "title": "Wi-Fi scan",
+   "summary": "The networks around you, strongest first, with channel, security and signal.",
+   "about": "The Devices tab can scan too, and names the routers' makers.",
+   "settings": [
+    { "name": "EVERY_S", "label": "Scan every (s)", "kind": "number", "min": 0, "max": 3600, "step": 1, "hint": "0 scans once" }
+   ]
+  },
+  {
+   "id": "wifi_clock", "file": "wifi_clock.py", "category": "wifi", "icon": "schedule",
+   "title": "Wi-Fi and clock",
+   "summary": "Join your network, set the board's clock from the internet (NTP) and show the time.",
+   "about": "The board keeps the time until it loses power. Make it main.py to set the clock at every start; Data logger then stamps its rows with the time.",
+   "needs": ["Your Wi-Fi network's name and password"],
+   "settings": [
+    { "name": "WIFI_SSID", "label": "Network", "kind": "text", "maxLength": 32 },
+    { "name": "WIFI_PASSWORD", "label": "Password", "kind": "password", "maxLength": 63, "hint": "Not saved by the Workbench; it goes into the code you run or save" },
+    { "name": "UTC_OFFSET_MIN", "label": "Time zone (minutes from UTC)", "kind": "number", "min": -720, "max": 840, "step": 15 },
+    { "name": "NTP_SERVER", "label": "Time server", "kind": "text", "maxLength": 64 }
+   ]
+  },
+  {
+   "id": "netcheck", "file": "netcheck.py", "category": "wifi", "icon": "network_check",
+   "title": "Network check",
+   "summary": "Is the board on the internet? Wi-Fi, router, DNS, ping, HTTP and HTTPS in turn, then which worked; nslookup, ping and curl to type at its prompt.",
+   "about": "With a network name it joins your Wi-Fi first; empty, it checks the connection the board already has. After Run the functions stay at the board's prompt (Console or WebREPL) until a reset: curl(\"https://example.com\") prints the status line, the whole page and the timings (headers=True adds the headers, show=300 prints only the start); ping(\"8.8.8.8\"), tcping(host, port), nslookup(name), wifi(), check(). Add to project makes it a module: from netcheck import *. HTTPS doesn't check the server's certificate: it tests the connection.",
+   "settings": [
+    { "name": "WIFI_SSID", "label": "Network", "kind": "text", "maxLength": 32, "hint": "Empty: the connection the board already has" },
+    { "name": "WIFI_PASSWORD", "label": "Password", "kind": "password", "maxLength": 63, "hint": "Not saved by the Workbench; it goes into the code you run or save" },
+    { "name": "HOST", "label": "Site", "kind": "text", "minLength": 1, "maxLength": 64, "hint": "Looked up, then fetched over HTTP and HTTPS" },
+    { "name": "PING_HOST", "label": "Ping", "kind": "text", "minLength": 1, "maxLength": 64, "hint": "An address on the internet that answers pings" }
+   ]
+  },
+  {
+   "id": "web_server", "file": "web_server.py", "category": "wifi", "icon": "language",
+   "title": "Web server",
+   "summary": "A page for your phone or computer that shows how the board is doing and switches its LED.",
+   "about": "With a network name it joins your Wi-Fi; without one the board makes its own network, ESP-Workbench-xxxx, to join from your phone. The page and its /api answer come from the board.",
+   "settings": [
+    { "name": "WIFI_SSID", "label": "Network", "kind": "text", "maxLength": 32, "hint": "Empty: the board makes its own network" },
+    { "name": "WIFI_PASSWORD", "label": "Password", "kind": "password", "maxLength": 63, "hint": "Not saved by the Workbench; it goes into the code you run or save" },
+    { "name": "AP_PASSWORD", "label": "Own network's password", "kind": "password", "minLength": 8, "maxLength": 63 },
+    { "name": "LED_PIN", "label": "LED pin", "kind": "pin" },
+    { "name": "ACTIVE_LOW", "label": "Lit when low", "kind": "bool" }
+   ]
+  },
+  {
+   "id": "start_webrepl", "file": "start_webrepl.py", "category": "wifi", "icon": "terminal",
+   "title": "WebREPL",
+   "summary": "The board's Python prompt over Wi-Fi, and nothing else: ESP Workbench then syncs, runs and opens the Console without a cable.",
+   "about": "It joins your network, or makes its own (ESP-Workbench-xxxx) when Network is empty, starts WebREPL and returns. Connect with Wi-Fi… in MicroPython or the Console: the address it prints, port 8266 and its password. WebREPL takes one client at a time. Make it main.py to have it at every start.",
+   "settings": [
+    { "name": "WIFI_SSID", "label": "Network", "kind": "text", "maxLength": 32, "hint": "Empty: the board makes its own network" },
+    { "name": "WIFI_PASSWORD", "label": "Password", "kind": "password", "maxLength": 63, "hint": "Not saved by the Workbench; it goes into the code you run or save" },
+    { "name": "AP_PASSWORD", "label": "Own network's password", "kind": "password", "minLength": 8, "maxLength": 63 },
+    { "name": "REPL_PASSWORD", "label": "WebREPL password", "kind": "password", "minLength": 4, "maxLength": 9, "hint": "4 to 9 characters; you type it in Wi-Fi…" },
+    { "name": "REPL_PORT", "label": "WebREPL port", "kind": "number", "min": 1, "max": 65535, "step": 1 }
+   ]
+  },
+  {
+   "id": "web_files", "file": "web_files.py", "category": "wifi", "icon": "folder_shared",
+   "title": "Web file manager",
+   "summary": "A page in any browser on your network with the board's files (upload, download, delete) and a Python terminal whose Run stops what runs and runs a file again. Updates without USB or a restart.",
+   "about": "It runs in the background, so the REPL stays free and your program runs beside it. It prints the page's address with the access key after the #; the key is also WebREPL's password, so ESP Workbench can connect over Wi-Fi too (MicroPython › Wi-Fi); for that alone, WebREPL is smaller. To have it at every start, save this file on the board as webfiles.py and put import webfiles at the top of main.py. A second run replaces the first; web_stop() ends it.",
+   "settings": [
+    { "name": "WIFI_SSID", "label": "Network", "kind": "text", "maxLength": 32, "hint": "Empty: the board makes its own network" },
+    { "name": "WIFI_PASSWORD", "label": "Password", "kind": "password", "maxLength": 63, "hint": "Not saved by the Workbench; it goes into the code you run or save" },
+    { "name": "AP_PASSWORD", "label": "Own network's password", "kind": "password", "minLength": 8, "maxLength": 63 },
+    { "name": "ACCESS_KEY", "label": "Access key", "kind": "password", "minLength": 4, "maxLength": 9, "optional": true, "hint": "4 to 9 characters, also WebREPL's password. Empty: a random one, printed below" },
+    { "name": "PORT", "label": "Port", "kind": "number", "min": 1, "max": 65535, "step": 1 },
+    { "name": "WEBREPL", "label": "Python terminal (WebREPL)", "kind": "bool", "hint": "On port 8266, for the page's terminal and Run, and for ESP Workbench over Wi-Fi" }
+   ]
+  },
+  {
+   "id": "espnow_hello", "file": "espnow_hello.py", "category": "wifi", "icon": "cell_tower",
+   "title": "ESP-NOW",
+   "summary": "Boards talking to each other directly, without a router. Press BOOT on one and the other hears it.",
+   "about": "Run it on two boards at once: add the second board above, and each board gets its own MicroPython tab (drag one into a second pane to watch both).",
+   "needs": ["Two boards"],
+   "settings": [
+    { "name": "CHANNEL", "label": "Channel", "kind": "number", "min": 1, "max": 13, "step": 1 },
+    { "name": "HELLO_S", "label": "Hello every (s)", "kind": "number", "min": 1, "max": 600, "step": 1 },
+    { "name": "BUTTON_PIN", "label": "Button pin", "kind": "pin" }
+   ]
+  },
+  {
+   "id": "ble_bthome_beacon", "file": "ble_bthome_beacon.py", "category": "bluetooth", "icon": "sensors",
+   "title": "BTHome sensor",
+   "summary": "The board broadcasts its temperature, and BOOT presses, like a BTHome sensor. Home Assistant finds it on its own.",
+   "about": "To see it here, scan from the Devices tab with another board (or listen with Radio): it shows up as a sensor named WB-xxxx with its reading.",
+   "tags": ["devices"],
+   "settings": [
+    { "name": "NAME_PREFIX", "label": "Name prefix", "kind": "text", "minLength": 1, "maxLength": 12 },
+    { "name": "EVERY_S", "label": "New reading every (s)", "kind": "number", "min": 1, "max": 3600, "step": 1 },
+    { "name": "BUTTON_PIN", "label": "Button pin", "kind": "pin" }
+   ]
+  },
+  {
+   "id": "ble_beacons", "file": "ble_beacons.py", "category": "bluetooth", "icon": "podcasts",
+   "title": "Beacons",
+   "summary": "The board takes turns as an iBeacon, an Eddystone-URL beacon (a link) and an Eddystone-UID beacon.",
+   "about": "Scan from the Devices tab with another board to see each kind. Beacon apps on phones show them too.",
+   "tags": ["devices"],
+   "settings": [
+    { "name": "IBEACON_UUID", "label": "iBeacon UUID", "kind": "uuid", "maxLength": 36 },
+    { "name": "IBEACON_MAJOR", "label": "iBeacon major", "kind": "number", "min": 0, "max": 65535, "step": 1 },
+    { "name": "EDDYSTONE_URL", "label": "Eddystone link", "kind": "url", "maxLength": 40, "hint": "Short: about 17 characters after https://" },
+    { "name": "SWITCH_S", "label": "Each kind for (s)", "kind": "number", "min": 1, "max": 600, "step": 1 }
+   ]
+  },
+  {
+   "id": "ble_uart", "file": "ble_uart.py", "category": "bluetooth", "icon": "bluetooth_connected",
+   "title": "Bluetooth UART",
+   "summary": "Talk to the board from a phone over the Nordic UART service: switch the LED, ask its temperature.",
+   "about": "Connect from nRF Connect, nRF Toolbox or Serial Bluetooth Terminal and send help, led on, led off, temp or uptime. What the phone sends and the board answers shows below.",
+   "needs": ["A phone with a Bluetooth terminal app"],
+   "tags": ["devices"],
+   "settings": [
+    { "name": "NAME", "label": "Name", "kind": "text", "minLength": 1, "maxLength": 20 },
+    { "name": "LED_PIN", "label": "LED pin", "kind": "pin" },
+    { "name": "ACTIVE_LOW", "label": "Lit when low", "kind": "bool" }
+   ]
+  },
+  {
+   "id": "ble_keyboard", "file": "ble_keyboard.py", "category": "bluetooth", "icon": "keyboard",
+   "title": "Bluetooth keyboard and mouse",
+   "summary": "Connect a Bluetooth keyboard and mouse to the board: what you type shows on the OLED, and the mouse moves a pointer.",
+   "about": "Put the keyboard or mouse in pairing mode: the board finds it, pairs and remembers it (/ble_hid.json), so it comes back by itself after a reset. One keyboard and one mouse at a time. What you type is printed here line by line, with the clicks and special keys. The Bluetooth part (scan, pair, boot protocol or the report map, key repeat, Caps Lock's light) is the one Mini OS uses. Bluetooth LE only: classic Bluetooth keyboards (most older ones, Apple's) can't connect. A keyboard that wants a code typed on it (most do) gets one: six digits on the screen and here, then Enter on the keyboard.",
+   "needs": ["A Bluetooth LE keyboard or mouse", "An SSD1306 or SH1106 OLED on I2C (128x64 or 128x32): VCC to 3V3, GND, SDA and SCL to the pins below"],
+   "chips": ["ESP32", "ESP32S3", "ESP32C3", "ESP32C6"],
+   "settings": [
+    { "name": "SDA_PIN", "label": "SDA pin", "kind": "pin" },
+    { "name": "SCL_PIN", "label": "SCL pin", "kind": "pin" },
+    { "name": "DRIVER", "label": "Driver", "kind": "choice", "options": ["SSD1306", "SH1106"], "hint": "Most 0.96-inch modules are SSD1306, most 1.3-inch ones SH1106. A stripe of noise down one side: try the other" },
+    { "name": "HEIGHT", "label": "Height (pixels)", "kind": "choice", "options": [64, 32], "hint": "32 for the 0.91-inch modules" },
+    { "name": "FLIP", "label": "Upside down", "kind": "bool" },
+    { "name": "DEVICE_NAME", "label": "Only this device", "kind": "text", "maxLength": 32, "hint": "Connect only to a keyboard or mouse with this in its name. Empty: any in pairing mode" },
+    { "name": "FORGET", "label": "Forget paired devices", "kind": "bool", "hint": "Then pair them again: for one paired before that won't connect" }
+   ]
+  },
+  {
+   "id": "deep_sleep", "file": "deep_sleep.py", "category": "power", "icon": "bedtime",
+   "title": "Deep sleep",
+   "summary": "The board sleeps using almost no power, wakes on a timer and counts its wakes in memory that survives sleep.",
+   "about": "Battery sensors work like this. A board run from here wakes into its own main.py, so Make it main.py to watch it count. Hold BOOT during the countdown to keep it awake.",
+   "warn": "The board goes to sleep. Boards with USB built into the chip (C3, C6, S2, S3) drop off USB while they sleep, and the Workbench loses them until you reconnect. As main.py it sleeps again after every wake: hold BOOT during the countdown, or press Stop, to get it back.",
+   "settings": [
+    { "name": "SLEEP_S", "label": "Sleep for (s)", "kind": "number", "min": 1, "max": 86400, "step": 1 },
+    { "name": "COUNTDOWN_S", "label": "Countdown (s)", "kind": "number", "min": 3, "max": 60, "step": 1 }
+   ]
+  },
+  {
+   "id": "data_logger", "file": "data_logger.py", "category": "power", "icon": "monitoring",
+   "title": "Data logger",
+   "summary": "Writes the chip temperature and free memory to a CSV file on the board, a row every few seconds.",
+   "about": "Download log.csv from the board's files afterwards and open it in Spreadsheet. Past the size limit the file becomes log.old.csv and a new one starts, so the board never fills up.",
+   "settings": [
+    { "name": "LOG", "label": "File on the board", "kind": "text", "minLength": 2, "maxLength": 40 },
+    { "name": "EVERY_S", "label": "Every (s)", "kind": "number", "min": 1, "max": 86400, "step": 1 },
+    { "name": "MAX_KB", "label": "Size limit (KB)", "kind": "number", "min": 4, "max": 1024, "step": 1 }
+   ]
+  },
+  {
+   "id": "mini_os", "file": "mini_os.py", "category": "projects", "icon": "desktop_windows",
+   "files": ["minios/__init__.py", "minios/system.py", "minios/oled.py", "minios/hid.py", "minios/ui.py", "minios/shell.py",
+             "minios/app_python.py", "minios/app_notes.py", "minios/app_files.py",
+             "minios/app_clock.py", "minios/app_wifi.py", "minios/app_system.py"],
+   "title": "Mini OS",
+   "summary": "A small desktop on the OLED for a Bluetooth keyboard and mouse: Python, Notes, Files, Clock, Wi-Fi and System, set up over USB.",
+   "about": "Run on board puts the minios folder on the board (only the files that changed), then starts it; Make it main.py starts it with the board. Type help in the box under Run's output, or in the Console: pair keyboards and mice, join Wi-Fi, set the time zone or the clock, list and delete files, open an app, or type mode, where this computer's keyboard drives it before a Bluetooth one is paired. Esc goes back from an app; in Files, D deletes. Text is small (32 characters a line) unless System › Text says big. Its settings and notes stay on the board (/minios/config.json, /notes), the Wi-Fi password too. Pairing is the Bluetooth keyboard example's: Bluetooth LE, and a code on the screen for keyboards that want one.",
+   "needs": ["A Bluetooth LE keyboard (and a mouse, if you like), or this computer's keyboard over USB", "An SSD1306 or SH1106 OLED on I2C (128x64 or 128x32): VCC to 3V3, GND, SDA and SCL to the pins below"],
+   "chips": ["ESP32", "ESP32S3", "ESP32C3", "ESP32C6"],
+   "settings": [
+    { "name": "SDA_PIN", "label": "SDA pin", "kind": "pin" },
+    { "name": "SCL_PIN", "label": "SCL pin", "kind": "pin" },
+    { "name": "DRIVER", "label": "Driver", "kind": "choice", "options": ["SSD1306", "SH1106"], "hint": "Most 0.96-inch modules are SSD1306, most 1.3-inch ones SH1106. A stripe of noise down one side: try the other" },
+    { "name": "HEIGHT", "label": "Height (pixels)", "kind": "choice", "options": [64, 32], "hint": "32 for the 0.91-inch modules" },
+    { "name": "FLIP", "label": "Upside down", "kind": "bool" }
+   ]
+  }
+ ]
+}

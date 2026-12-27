@@ -66,6 +66,18 @@ isolated iframes/windows.
   its guesses come from a network you can open while you play; without it, it guesses in straight lines.
   Or let the Pilot fly: a second network that learns to play by itself, at up to about 90 seconds of
   play a second, while the Oracle learns the Pilot (see `documentation/apps/second-guess.md`).
+- **ESP Workbench** – ESP32 boards over USB, in Chrome or Edge: identify the chip, install MicroPython
+  in one click or write your own firmware files and ESP-IDF builds, back up and erase the flash, a
+  serial console, and the board's MicroPython files beside a project folder (sync, run, stop). Radio
+  shows a spectrum and waterfall from an ESP32 running ESP-SDR or an RTL-SDR dongle and decodes
+  Bluetooth LE adverts, ADS-B aircraft and 433 MHz remotes into a Wireshark-style packet list with
+  display filters and pcapng files (install it from App Manager; see `documentation/apps/esp-workbench.md`).
+- **YouTube Player** – watch YouTube links and build your own playlists, and download what's playing:
+  Download under the video offers its qualities (up to 4K, audio only, or MP3), and the file lands in
+  the virtual FS (`~/Videos/YouTube`) or on your computer. yt-dlp and ffmpeg run in the browser
+  (Pyodide, ffmpeg.wasm; Chrome or Edge 137+); a tiny relay on your computer (`ytdl-proxy.mjs`,
+  Node.js 18+) passes the requests to YouTube's servers and nowhere else (install it from App Manager;
+  see `documentation/apps/youtube-player.md`).
 - **FS / WebRTC tools** – small utility apps under `/opt/apps`.
 
 ## Development
