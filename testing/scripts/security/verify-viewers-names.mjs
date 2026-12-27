@@ -250,9 +250,6 @@ try {
       await pollFor(() => page.evaluate(() => !!document.querySelector('.window[data-name="ui.imageviewer"]')), 8000));
   });
 
-  // ── static: nn-ide.html (not shipped into the vfs) renders dataset meta as text ────
-  const nnHtml = fsNode.readFileSync(new URL('../../../docs/public/mount/opt/apps/nn-ide/nn-ide.html', import.meta.url), 'utf8');
-  check('static: nn-ide.html dataset info no longer built with innerHTML', !/\$\('df-info'\)\.innerHTML/.test(nnHtml));
   await noPwn('overall');
 } catch (e) {
   check('script error', false, String(e && e.stack || e));

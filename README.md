@@ -7,7 +7,7 @@ isolated iframes/windows.
 
 [preview](https://deveshpankaj.github.io/bootstrapper-js/)
 
-![Desktop](testing/screenshots/desktop-current.png)
+![Desktop](docs/screenshots/desktop.png)
 
 ## Features
 
@@ -94,7 +94,7 @@ pnpm build:dev     # build bundles into ./docs
 The file explorer has a left navigation sidebar with quick shortcuts to **Home**
 (`/home/user1`), **Mounted** (`/mnt`) and **Root** (`/`).
 
-![File explorer](testing/screenshots/explorer-fallback.png)
+![Files](docs/screenshots/files.png)
 
 ### Mounting a local folder
 
@@ -111,14 +111,14 @@ localhost).
 A tabbed terminal app (xterm.js) with a small built-in shell — supports multiple tabs,
 command history (up/down arrow), and async commands.
 
-![Terminal](testing/screenshots/terminal-tabs.png)
+![Terminal](docs/screenshots/terminal.png)
 
 ## Window manager themes
 
 Settings → Window Manager lets you pick a preset theme or fine-tune colors, corner
 radius, blur and shadow — changes apply live to existing and new windows.
 
-![Window manager themes](testing/screenshots/wm-themes-current.png)
+![Window manager themes](docs/screenshots/window-manager.png)
 
 ## Task manager
 
@@ -128,7 +128,7 @@ quit a window; start, stop or restart a service, choose whether it starts at boo
 read its log. The Performance tab charts memory, responsiveness and frame rate over the
 last minute and shows storage use.
 
-![Task manager](testing/screenshots/task-manager-current.png)
+![Task manager](docs/screenshots/task-manager.png)
 
 ## Storage backend
 
@@ -136,4 +136,4 @@ Settings → Storage lets you switch the virtual filesystem between an IndexedDB
 (default, large quota) and a LocalStorage backend (small quota, useful for accessing
 data saved by older versions of this app). Switching reloads the desktop.
 
-![Storage settings](testing/screenshots/storage-settings.png)
+![Storage settings](docs/screenshots/storage-settings.png)

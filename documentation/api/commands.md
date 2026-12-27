@@ -270,7 +270,7 @@ platform.host.openWindow('explorer', '/home/user1/projects');  // the default fi
 
 ### `spotlight`
 
-Open the Spotlight search overlay. Implemented by `/opt/spotlight.js` (a VFS script). Bound to `Alt+Space` by default.
+Open the Spotlight search overlay. Implemented by `/opt/apps/spotlight/main.js`. Bound to `Alt+Space` by default.
 
 ```javascript
 platform.host.callCommand('spotlight');

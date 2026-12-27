@@ -15,10 +15,6 @@ __pycache__/
 testing/screenshots/
 .githooks/
 
-# WISP relay server for the Alpine WASM Linux VM app — a general-purpose
-# outbound network relay (see relay/README.md); a local dev tool, not
-# something meant to ship with the publicly-hosted app.
-relay/
 testing/**/*.log
 
 # Local notes for Claude Code sessions, not part of the repo.

@@ -98,7 +98,6 @@ check(`static: CDN/vendor <script>/<link rel=stylesheet> tags carry a matching S
 const DYNAMIC = [
   ['opt/apps/notebook/notebook.html', 'https://cdn.jsdelivr.net/npm/pyodide@0.26.4/pyodide.js'],
   ['opt/apps/dashboard/dashboard.html', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js'],
-  ['opt/apps/nn-ide/nn-ide.html', 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js'],
   ['opt/apps/robot-sim/main.html', 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.15.0/dist/tf.min.js'],
   ['opt/apps/sqlite-charts/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js'],
   ['opt/apps/model-builder/main.html', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js'],
@@ -128,19 +127,12 @@ const PAGES = [
   ['opt/apps/notebook/notebook.html', ['CodeMirror', 'marked', 'DOMPurify']],
   ['opt/apps/cpp-ide/main.html', ['CodeMirror', 'JSCPP']],
   ['opt/apps/alpine-wasm/main.html', ['Terminal', 'FitAddon']],
-  ['opt/apps/nn-ide/nn-ide.html', ['LiteGraph']],
   ['opt/apps/python-demo/demo.html', ['CodeMirror', 'loadPyodide']],
   ['opt/apps/python-repl/python.html', ['loadPyodide']],
   ['opt/apps/todo-python/todo.html', ['loadPyodide']],
   ['opt/apps/robot-sim/main.html', ['THREE', 'CANNON', 'tf']],
   ['opt/apps/screen-reader/main.html', ['Tesseract']],
-  ['opt/apps/trainboard/board.html', ['Chart']],
   ['opt/apps/ts-ide/main.html', ['CodeMirror', 'ts']],
-  ['home/user1/projects/Snake-LSTM.html', ['tf', 'Chart']],
-  ['home/user1/projects/Snake-QLearning.html', ['tf', 'Chart']],
-  ['home/user1/projects/WebGL.html', ['Stats']],
-  ['home/user1/projects/screen-reader.html', ['Tesseract']],
-  ['home/user1/projects/Analyze.html', ['math']],
   ['home/user1/projects/Anova.html', ['math', 'jspdf']],
 ];
 const browser = await launch();
@@ -157,10 +149,6 @@ try {
     if (file.endsWith('cpp-ide/main.html')) {
       const out = await p.evaluate(() => { let o = ''; JSCPP.run('#include <iostream>\nusing namespace std;\nint main(){ cout << "Hello, World!" << endl; return 0; }', '', { stdio: { write: (s) => { o += s; } } }); return o; }).catch((e) => 'ERR ' + e.message);
       check('cpp-ide: JSCPP 2.0.6 runs Hello World (2.2.1 never existed)', /Hello, World!/.test(out), out);
-    }
-    if (file.endsWith('nn-ide/nn-ide.html')) {
-      const tf = await p.evaluate(async () => { await ensureTf(); return window.tf && tf.version.tfjs; }).catch((e) => 'ERR ' + e.message);
-      check('nn-ide.html: dynamic TF.js 4.22.0 loads with SRI', tf === '4.22.0', tf);
     }
     await p.close();
   }
