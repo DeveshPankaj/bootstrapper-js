@@ -7,7 +7,7 @@ const errors = [];
 page.on('pageerror', err => { errors.push(err.message); console.log('PAGEERROR:', err.message); });
 page.on('console', msg => { if (msg.type() === 'error' && !msg.text().includes('check-public-ip') && !msg.text().includes('Failed to load resource')) { errors.push(msg.text()); console.log('CONSOLE ERROR:', msg.text()); } });
 
-await page.goto('http://localhost:8080');
+await page.goto(`${(process.env.BASE_URL || 'http://localhost:8080').replace(/\/$/, '')}`);
 await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(2000);
 await page.reload({ waitUntil: 'networkidle' });

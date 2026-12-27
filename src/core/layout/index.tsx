@@ -853,17 +853,30 @@ platform.host.registerCommand('hydrate-widgets', hydrateAllWidgets)
 // if `render` returns a cleanup function, it's called when the widget is
 // removed or this panel unmounts. The whole widget is draggable - its
 // position is persisted to WIDGET_POSITIONS_PATH on drop.
-const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove }: {
+const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove, onHeight, onMoved }: {
     widget: import('@shared/index').WidgetDef
     savedPosition?: AnchoredPosition
     defaultTop: number
     panelRef: React.RefObject<HTMLDivElement | null>
     onRemove: (name: string) => void
+    onHeight: (name: string, height: number) => void
+    onMoved: (name: string) => void
 }) => {
     const ref = React.useRef<HTMLDivElement>(null)
     // Where the widget belongs; placed inside the panel again whenever the panel or the
     // widget changes size (a smaller screen, a widget whose content grows).
     const position = React.useRef<AnchoredPosition>(savedPosition ?? { right: 0, top: defaultTop })
+    // Until the user moves it, a widget keeps its slot in the column, which moves when the
+    // widgets above it change height.
+    const moved = React.useRef(!!savedPosition)
+    const placeRef = React.useRef<() => void>(() => {})
+    const reportRef = React.useRef({ onHeight, onMoved })
+    reportRef.current = { onHeight, onMoved }
+    React.useEffect(() => {
+        if (moved.current) return
+        position.current = { right: 0, top: defaultTop }
+        placeRef.current()
+    }, [defaultTop])
 
     React.useEffect(() => {
         if (!ref.current) return;
@@ -880,10 +893,12 @@ const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove }: {
             el.style.top = `${top}px`
             el.style.right = 'auto'
         }
+        placeRef.current = place
         place()
         const view = (el.ownerDocument.defaultView || platform.window) as Window & typeof globalThis
         let frame = 0
         const resized = new view.ResizeObserver(() => {
+            reportRef.current.onHeight(widget.name, el.offsetHeight)
             view.cancelAnimationFrame(frame)
             frame = view.requestAnimationFrame(place)
         })
@@ -953,6 +968,8 @@ const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove }: {
                 position.current = anchorPosition(
                     { left: parseFloat(el.style.left), top: parseFloat(el.style.top), width: el.offsetWidth, height: el.offsetHeight }, area)
                 writeWidgetPosition(widget.name, position.current)
+                moved.current = true
+                reportRef.current.onMoved(widget.name)
             }
             place() // a drop past the edge comes back inside
         }
@@ -962,6 +979,7 @@ const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove }: {
         el.addEventListener('pointerup', onPointerUp)
 
         return () => {
+            placeRef.current = () => {}
             resized.disconnect()
             view.cancelAnimationFrame(frame)
             el.removeEventListener('pointerdown', onPointerDown)
@@ -985,11 +1003,25 @@ const WidgetItem = ({ widget, savedPosition, defaultTop, panelRef, onRemove }: {
     </div>
 }
 
+// Widgets the user hasn't moved stack down the right edge, each below the one before it by its
+// height now, so a widget whose content grows pushes the next ones down instead of running under
+// them (they used to sit 100px apart).
+const WIDGET_GAP = 12
+const WIDGET_HEIGHT_GUESS = 88
+
 const WidgetsPanel = () => {
     const [widgetList, setWidgetList] = React.useState<Array<import('@shared/index').WidgetDef>>([])
     const [enabled, setEnabled] = React.useState<string[] | null>(enabledWidgetsSubject.getValue())
     const panelRef = React.useRef<HTMLDivElement>(null)
     const positions = React.useMemo(readWidgetPositions, [])
+    const [heights, setHeights] = React.useState<Record<string, number>>({})
+    const [movedNames, setMovedNames] = React.useState<string[]>([])
+    const onHeight = React.useCallback((name: string, height: number) => {
+        if (height > 0) setHeights(prev => (prev[name] === height ? prev : { ...prev, [name]: height }))
+    }, [])
+    const onMoved = React.useCallback((name: string) => {
+        setMovedNames(prev => (prev.includes(name) ? prev : [...prev, name]))
+    }, [])
 
     React.useEffect(() => {
         const widgetsSub = platform.host.widgets$.subscribe(setWidgetList)
@@ -1019,18 +1051,26 @@ const WidgetsPanel = () => {
 
     if (!visibleWidgets.length) return null;
 
+    let nextTop = 0
     return (
         <div className="widgets-panel" ref={panelRef}>
-            {visibleWidgets.map((widget, i) => (
-                <WidgetItem
-                    key={widget.name}
-                    widget={widget}
-                    savedPosition={positions[widget.name]}
-                    defaultTop={i * 100}
-                    panelRef={panelRef}
-                    onRemove={handleRemove}
-                />
-            ))}
+            {visibleWidgets.map((widget) => {
+                const saved = positions[widget.name]
+                const defaultTop = nextTop
+                if (!saved && !movedNames.includes(widget.name)) nextTop += (heights[widget.name] ?? WIDGET_HEIGHT_GUESS) + WIDGET_GAP
+                return (
+                    <WidgetItem
+                        key={widget.name}
+                        widget={widget}
+                        savedPosition={saved}
+                        defaultTop={defaultTop}
+                        panelRef={panelRef}
+                        onRemove={handleRemove}
+                        onHeight={onHeight}
+                        onMoved={onMoved}
+                    />
+                )
+            })}
         </div>
     )
 }
@@ -1254,10 +1294,12 @@ export const render = (container: HTMLElement) => {
     // returns the window's handle ({ pid, maximize }); host.openWindow passes it on.
     // - Folders: `explorer` with a folder goes to the default file manager (Settings ›
     //   Managers; host.getFileManager), so every "open this folder" follows that choice.
-    //   Without one it is Files itself (the app icon).
+    //   Without one it is Files itself (the app icon). Object Storage locations
+    //   (`objects://bucket/prefix/`) always stay in Files: other file managers know only the vfs.
     // - An app with `meta.reuseWindow` may take the request into a window it has open.
     const resolveOpen = (command: Command, args: unknown[]): Command => {
         if (command.name !== 'explorer' || args[0] == null) return command
+        if (typeof args[0] === 'string' && args[0].startsWith('objects://')) return command
         const chosen = platform.host.getFileManager()
         return (chosen !== command.name && platform.host.getCommand(chosen)) || command
     }

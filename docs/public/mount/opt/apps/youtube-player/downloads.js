@@ -19,10 +19,15 @@ const DATA_DIR = `${HOME}/.local/share/youtube-player`;
 const RELAY_PATH = `${DATA_DIR}/relay.json`;
 const SETTINGS_PATH = `${DATA_DIR}/download-settings.json`;
 const LIST_PATH = `${DATA_DIR}/downloads.json`;
-const DEFAULT_FOLDER = `${HOME}/Videos/YouTube`;
+// Where downloads go by default: Object Storage, whose files are read from disk (any size up to MAX costs
+// no memory), or, in a browser without it, the home folder.
+const OBJECTS = '/mnt/objects';
+const OBJECTS_FOLDER = `${OBJECTS}/youtube/videos`;
+const HOME_FOLDER = `${HOME}/YouTube/Videos`;
+const OLD_FOLDER = `${HOME}/Videos/YouTube`;   // 3.1's default, saved with every change: read as "the default"
 const MB = 1024 * 1024;
-const BIG = 300 * MB;          // into Files: asks first (the OS keeps files in memory as well as on disk)
-const FILES_MAX = 1024 * MB;   // into Files: refused, offered for this computer instead
+const BIG = 300 * MB;          // into a vfs folder: asks first (the OS keeps those files in memory as well as on disk)
+const FILES_MAX = 1024 * MB;   // into a vfs folder: refused, offered for this computer instead
 const MAX = 2048 * MB;         // anything: the engine's WebAssembly memory can't hold more
 const IDLE_MS = 5 * 60 * 1000; // the engine (Python, ~100 MB) stops this long after its last job
 const INFO_TTL = 20 * 60 * 1000;
@@ -85,6 +90,7 @@ function uniquePath(folder, name, ext, exists) {
   return path;
 }
 const tilde = (p) => String(p || '').replace(new RegExp(`^${HOME}(?=/|$)`), '~');
+const inObjects = (p) => p === OBJECTS || String(p || '').startsWith(`${OBJECTS}/`);
 const ACTIVE = new Set(['queued', 'downloading', 'processing']);
 const isActive = (d) => ACTIVE.has(d.status);
 // The status line of a download row.
@@ -92,6 +98,7 @@ function describe(d) {
   if (d.status === 'queued') return 'Waiting…';
   if (d.status === 'processing') {
     const pct = d.fraction ? ` ${Math.floor(d.fraction * 100)}%` : '';
+    if (d.step === 'save') return `Saving…${pct}`;
     return d.step === 'mp3' ? `Making the MP3…${pct}` : `Joining video and audio…${pct}`;
   }
   if (d.status === 'downloading') {
@@ -128,6 +135,7 @@ function engineText(e) {
   return `yt-dlp ${e.ytdlp} · Python ${e.python}`;
 }
 const MIME = { mp4: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm', m4a: 'audio/mp4', mp3: 'audio/mpeg', opus: 'audio/ogg', ogg: 'audio/ogg' };
+const choiceHeight = (choice) => Number((/^v(\d+)$/.exec(String(choice || '')) || [])[1]) || 0;
 const hasJspi = () => typeof WebAssembly !== 'undefined' && (typeof WebAssembly.Suspending === 'function' || typeof WebAssembly.Function === 'function');
 
 function create({ platform, appDir }) {
@@ -162,11 +170,39 @@ function create({ platform, appDir }) {
     else writeJson(RELAY_PATH, { url: p.url, token: p.token });
     if (engine.worker) engine.worker.postMessage({ t: 'proxy', proxy: p || null });
   }
+  // Object Storage (platform.host.getObjectStorage()), when this browser has it: every bucket is a folder
+  // under /mnt/objects.
+  function objectStore() {
+    try {
+      const s = platform.host.getObjectStorage && platform.host.getObjectStorage();
+      return s && s.locate(OBJECTS) ? s : null;
+    } catch (_) { return null; }
+  }
+  const defaultFolder = () => (objectStore() ? OBJECTS_FOLDER : HOME_FOLDER);
+  const normalize = (p) => { try { return platform.host.pathPolicy.normalizePath(p); } catch (_) { return p; } };
+  const savedFolder = (f) => (typeof f === 'string' && f.startsWith('/') ? normalize(f) : '');
   function readSettings() {
     const s = readJson(SETTINGS_PATH, {}) || {};
-    return { dest: s.dest === 'computer' ? 'computer' : 'files', folder: typeof s.folder === 'string' && s.folder.startsWith('/') ? s.folder : DEFAULT_FOLDER };
+    let folder = savedFolder(s.folder) || defaultFolder();
+    if (folder === OLD_FOLDER || (inObjects(folder) && !objectStore())) folder = defaultFolder();
+    return { dest: s.dest === 'computer' ? 'computer' : 'files', folder };
   }
-  const writeSettings = (s) => writeJson(SETTINGS_PATH, { dest: s.dest === 'computer' ? 'computer' : 'files', folder: s.folder });
+  // The folder is kept only when it isn't the default, so the default follows this browser.
+  function writeSettings(s) {
+    const folder = savedFolder(s.folder);
+    writeJson(SETTINGS_PATH, { dest: s.dest === 'computer' ? 'computer' : 'files', ...(folder && folder !== defaultFolder() ? { folder } : {}) });
+  }
+  // Why downloads can't be saved in a folder, or ''.
+  function folderProblem(folder) {
+    try {
+      if (platform.host.pathPolicy.isKernelOwned(folder)) return `${folder} belongs to the system. Pick a folder in your home or in Object Storage.`;
+    } catch (_) { /* no policy: allowed */ }
+    if (!inObjects(folder)) return '';
+    const store = objectStore();
+    if (!store) return 'This browser has no Object Storage. Pick a folder in your home.';
+    const where = store.locate(folder);
+    return where && where.bucket ? '' : 'Files can\'t go at the top of Object Storage: pick a bucket there, or a folder in one.';
+  }
 
   // The relay's own status (GET /v1/status): { ok, status } or { ok:false, kind:'down'|'pair'|'other', error }.
   async function checkRelay(p) {
@@ -423,10 +459,14 @@ function create({ platform, appDir }) {
     a.click();
     a.remove();
   }
-  function saveFileToComputer(d) {
-    const bytes = fs().readFileSync(d.path);
-    const ext = d.path.split('.').pop();
-    const url = URL.createObjectURL(new Blob([bytes], { type: MIME[ext] || 'application/octet-stream' }));
+  // A saved file as a Blob: read from disk as it's used in Object Storage, a copy elsewhere.
+  async function openFile(path) {
+    const f = fs();
+    const type = MIME[path.split('.').pop()] || 'application/octet-stream';
+    return typeof f.openAsBlob === 'function' ? f.openAsBlob(path, { type }) : new Blob([f.readFileSync(path)], { type });
+  }
+  async function saveFileToComputer(d) {
+    const url = URL.createObjectURL(await openFile(d.path));
     saveBlob(url, d.path.slice(d.path.lastIndexOf('/') + 1));
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
@@ -436,11 +476,12 @@ function create({ platform, appDir }) {
     if (!choice) return { error: 'Pick a quality first.' };
     if (choice.size && choice.size > MAX) return { error: `That's about ${fmtBytes(choice.size)}: more than the browser can hold for one download (2 GB). Pick a lower quality.` };
     if (settings.dest === 'files') {
-      if (choice.size && choice.size > FILES_MAX) return { error: `That's about ${fmtBytes(choice.size)}: too big for Files, which keeps files in memory. Pick This computer, or a lower quality.` };
-      try {
-        if (platform.host.pathPolicy.isKernelOwned(settings.folder)) return { error: `${settings.folder} belongs to the system. Pick a folder in your home.` };
-      } catch (_) { /* no policy: allowed */ }
-      if (choice.size && choice.size > BIG) return { confirm: `That's about ${fmtBytes(choice.size)}. Files keeps files in memory as well as on disk. Save it there anyway?` };
+      const problem = folderProblem(settings.folder);
+      if (problem) return { error: problem };
+      if (inObjects(settings.folder)) return { ok: true };   // read from disk: no memory to spare
+      const elsewhere = objectStore() ? 'This computer, a folder in Object Storage' : 'This computer';
+      if (choice.size && choice.size > FILES_MAX) return { error: `That's about ${fmtBytes(choice.size)}: too big for ${tilde(settings.folder)}, which the OS keeps in memory. Pick ${elsewhere}, or a lower quality.` };
+      if (choice.size && choice.size > BIG) return { confirm: `That's about ${fmtBytes(choice.size)}. Files in ${tilde(settings.folder)} are kept in memory as well as on disk. Save it there anyway?` };
     }
     return { ok: true };
   }
@@ -479,19 +520,26 @@ function create({ platform, appDir }) {
     const bytes = new Uint8Array(r.buffer);
     const ext = String(r.ext || 'mp4').replace(/[^\w]/g, '') || 'mp4';
     const name = safeName(r.name || r.title || info.title);
-    const done = { status: 'done', size: bytes.byteLength, ext, name, speed: undefined, eta: undefined };
-    if (settings.dest === 'files' && bytes.byteLength <= FILES_MAX) {
+    const done = { status: 'done', size: bytes.byteLength, ext, name, speed: undefined, eta: undefined, step: undefined, fraction: undefined };
+    const objects = inObjects(settings.folder);
+    if (settings.dest === 'files' && (objects || bytes.byteLength <= FILES_MAX)) {
       try {
-        const f = fs();
-        mkdirp(settings.folder);
-        const path = uniquePath(settings.folder, name, ext, (p) => f.existsSync(p));
-        f.writeFileSync(path, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        let path;
+        if (objects) {
+          path = await saveIntoObjects(id, settings.folder, name, ext, bytes);
+        } else {
+          const f = fs();
+          mkdirp(settings.folder);
+          path = uniquePath(settings.folder, name, ext, (p) => f.existsSync(p));
+          f.writeFileSync(path, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        }
         announce(settings.folder);
         updateDownload(id, { ...done, path, dest: 'files' });
         saveList();
         return;
       } catch (err) {
-        done.error = `Couldn't save into Files (${err.message}).`;
+        if (err && err.code === 'Aborted') { updateDownload(id, { status: 'cancelled', step: undefined, fraction: undefined }); saveList(); return; }
+        done.error = `Couldn't save into ${tilde(settings.folder)} (${err.message}).`;
       }
     }
     const blobUrl = URL.createObjectURL(new Blob([bytes], { type: MIME[ext] || 'application/octet-stream' }));
@@ -500,8 +548,45 @@ function create({ platform, appDir }) {
     saveList();
   }
 
+  // Into Object Storage: straight to disk (the bucket is made if it isn't there; folders are part of the
+  // keys). Cancel stops the write.
+  const saving = new Map();   // download id → AbortController
+  async function saveIntoObjects(id, folder, name, ext, bytes) {
+    const store = objectStore();
+    const where = store && store.locate(folder);
+    if (!where || !where.bucket) throw new Error(folderProblem(folder) || 'Object Storage isn\'t there');
+    try { await store.headBucket(where.bucket); } catch (e) {
+      if (!e || e.code !== 'NoSuchBucket') throw e;
+      await store.createBucket(where.bucket).catch((e2) => { if (!e2 || e2.code !== 'BucketAlreadyExists') throw e2; });
+    }
+    const control = new AbortController();
+    saving.set(id, control);
+    updateDownload(id, { status: 'processing', step: 'save', fraction: 0 });
+    try {
+      for (let tries = 0; ; tries++) {
+        const path = uniquePath(folder, name, ext, (p) => fs().existsSync(p));
+        const at = store.locate(path);
+        try {
+          await store.putObject(at.bucket, at.key, bytes, {
+            contentType: MIME[ext] || 'application/octet-stream', ifNoneMatch: '*', signal: control.signal,
+            onProgress: (written, total) => { if (total) updateDownload(id, { fraction: written / total }); },
+          });
+          return path;
+        } catch (e) {
+          if (!e || e.code !== 'PreconditionFailed' || tries >= 3) throw e;   // taken meanwhile: the next name
+        }
+      }
+    } finally {
+      saving.delete(id);
+    }
+  }
+
   const byId = (id) => getDownloads().find((d) => d.id === id) || null;
-  function cancel(id) { if (engine.worker) engine.worker.postMessage({ t: 'cancel', id: String(id) }); }
+  function cancel(id) {
+    const writing = saving.get(String(id));
+    if (writing) writing.abort();
+    else if (engine.worker) engine.worker.postMessage({ t: 'cancel', id: String(id) });
+  }
   function open(id) {
     const d = byId(id);
     if (!d || !d.path) return;
@@ -511,11 +596,28 @@ function create({ platform, appDir }) {
     const d = byId(id);
     if (d && d.path) platform.host.openWindow('explorer', d.path.slice(0, d.path.lastIndexOf('/')) || '/');
   }
-  function saveToComputer(id) {
+  async function saveToComputer(id) {
     const d = byId(id);
     if (!d) return;
     if (d.blobUrl) saveBlob(d.blobUrl, `${d.name}.${d.ext}`);
-    else if (d.path) saveFileToComputer(d);
+    else if (d.path) await saveFileToComputer(d);
+  }
+
+  // The downloaded copy to play in place of YouTube's player: a file that's still there, video before
+  // audio, the higher quality first, then the newest. `skip`: paths that wouldn't play; `canPlay(type)`:
+  // whether the browser plays that type at all.
+  function localCopy(videoId, { skip = [], canPlay = () => true } = {}) {
+    if (!VIDEO_ID_RE.test(String(videoId))) return null;
+    const f = fs();
+    const rank = (a, b) => (b.kind === 'video') - (a.kind === 'video') || choiceHeight(b.choice) - choiceHeight(a.choice) || b.when - a.when;
+    const playable = (d) => { try { return !!canPlay(MIME[d.ext]); } catch (_) { return false; } };
+    const found = getDownloads().filter((d) => d.status === 'done' && d.path && d.videoId === videoId && MIME[d.ext] && !skip.includes(d.path) && playable(d));
+    for (const d of found.sort(rank)) {
+      try {
+        if (f.statSync(d.path).isFile()) return { id: d.id, path: d.path, kind: d.kind, ext: d.ext, type: MIME[d.ext], label: d.label, title: d.title };
+      } catch (_) { /* moved or deleted */ }
+    }
+    return null;
   }
 
   async function pair(line) {
@@ -558,6 +660,8 @@ function create({ platform, appDir }) {
     cachedInfo,
     settings: readSettings,
     setSettings: (s) => { writeSettings(s); emit({ type: 'settings' }); },
+    defaultFolder,
+    folderProblem,
     check,
     start,
     cancel,
@@ -566,6 +670,7 @@ function create({ platform, appDir }) {
     open,
     reveal,
     saveToComputer,
+    localCopy,
     refreshMissing,
     list: () => getDownloads().map(view),
     subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
@@ -584,6 +689,15 @@ function create({ platform, appDir }) {
       sandbox: () => { const i = getSolver().info(); return i && { origin: i.origin, storage: i.storage }; },
       stopEngine: () => stopEngine('Stopped by a test.'),
       forgetLookUps: () => infos.clear(),
+      // A finished download, as if made here (checked like a saved row).
+      addDownload(row) {
+        const d = cleanRow({ status: 'done', when: Date.now(), dest: 'files', ...row });
+        if (!d) throw new Error('That isn\'t a download.');
+        downloads = [d, ...getDownloads().filter((x) => x.id !== d.id)];
+        saveList();
+        emit({ type: 'downloads', id: d.id });
+        return d.id;
+      },
     },
   };
 }

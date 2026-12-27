@@ -8,7 +8,7 @@ page.on('pageerror', err => errors.push('PAGE: ' + err.message.slice(0, 150)))
 page.on('console', msg => { if (msg.type() === 'error' && !msg.text().includes('404')) errors.push('CON: ' + msg.text().slice(0, 150)) })
 
 console.log('Loading app...')
-await page.goto('http://localhost:8080/', { waitUntil: 'load' })
+await page.goto(`${(process.env.BASE_URL || 'http://localhost:8080').replace(/\/$/, '')}/`, { waitUntil: 'load' })
 await page.reload({ waitUntil: 'load' })
 await page.reload({ waitUntil: 'load' })
 await page.waitForTimeout(8000)

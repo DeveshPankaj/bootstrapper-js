@@ -162,13 +162,14 @@ const readPageInfo = (appHtml: string): { title: string, material: string } => {
 const SANDBOXED_APP_EVENTS = ['fs.read', 'fs.readText', 'fs.list', 'fs.exists', 'fs.stat', 'editor.open', 'link.open'];
 
 // The folder a sandboxed app may read: the HTML file's own folder — unless that
-// folder is the root, /tmp, /mnt or the user's home (or an ancestor of
-// ~/.local/share, where other apps keep their data and secrets); then only the
-// file itself.
+// folder is the root, /tmp, /mnt, a whole bucket of Object Storage (/mnt/objects/<bucket>)
+// or the user's home (or an ancestor of ~/.local/share, where other apps keep their data
+// and secrets); then only the file itself.
 const sandboxedAppReadScope = (appPath: string): string => {
     const { isInside } = platform.host.pathPolicy;
     const dir = appPath.slice(0, appPath.lastIndexOf('/')) || '/';
-    const tooBroad = dir === '/' || dir === '/tmp' || dir === '/mnt' || isInside(dir, '/home/user1/.local/share');
+    const bucket = /^\/mnt\/objects(\/[^/]+)?$/.test(dir);
+    const tooBroad = dir === '/' || dir === '/tmp' || dir === '/mnt' || bucket || isInside(dir, '/home/user1/.local/share');
     return tooBroad ? appPath : dir;
 };
 

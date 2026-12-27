@@ -2,12 +2,12 @@
 // run/metric match ^[\w.-]{1,64}$ (with numeric step/value). The audit's exploit row, a hostile
 // metric, a "__proto__" metric (prototype pollution) and junk values are appended to the shared
 // log; TrainBoard must show only the valid runs, run nothing, keep Object.prototype clean, and
-// deleting a run must keep the rows it doesn't display. The legacy board.html (not launched by
-// the app, still served statically) is checked with a stub bridge.
+// deleting a run must keep the rows it doesn't display. (The legacy board.html it also checked
+// was removed as unused.)
 //
 // Run: node testing/scripts/security/verify-viewers-trainboard.mjs   (OS dev server on :8080)
 // Exit code: 0 = all checks pass, 1 = a check failed.
-import { launch, bootReady, addFrame, check, finish, sleep, pollFor, openApp, findFrame, pwnedKeys, writeFiles } from './verify-viewers-lib.mjs';
+import { launch, bootReady, check, finish, sleep, pollFor, openApp, findFrame, pwnedKeys, writeFiles } from './verify-viewers-lib.mjs';
 
 const LOG = '/home/user1/.local/share/trainboard/log.jsonl';
 const rows = [
@@ -68,23 +68,6 @@ try {
   }), 8000);
   check('UI refreshes after delete', !!runsAfter && runsAfter.length === 1, runsAfter);
 
-  // Legacy board.html with a stub bridge (static copy; it isn't installed into the vfs).
-  const bf = await addFrame(page, { name: 'tb-board', src: '/public/mount/opt/apps/trainboard/board.html' });
-  await sleep(500);
-  await bf.evaluate(() => {
-    const files = {
-      'good.jsonl': '{"step":0,"loss":1}\n{"step":1,"loss":0.5,"<img src=x onerror=top.__pwned_tbb2=1>":3}\n',
-      '<img src=x onerror=top.__pwned_tbb1=1>.jsonl': '{"step":0,"loss":1}\n',
-      "x',top.__pwned_tbb3=1,'.jsonl": '{"step":0,"acc":1}\n',
-    };
-    window.__bdInit({ existsDir: () => true, mkDir: () => {}, listDir: () => Object.keys(files), readFile: (p) => files[p.split('/').pop()] });
-  });
-  const board = await pollFor(() => bf.evaluate(() => {
-    const names = [...document.querySelectorAll('.run-name')].map((e) => e.textContent);
-    return names.length ? { names, titles: [...document.querySelectorAll('.chart-title')].map((e) => e.textContent), imgs: document.querySelectorAll('img').length, inline: document.querySelectorAll('[onchange]').length } : null;
-  }), 10000);
-  check('board.html: only valid run files listed, as text, no inline handlers', !!board && JSON.stringify(board.names) === '["good"]' && board.imgs === 0 && board.inline === 0, board);
-  check('board.html: only valid metric keys charted', !!board && JSON.stringify(board.titles) === '["loss"]', board && board.titles);
   await sleep(500);
   check('no payload ran (overall)', (await pwnedKeys(page)).length === 0, JSON.stringify(await pwnedKeys(page)));
 } catch (e) {

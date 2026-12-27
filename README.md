@@ -79,10 +79,11 @@ isolated iframes/windows.
   from App Manager; see `documentation/apps/anova.md`).
 - **YouTube Player** – watch YouTube links and build your own playlists, and download what's playing:
   Download under the video offers its qualities (up to 4K, audio only, or MP3), and the file lands in
-  the virtual FS (`~/Videos/YouTube`) or on your computer. yt-dlp and ffmpeg run in the browser
-  (Pyodide, ffmpeg.wasm; Chrome or Edge 137+); a tiny relay on your computer (`ytdl-proxy.mjs`,
-  Node.js 18+) passes the requests to YouTube's servers and nowhere else (install it from App Manager;
-  see `documentation/apps/youtube-player.md`).
+  Object Storage (`/mnt/objects/youtube/videos`; `~/YouTube/Videos` in a browser without it) or on your
+  computer. A downloaded video then plays from its file, and from YouTube if the file won't play.
+  yt-dlp and ffmpeg run in the browser (Pyodide, ffmpeg.wasm; Chrome or Edge 137+); a tiny relay on
+  your computer (`ytdl-proxy.mjs`, Node.js 18+) passes the requests to YouTube's servers and nowhere
+  else (install it from App Manager; see `documentation/apps/youtube-player.md`).
 - **FS / WebRTC tools** – small utility apps under `/opt/apps`.
 
 ## Development

@@ -6,6 +6,7 @@ import type _fs from 'fs'
 import { normalizePath, isInside, isKernelOwned } from './path-policy'
 import { trackBackground, whenLandingReady } from './background'
 import { metaSha256 } from './meta-hashes'
+import type { ObjectStorageApi } from './object-storage'
 
 export type IpcHandler = (data: unknown, source: Window) => unknown | Promise<unknown>
 
@@ -77,6 +78,8 @@ export type WosKernelHook = Readonly<{
     whenLandingReady?: () => Promise<void>
     /** The server's sha256 (from meta.json) for a vfs path, if listed (src/kernel/meta-hashes.ts). */
     metaSha256?: (path: string) => string | undefined
+    /** The S3-like store beside the vfs (src/kernel/object-storage.ts); apps use host.getObjectStorage(). */
+    objectStorage?: ObjectStorageApi
 }>
 
 /**
@@ -184,6 +187,7 @@ export function isIpcEventAllowed(policy: Readonly<IpcFramePolicy>, event: strin
 
 // fs.* events by the scope they need. An fs.* event in neither set is refused.
 const FS_READ_EVENTS: readonly string[] = ['fs.read', 'fs.readText', 'fs.list', 'fs.exists', 'fs.stat']
+const IPC_READ_MAX = 64 * 1024 * 1024
 const FS_WRITE_EVENTS: readonly string[] = ['fs.write', 'fs.mkdir', 'fs.rm']
 
 /**
@@ -310,13 +314,16 @@ export function registerWmBridge(
     }
 }
 
-export function initIpcBus(fs: typeof _fs) {
+export function initIpcBus(fs: typeof _fs, services: { objectStorage?: ObjectStorageApi } = {}) {
     if (!window.__wosIpcInit && !Object.getOwnPropertyDescriptor(window, '__wosKernel')) {
         window.__wosIpcInit = true
         isKernelCopy = true
         // Cross-bundle entry point to the registry above (see the comment there).
         Object.defineProperty(window, '__wosKernel', {
-            value: Object.freeze({ registerIpcFrame, hardenWindow, broadcastIpcEvent, trackBackground, whenLandingReady, metaSha256 }),
+            value: Object.freeze({
+                registerIpcFrame, hardenWindow, broadcastIpcEvent, trackBackground, whenLandingReady, metaSha256,
+                objectStorage: services.objectStorage,
+            }),
             writable: false,
             configurable: false,
             enumerable: false,
@@ -440,9 +447,18 @@ export function initIpcBus(fs: typeof _fs) {
 
     // FS handlers. handleIpcMessage has already checked the event and the
     // path against the calling frame's policy (checkIpcFsAccess) and passes
-    // the normalised path in `d.path`.
-    registerIpcHandler('fs.read',    (d: any) => Array.from(fs.readFileSync(d.path) as Buffer))
-    registerIpcHandler('fs.readText', (d: any) => fs.readFileSync(d.path, 'utf8') as string)
+    // the normalised path in `d.path`. Reads are asynchronous, so a file in
+    // Object Storage (/mnt/objects) that isn't open yet is waited for, and
+    // limited in size: the bytes travel as a plain array.
+    const readFile = (path: string, encoding: string | null) => new Promise<unknown>((resolve, reject) => {
+        fs.stat(path, (err: any, stats: any) => {
+            if (err) return reject(err)
+            if (stats.size > IPC_READ_MAX) return reject(new Error(`EFBIG: ${path} is larger than ${IPC_READ_MAX / 1048576} MB`))
+            fs.readFile(path, encoding as any, (e: any, data: unknown) => e ? reject(e) : resolve(data))
+        })
+    })
+    registerIpcHandler('fs.read',    async (d: any) => Array.from(await readFile(d.path, null) as Buffer))
+    registerIpcHandler('fs.readText', (d: any) => readFile(d.path, 'utf8'))
     registerIpcHandler('fs.write',    (d: any) => {
         const c = d.content
         if (typeof c === 'string') fs.writeFileSync(d.path, c)

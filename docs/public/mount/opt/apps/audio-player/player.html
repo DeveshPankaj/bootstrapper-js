@@ -377,8 +377,10 @@
     await loadAndPlay(path);
   }
 
+  let loadSeq = 0; // the latest track picked: a slower load of an earlier one is dropped
   async function loadAndPlay(path) {
     if (!bridge) return;
+    const seq = ++loadSeq;
 
     const ext = path.slice(path.lastIndexOf('.')).toLowerCase();
     const isVideo = VIDEO_EXTS.has(ext);
@@ -395,17 +397,19 @@
     if (tn) tn.textContent = name;
     if (td) td.textContent = dir;
 
-    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
-
     try {
-      const data = bridge.readFile(path);
       const mime = getMime(path);
-      const blob = new Blob([new Uint8Array(data)], { type: mime });
+      const blob = bridge.openMedia
+        ? await bridge.openMedia(path, mime)
+        : new Blob([new Uint8Array(bridge.readFile(path))], { type: mime });
+      if (seq !== loadSeq) return;
+      const previous = blobUrl;
       blobUrl = URL.createObjectURL(blob);
       audio.src = blobUrl;
+      if (previous) URL.revokeObjectURL(previous);
       audio.play().catch(() => {});
     } catch (e) {
-      console.error('Failed to load media:', path, e);
+      if (seq === loadSeq) console.error('Failed to load media:', path, e);
     }
   }
 

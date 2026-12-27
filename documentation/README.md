@@ -25,7 +25,7 @@ The plan and progress live in the root [TODO.md](../TODO.md); regression tests i
 | Document | Topic |
 |---|---|
 | [apps/terminal.md](apps/terminal.md) | xterm.js terminal — sessions, command pipeline, I/O redirection, variables |
-| [apps/file-explorer.md](apps/file-explorer.md) | File explorer — drag & drop, icons, navigation, two parallel implementations |
+| [apps/file-explorer.md](apps/file-explorer.md) | Files — drag & drop, icons, navigation, the Object Storage view |
 | [apps/dashboard.md](apps/dashboard.md) | Dashboard — bookmarks, headless widgets, config format |
 | [apps/remote-machines.md](apps/remote-machines.md) | Remote Machines — SSH through a bridge: connections, terminals (also in LXD containers), remote file browser |
 
@@ -34,6 +34,7 @@ The plan and progress live in the root [TODO.md](../TODO.md); regression tests i
 | Document | Topic |
 |---|---|
 | [features/widgets.md](features/widgets.md) | Desktop widgets — registration, visibility, cron scheduling |
+| [features/object-storage.md](features/object-storage.md) | Object Storage — S3-style store on disk for big files: API, limits, the /mnt/objects folder, Files view |
 | [features/window-snap.md](features/window-snap.md) | Window snap — 4 quadrants + halves + maximize, snap zones, preview |
 
 ## API reference

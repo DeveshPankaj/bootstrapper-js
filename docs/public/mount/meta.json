@@ -573,7 +573,7 @@
     "path": "/etc/widgets/memory.js",
     "file": "/etc/widgets/memory.js",
     "force_reload": true,
-    "sha256": "9599335768dd2d6aeee4f05f346913a00851d32f6aefcfa0d4d479bc3282932f",
+    "sha256": "79589a577b3d1a029e5d25ead3287c656048bdff2738c643f463f9bfe12e3205",
     "when": "boot"
   },
   {
@@ -664,7 +664,7 @@
     "path": "/etc/settings/11-vfs-snapshot.js",
     "file": "/etc/settings/11-vfs-snapshot.js",
     "force_reload": true,
-    "sha256": "dfe747c123c812b6d5dee244fbdb35b2202562f01a7aa2daa0beacda528a53c5",
+    "sha256": "a69a80451554e6001a911905352e1f387f57c612a8e6afd8aeaf02a9630e5874",
     "when": "background"
   },
   {
@@ -958,7 +958,7 @@
     "path": "/opt/apps/file-explorer/main.js",
     "file": "/opt/apps/file-explorer/main.js",
     "force_reload": true,
-    "sha256": "fbb589f633eae4dfdab9c7e7d162c1d2316eca4fa5043ee4e891bc392df885bc",
+    "sha256": "7641f3adb1a5f72109b8e43fe37bb06e2abb515d5b97084513e5637a507f4543",
     "when": "boot"
   },
   {
@@ -1044,7 +1044,7 @@
     "path": "/opt/apps/audio-player/main.js",
     "file": "/opt/apps/audio-player/main.js",
     "force_reload": true,
-    "sha256": "2850ea49faed0b37718fbb31c8e1c690870887caaf41be6d1190fb20b7f76de8",
+    "sha256": "7bf60344507613e8395fbf86f287b8b8f3b886a97ae5729bad265c3062f391ec",
     "when": "background",
     "app": "audio-player"
   },
@@ -1052,7 +1052,7 @@
     "path": "/opt/apps/audio-player/app.json",
     "file": "/opt/apps/audio-player/app.json",
     "force_reload": true,
-    "sha256": "b9581c2bff11f223b79a03c27989daae4f8eddbd4fb853557a4bf98150a99ce9",
+    "sha256": "acecf64deb0c9972ace3f6e9af2849b877a958f4c8ac149e9fd2230dbe62c413",
     "when": "background",
     "app": "audio-player"
   },
@@ -1060,7 +1060,7 @@
     "path": "/opt/apps/audio-player/player.html",
     "file": "/opt/apps/audio-player/player.html",
     "force_reload": true,
-    "sha256": "47ffa7d92d48dd9282b43aa6942519e49f53bd66518e97c0c1bce40be4b43678",
+    "sha256": "afce550f25eadd647d3cc962a5cacfd64b7623763e837a30719dcda8021f970f",
     "when": "background",
     "app": "audio-player"
   },

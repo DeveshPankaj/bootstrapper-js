@@ -2,8 +2,9 @@
  * engine-worker.js: YouTube Player's download engine, in a worker. The app always starts it from the
  * static copy (/public/mount/opt/apps/youtube-player/engine-worker.js), never from the vfs.
  *
- * - Python: Pyodide 0.26.4 (SRI-checked), yt-dlp and yt-dlp-ejs wheels from PyPI (pinned, SRI-checked),
- *   engine.py (the static copy next to this file).
+ * - Python: Pyodide 0.26.4 (SRI-checked), the yt-dlp and yt-dlp-ejs wheels (pinned, SRI-checked; the site
+ *   serves them from docs/public/vendor, and PyPI, which can be very slow, is only the fallback), engine.py
+ *   (the static copy next to this file).
  * - Network: yt-dlp's requests come here (wosFetch / wosRead) and go to ytdl-proxy.mjs on the user's
  *   computer, which alone can reach YouTube's servers. Python waits on them through JSPI (run_sync).
  * - YouTube's challenges: yt-dlp's solver script runs YouTube's player code, so it never runs here. It
@@ -23,16 +24,19 @@ const PYODIDE_JS = 'https://cdn.jsdelivr.net/npm/pyodide@0.26.4/pyodide.js';
 const PYODIDE_SRI = 'sha384-i3R37b3tF+HWudsUf1VSEOY2YxwSNMqY8DQa9Z0O3xh+NkJ9o+yjcGyIi5huj+nB';
 const PYODIDE_INDEX = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
 const SITE_PACKAGES = '/lib/python3.12/site-packages';
-// Updating: node scripts/pin-yt-dlp.mjs prints these.
+// Updating: node scripts/pin-yt-dlp.mjs --write puts the wheels in docs/public/vendor/<name>/<version>/ and
+// writes this block. `url` is the site's copy, `pypi` the fallback.
 const WHEELS = [
   {
     name: 'yt-dlp', version: '2026.12.12', size: 3201786,
-    url: 'https://files.pythonhosted.org/packages/c8/b0/648ddb4e9c0a03af66f85e363f8034def1ca281c48e73118238e00676299/yt_dlp-2026.12.12-py3-none-any.whl',
+    url: '/public/vendor/yt-dlp/2026.12.12/yt_dlp-2026.12.12-py3-none-any.whl',
+    pypi: 'https://files.pythonhosted.org/packages/c8/b0/648ddb4e9c0a03af66f85e363f8034def1ca281c48e73118238e00676299/yt_dlp-2026.12.12-py3-none-any.whl',
     integrity: 'sha256-drE+VIXzSEG/EIB74RA7udjgVRwK75rtv9Do62nZ2XQ=',
   },
   {
     name: 'yt-dlp-ejs', version: '0.9.0', size: 48415,
-    url: 'https://files.pythonhosted.org/packages/96/5b/283da7401a1450e3da44781dc95c6877ffb66769094e4cccf2a3f5443a66/yt_dlp_ejs-0.9.0-py3-none-any.whl',
+    url: '/public/vendor/yt-dlp-ejs/0.9.0/yt_dlp_ejs-0.9.0-py3-none-any.whl',
+    pypi: 'https://files.pythonhosted.org/packages/96/5b/283da7401a1450e3da44781dc95c6877ffb66769094e4cccf2a3f5443a66/yt_dlp_ejs-0.9.0-py3-none-any.whl',
     integrity: 'sha256-JmRePG74z5/h7Nmfu8VsTiVx7gDQ5AW/BCuM7u1VZZs=',
   },
 ];
@@ -71,6 +75,23 @@ async function fetchChecked(url, integrity, what, cache = 'default') {
   return response;
 }
 
+// A wheel comes from the site, which serves it next to the app (fast, and the browser keeps it). PyPI's
+// copy, the same bytes (one SHA-256 for both), is used only if the site's fails.
+async function fetchWheel(w) {
+  const what = `${w.name} ${w.version}`;
+  let why;
+  try {
+    const response = await fetch(w.url, { integrity: w.integrity });
+    if (response.ok) return response;
+    why = `HTTP ${response.status}`;
+  } catch (e) {
+    why = e.message || String(e);   // the network, or bytes that aren't the pinned ones (an error page among them)
+  }
+  post({ t: 'log', level: 'warning', text: `The site's copy of ${what} failed (${why}), so it comes from PyPI.`, id: null });
+  stage('ytdlp', `Getting ${what} from PyPI (${mb(w.size)})`);
+  return fetchChecked(w.pypi, w.integrity, what);
+}
+
 // ── Python ───────────────────────────────────────────────────────────────────
 function ensureReady() {
   if (!readyPromise) {
@@ -86,7 +107,7 @@ function ensureReady() {
       await py.loadPackage(['ssl'], { messageCallback: () => {}, errorCallback: () => {} });
       for (const w of WHEELS) {
         stage('ytdlp', `Getting ${w.name} ${w.version} (${mb(w.size)})`);
-        const r = await fetchChecked(w.url, w.integrity, `${w.name} ${w.version}`);
+        const r = await fetchWheel(w);
         py.unpackArchive(await r.arrayBuffer(), 'zip', { extractDir: SITE_PACKAGES });
       }
       stage('ytdlp', 'Starting yt-dlp');

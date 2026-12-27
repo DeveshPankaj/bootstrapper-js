@@ -15,9 +15,27 @@ There used to be a compiled copy (`src/apps/file-explorer/index.tsx`, `ui.file-e
 The explorer renders a macOS Finder–style UI:
 
 - **Toolbar** — gradient header with back/forward/up nav arrows and a clickable breadcrumb bar.
-- **Sidebar** — "FAVORITES" section with shortcuts to Home (`/home/user1`), Mounted (`/mnt`), Root (`/`).
+- **Sidebar** — "FAVORITES" section with shortcuts to Home (`/home/user1`), Mounted (`/mnt`), Root (`/`), then "OBJECT STORAGE" with All Buckets and each bucket.
 - **Content** — icon grid; single-click selects, double-click opens.
 - **Status bar** — item count, pinned to the bottom via `margin-top: auto` on `.file-explorer-status`.
+
+## Object Storage
+
+Files also browses [Object Storage](../features/object-storage.md), the S3-style store beside the vfs. That page covers what the user can do; these are the parts in `main.js`:
+
+- **Locations** are URIs: `objects://`, `objects://bucket/`, `objects://bucket/folder/`. `dirRef` holds either a vfs path or a URI, and `isStorageUri()` decides which code runs.
+- **The mount:** every bucket is also the vfs folder `/mnt/objects/<bucket>`. Files shows those folders as the storage view: `locationOf()` (the initial folder and `goTo`) turns such a path into its URI with `storageUriOfPath()`, and `pathOfStorageUri()` goes the other way (`null` for a key that can't be a path). Up from `objects://` goes to `/mnt`.
+- **Opening an object** opens its mounted file (`openStorageObject` → `openMounted`): it first opens the file asynchronously (`whenOpened`), because a synchronous read before the mount has it open on disk fails with `EAGAIN`. Apps other than Media Player read whole files, so `confirmOpenSize` asks above 300 MB and refuses above 1 GB. The storage menus' Edit, Run, Run in Python and Open with go through the same path.
+- **Two lists:** `ListDirConponent` shows vfs folders and `StorageList` shows storage. They share icons (`useIconUrls`) and grid styles (`useGridStyles`).
+- **Transfers:** one per window, through `runTransfer(title, work)`. It drives the status bar (progress, Cancel) and the notices.
+- **Drags** carry `application/x-wos-objects` (a JSON array of URIs), which `handleDrop` reads first. Items with a path also carry `application/x-vfs-path` / `application/x-vfs-paths` and set `window.top.__vfsDragPath` (cleared on `dragend`), for other apps' drop targets. A drop treats paths from the mount as objects, and a mounted folder as its storage location.
+- **Clipboard:** `window.top.__vfsClipboard` holds vfs paths, storage URIs or both.
+- **Keys into the vfs** go through `archiveEntryPath`, like entries of a zip. A key that would land outside the target folder, or on a kernel-owned path, stays in storage.
+- **Always in Files:** a file manager chosen in Settings › Managers gets vfs folders, but `openWindow('explorer', 'objects://…')` stays here.
+
+- **Search** of a vfs folder (`searchVfs`) doesn't go into `/mnt/objects`: listing a mounted folder opens its files on disk.
+
+Tests: `testing/scripts/test-object-storage.mjs`, `test-object-mount-apps.mjs`.
 
 ## File-type icons
 

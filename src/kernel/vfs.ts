@@ -5,8 +5,11 @@
 //@ts-nocheck
 import type _fs from 'fs'
 import { initIpcBus } from './ipc-bus'
+import { createObjectStorage } from './object-storage'
+import { createObjectMount, type MountEnv, type ObjectMount } from './object-mount'
+import { contentTypeFor, OBJECT_MOUNT } from './object-keys'
 import { normalizePath, isInside, isValidAppId } from './path-policy'
-import { afterLanding } from './background'
+import { afterLanding, trackBackground } from './background'
 import { recordMetaHashes } from './meta-hashes'
 
 export const FS_BACKEND_STORAGE_KEY = '__app_fs_backend__';
@@ -79,6 +82,93 @@ const createIndexedDBMirror = async (Backend: any, storeName: string) => {
     return createBackend(Backend.AsyncMirror, { sync: memFS, async: idbFS })
 }
 
+// BrowserFS 2.0's MountableFileSystem matches mount points by plain string prefix, so
+// '/mnt/objects-old' would land in the '/mnt/objects' mount, and rmdir('/mnt/obj') would be
+// refused for "containing" it. These versions compare whole segments.
+function fixMountMatching(mfs: any) {
+    const under = (path: string, point: string) => point === '/' || path === point || path.startsWith(`${point}/`)
+    mfs._getFs = function (path: string) {
+        for (const point of this.mountList) {
+            if (!under(path, point)) continue
+            const rest = point === '/' ? path : path.slice(point.length)
+            return { fs: this.mntMap[point], path: rest || '/' }
+        }
+        return { fs: this.rootFs, path }
+    }
+    mfs._containsMountPt = function (path: string) {
+        return this.mountList.some((point: string) => under(point, path))
+    }
+}
+
+// --- Object Storage as a folder (object-mount.ts) ----------------------------
+const READ_PIECE = 4 * 1024 * 1024 // the fastest piece size for synchronous reads (spike-opfs-sync-read.mjs)
+const MOUNT_WAIT_MS = 1500 // boot waits this long at most for the folder to show what is stored
+
+// Reads bytes of a file on disk synchronously: a synchronous XHR of a blob: URL reads straight from
+// the file, on this thread (measured in testing/scripts/spike-opfs-sync-read.mjs). A document can't
+// ask for an ArrayBuffer synchronously, so bytes come as text in the x-user-defined charset, one
+// character per byte.
+function readDisk(file: Blob, from: number, to: number, out: Uint8Array, at: number): void {
+    for (let pos = from; pos < to; pos += READ_PIECE) {
+        const end = Math.min(to, pos + READ_PIECE)
+        const url = URL.createObjectURL(file.slice(pos, end))
+        try {
+            const xhr = new XMLHttpRequest()
+            xhr.open('GET', url, false)
+            xhr.overrideMimeType('text/plain; charset=x-user-defined')
+            xhr.send()
+            const text = xhr.responseText
+            if (text.length !== end - pos) throw new Error(`read ${text.length} of ${end - pos} bytes`)
+            const base = at + pos - from
+            for (let i = 0; i < text.length; i++) out[base + i] = text.charCodeAt(i) & 0xff
+        } finally {
+            URL.revokeObjectURL(url)
+        }
+    }
+}
+
+function mountEnv(): MountEnv {
+    const { ApiError, ErrorCode } = window.BrowserFS.Errors
+    let unsaved = false
+    const askFirst = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    return {
+        ApiError, ErrorCode,
+        Stats: window.require('fs').FS.Stats,
+        Buffer: window.BrowserFS.BFSRequire('buffer').Buffer,
+        readDisk,
+        room: async () => {
+            const { quota, usage } = await navigator.storage.estimate()
+            return typeof quota === 'number' ? Math.max(0, quota - (usage ?? 0)) : Infinity
+        },
+        announce: folders => {
+            for (const path of folders) window.dispatchEvent(new CustomEvent('vfs:changed', { detail: { path } }))
+        },
+        // src/remote.ts shows these as notifications.
+        notify: (title, body) => { window.dispatchEvent(new CustomEvent('wos:notify', { detail: { title, body, duration: 10000 } })) },
+        track: (work, label) => { void trackBackground(work, label) },
+        holdPage: now => {
+            if (now === unsaved) return
+            unsaved = now
+            if (now) window.addEventListener('beforeunload', askFirst)
+            else window.removeEventListener('beforeunload', askFirst)
+        },
+    }
+}
+
+// Puts an existing /mnt/objects folder (made before the mount existed) where it stays visible.
+function makeRoomForMount(fs: typeof _fs) {
+    try {
+        if (!fs.existsSync(OBJECT_MOUNT)) return
+        if (fs.statSync(OBJECT_MOUNT).isDirectory() && fs.readdirSync(OBJECT_MOUNT).length === 0) return // hidden by the mount, harmless
+        let aside = `${OBJECT_MOUNT}-old`
+        for (let n = 2; fs.existsSync(aside); n++) aside = `${OBJECT_MOUNT}-old-${n}`
+        fs.renameSync(OBJECT_MOUNT, aside)
+        console.warn(`[vfs] moved the old ${OBJECT_MOUNT} folder to ${aside}: Object Storage is mounted there now`)
+    } catch (err) {
+        console.warn(`[vfs] could not move the old ${OBJECT_MOUNT} folder; the mount hides it:`, err)
+    }
+}
+
 export async function initVFS(bootLog: (label: string, t0: number, err?: string) => void): Promise<typeof _fs> {
     const t0 = Date.now()
     window.BrowserFS.install(window)
@@ -101,11 +191,23 @@ export async function initVFS(bootLog: (label: string, t0: number, err?: string)
         mfs = await createBackend(Backend.MountableFileSystem, { '/': rootFS, '/tmp': tmpFS, '/mnt': mntFS })
     }
 
+    fixMountMatching(mfs)
     window.BrowserFS.initialize(mfs)
     bootLog(`VFS init (${fsBackend})`, t0)
 
     const fs = window.require('fs') as typeof _fs
     window.fs = fs
+
+    // Object Storage, and every bucket as a folder under /mnt/objects. Created here so only the
+    // kernel bundle carries it; apps reach the API through platform.host.getObjectStorage().
+    const storage = createObjectStorage()
+    let objects: ObjectMount | null = null
+    if (storage.api.isSupported()) {
+        objects = createObjectMount(storage.core, mountEnv())
+        storage.core.observe(objects.observer)
+        makeRoomForMount(fs)
+        mfs.mount(OBJECT_MOUNT, objects.backend)
+    }
 
     // Expose runtime (un)mount + backend creation so apps can graft extra backends into
     // the tree after boot (e.g. WebRTC's live remote-folder mounts under /mnt/webrtc/<label> —
@@ -117,24 +219,43 @@ export async function initVFS(bootLog: (label: string, t0: number, err?: string)
     ;(fs as any).createBackend = (name: string, opts: Record<string, unknown> = {}) =>
         createBackend((window.BrowserFS.FileSystem as any)[name], opts)
     // Writes reach memory at once and IndexedDB through each AsyncMirror's queue
-    // (BrowserFS 2.0 `_queue` / `_queueRunning`). Code that reloads the page right
-    // after writing many files (Settings › Storage › Force Reload) waits for this,
-    // or the tail of the queue is lost. Resolves false if it times out.
+    // (BrowserFS 2.0 `_queue` / `_queueRunning`), and Object Storage right after the task that
+    // made them. Code that reloads the page right after writing many files (Settings › Storage ›
+    // Force Reload) waits for this, or the tail of the queue is lost. Resolves false if it times out.
     ;(fs as any).whenFlushed = (timeoutMs = 30000): Promise<boolean> => new Promise(resolve => {
         const end = Date.now() + timeoutMs
-        const idle = () => mirrors.every(m => !m._queueRunning && !(m._queue && m._queue.length))
+        void objects?.flush()
+        const idle = () => mirrors.every(m => !m._queueRunning && !(m._queue && m._queue.length)) && (objects?.idle() ?? true)
         const tick = () => idle() ? resolve(true) : Date.now() > end ? resolve(false) : setTimeout(tick, 50)
         tick()
     })
+    // A file as a Blob, for media elements, downloads and uploads. Under /mnt/objects it is read
+    // from disk as it is used, however large; elsewhere it holds a copy of the bytes.
+    ;(fs as any).openAsBlob = async (path: string, options: { type?: string } = {}): Promise<Blob> => {
+        const full = normalizePath(path)
+        const type = typeof options?.type === 'string' ? options.type : undefined
+        const where = mfs._getFs(full)
+        if (objects && where.fs === objects.backend) {
+            try { return await objects.openAsBlob(where.path, type) } catch (err) { throw mfs.standardizeError(err, where.path, full) }
+        }
+        const bytes = fs.readFileSync(full) as Uint8Array
+        return new File([bytes], full.slice(full.lastIndexOf('/') + 1), { type: type ?? contentTypeFor(full) })
+    }
 
     // Wire IPC fs handlers so service worker / iframes can call fs via postMessage
-    initIpcBus(fs)
+    initIpcBus(fs, { objectStorage: storage.api })
 
     DEFAULT_DIRS.forEach(dir => {
         if (!fs.existsSync(dir)) fs.mkdirSync(dir)
     })
 
+    const t1 = Date.now()
+    const mounted = objects ? Promise.race([objects.ready, new Promise(resolve => setTimeout(resolve, MOUNT_WAIT_MS))]) : null
     await bootstrapMetaFiles(fs, bootLog)
+    if (mounted) {
+        await mounted
+        bootLog(`Object Storage mounted at ${OBJECT_MOUNT}`, t1)
+    }
 
     return fs
 }

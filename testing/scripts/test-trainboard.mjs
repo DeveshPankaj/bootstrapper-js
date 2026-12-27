@@ -53,7 +53,7 @@ await page.evaluate(() => {
 await page.evaluate(async () => {
   const fs = window.platform.host.getFS();
   try { fs.mkdirSync('/opt/apps/trainboard', { recursive: true }); } catch (_) {}
-  const files = ['main.js', 'board.html'];
+  const files = ['main.js', 'main.html'];
   for (const f of files) {
     const res  = await fetch(`/public/mount/opt/apps/trainboard/${f}`);
     const text = await res.text();

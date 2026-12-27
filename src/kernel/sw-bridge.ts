@@ -3,6 +3,8 @@
 
 //@ts-nocheck
 import type _fs from 'fs'
+import { isInside } from './path-policy'
+import { OBJECT_MOUNT } from './object-keys'
 
 const RELOAD_FLAG = '__wos_sw_reload__'
 
@@ -76,14 +78,18 @@ export function initSwBridge(fs: typeof _fs) {
             reply('File system not mounted!', 'File system not mounted!')
             return
         }
+        const failed = (err: any) => reply(`File not readable! ${path}`, String(err?.code || err?.message || err))
         try {
-            if (fs.existsSync(path) && !fs.statSync(path).isDirectory()) {
-                reply(fs.readFileSync(path), '')
-            } else {
+            if (!fs.existsSync(path) || fs.statSync(path).isDirectory()) {
                 reply(`File not found! ${path}`, 'File not found!')
+            } else if (isInside(OBJECT_MOUNT, path)) {
+                // Object Storage: the file on disk, read as the worker streams it (videos of any size, with ranges).
+                ;(fs as any).openAsBlob(path).then((blob: Blob) => reply(blob, ''), failed)
+            } else {
+                reply(fs.readFileSync(path), '')
             }
         } catch (err) {
-            reply(`File not readable! ${path}`, String(err?.code || err?.message || err))
+            failed(err)
         }
     })
 }

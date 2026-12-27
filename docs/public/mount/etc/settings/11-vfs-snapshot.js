@@ -3,10 +3,20 @@ const ReactDOM = platform.getService('ReactDOM')
 const { utils } = platform.getService('settings')
 const { fs, origin } = utils
 
+// Object Storage's buckets are mounted here. They aren't part of a snapshot: they can hold far
+// more than fits in memory, and every file in a snapshot is read whole.
+const OBJECTS_PATH = '/mnt/objects'
+const inObjectStorage = (path) => {
+  let p = path
+  try { p = platform.host.pathPolicy.normalizePath(path) } catch (_) { /* compare it as it is */ }
+  return p === OBJECTS_PATH || p.startsWith(`${OBJECTS_PATH}/`)
+}
+
 const walkVfs = (dir, results = []) => {
   try {
     for (const name of fs.readdirSync(dir)) {
       const path = `${dir}/${name}`.replace(/\/\//g, '/')
+      if (inObjectStorage(path)) continue
       try {
         if (fs.statSync(path).isDirectory()) walkVfs(path, results)
         else results.push(path)
@@ -69,7 +79,9 @@ const VfsSnapshot = () => {
         const snapshot = JSON.parse(reader.result)
         setStatus(`Writing ${snapshot.length} files…`)
         let count = 0
+        let skipped = 0
         for (const entry of snapshot) {
+          if (typeof entry.path === 'string' && inObjectStorage(entry.path)) { skipped++; continue }
           try {
             const dir = entry.path.slice(0, entry.path.lastIndexOf('/')) || '/'
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
@@ -78,7 +90,7 @@ const VfsSnapshot = () => {
             count++
           } catch (_) {}
         }
-        setStatus(`Imported ${count} files. Reloading…`)
+        setStatus(`Imported ${count} files${skipped ? ` (${skipped} in ${OBJECTS_PATH} skipped)` : ''}. Reloading…`)
         setTimeout(() => platform.window.top.location.reload(), 1200)
       } catch (err) {
         setStatus(`Import failed: ${err.message}`)
@@ -128,6 +140,11 @@ const VfsSnapshot = () => {
         Snapshots include every file in the virtual filesystem. They are stored entirely
         in your browser's download folder / local disk &mdash; nothing is sent to a server.
         Use this to migrate between browsers or as a manual backup before major changes.
+      </p>
+      <p className="settings-hint">
+        Object Storage ({OBJECTS_PATH}, also in the sidebar of Files) is not part of a snapshot,
+        including anything you moved there, and restoring one doesn't write into it. Download
+        what you want to keep from Files.
       </p>
     </div>
   )

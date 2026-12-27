@@ -140,7 +140,6 @@ const SINKS = [
   ['APP-14', 'docs/public/mount/opt/apps/audio-player/player.html', ['name', 'title', 'track.name']],
   ['APP-14', 'docs/public/mount/opt/apps/fs-inspector/main.html', ['name', 'entry.name']],
   ['APP-10', 'docs/public/mount/opt/apps/trainboard/main.html', ['run', 'runId', 'metric', 'r.run', 'row.run']],
-  ['APP-10', 'docs/public/mount/opt/apps/trainboard/board.html', ['metric', 'run', 'runId']],
   ['APP-8', 'docs/public/mount/opt/apps/totp-auth/main.html', ['e.name', 'e.issuer', 'name', 'issuer', 'entry.name']],
   ['NET-5', 'docs/public/mount/opt/apps/distributed-compute/ui/app.js', ['w.name', 'w.id', 'name']],
 ];

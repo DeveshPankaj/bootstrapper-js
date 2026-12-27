@@ -1,9 +1,9 @@
 # YouTube Player
 
 Watches YouTube links in the privacy-enhanced embed, keeps your own playlists, and downloads the
-video that's playing (or just its audio) into Files or onto the computer. Command
-`ui.youtube-player`, registry id `youtube-player` (3.0), category Media. It isn't a default app;
-install it from App Manager.
+video that's playing (or just its audio) into Files or onto the computer. A video that was downloaded
+plays from its file. Command `ui.youtube-player`, registry id `youtube-player` (3.2), category Media.
+It isn't a default app; install it from App Manager.
 
 ## Watching
 
@@ -19,6 +19,24 @@ install it from App Manager.
   shuffle, repeat, reorder, drag and drop, remove with Undo) in
   `~/.local/share/youtube-player/history.json` and `playlists.json`. Titles come from oEmbed and from
   the player. Both files are checked when read, since other apps can write them.
+
+- **Downloaded videos play from their file** (3.2). `load()` asks `downloads.js` for the video's copy
+  (`localCopy(videoId, { skip, canPlay })`):
+  - Which copy: a finished download of that video id whose file is still there, of a type the browser
+    plays (`canPlayType`), video before audio, then the higher quality, then the newest.
+  - How: it plays in the window's own `<video id="local-video">` from `fs.openAsBlob`, so a file in
+    Object Storage is read from disk. YouTube's frame goes to `about:blank`. An audio copy shows the
+    video's thumbnail behind the controls.
+  - The now-playing row says "From your download · 360p". Play/Pause, Space, auto-advance at the end
+    and the playlist buttons work as with the embed.
+  - **The Downloaded button** (`#src-btn`, `aria-pressed`, shown only when the video has a copy)
+    switches between the download and YouTube's player, from the same moment: the embed's `start`
+    parameter one way, and YouTube's reported `currentTime` the other.
+  - **Fallback:** a copy that won't open or play (a media `error`, or `openAsBlob` failing) hands over
+    to YouTube's player, from where it was, with "Couldn't play your download (…), so it plays from
+    YouTube." The window doesn't offer that file again.
+  - A YouTube playlist link (`list=`) always plays in YouTube's player: its videos change inside the
+    embed.
 
 - **Layout:** the first button in the now-playing row hides the sidebar (saved as `hideSide` in
   `playlists.json`). Expand (the last button, or F) gives the video the whole window above the
@@ -96,9 +114,15 @@ Network Access preflight.
 - One chip per height the video has (up to 8, 4K down to 144p), then Audio (m4a or the best audio) and
   MP3. A chip shows its size where YouTube gives it; a video's size includes its audio. The best height
   up to 1080p is picked.
-- **Save to:** Files (`~/Videos/YouTube` by default; Change folder… opens the system file dialog, and
-  the system's folders are refused) or This computer. Kept in `download-settings.json`.
-- **Download.** Over 300 MB into Files asks first, inside the panel.
+- **Save to:** Files or This computer, kept in `download-settings.json`.
+  - **The default folder** is `/mnt/objects/youtube/videos`: the `youtube` bucket in Object Storage,
+    made by the first download.
+  - A browser without Object Storage (no OPFS) uses `~/YouTube/Videos`.
+  - Change folder… opens the system file dialog. The system's folders and the top of `/mnt/objects`
+    (only buckets live there) are refused (`folderProblem`).
+  - The folder is saved only when it isn't the default, so the default can follow the browser. A saved
+    `~/Videos/YouTube` (3.1's default, which was saved with every change) reads as the default.
+- **Download.** Over 300 MB into a folder outside Object Storage asks first, inside the panel.
 - Below it, this video's last five downloads, with their progress. While one runs, the Download button
   shows a progress ring.
 - **Footer:** the relay (checked every 15 s while the panel is open; how to start it when it stops
@@ -110,7 +134,8 @@ Network Access preflight.
 Downloads in the sidebar (with "N downloading" while any run) lists every download, newest first,
 with the video's thumbnail.
 - While running: the part (video 1 of 2, then audio), percentage, speed and time left, then "Joining
-  video and audio…" or "Making the MP3…". Cancel stops it.
+  video and audio…" or "Making the MP3…", then "Saving…" while a file goes into Object Storage. Cancel
+  stops it.
 - Done in Files: Open (the file's viewer; double-click the row too), Show in Files, Save to this
   computer, Remove from the list (never the file). A file moved or deleted since says so.
 - Done on this computer: the browser's own download. The row keeps it in memory to save again until
@@ -118,9 +143,14 @@ with the video's thumbnail.
 - Clear finished. Finished rows are kept in `~/.local/share/youtube-player/downloads.json` (the last
   100), checked when read.
 
-**Sizes:** into Files, over 300 MB asks first and over 1 GB is refused, because the vfs keeps files in
-memory as well as in IndexedDB. Any download over 2 GB is refused: the worker's WebAssembly memory
-can't hold it. A file that can't be written to Files stays in the row to save to the computer.
+**Saving:** into Object Storage with `putObject` (written straight to disk; the bucket is made if it
+isn't there; `ifNoneMatch: '*'`, so a name taken meanwhile gets the next "(2)"), anywhere else with
+`writeFileSync`.
+
+**Sizes:** a folder outside Object Storage asks first over 300 MB and refuses over 1 GB, because the vfs
+keeps files in memory as well as in IndexedDB. Object Storage reads its files from disk, so it has
+neither limit. Any download over 2 GB is refused: the worker's WebAssembly memory can't hold it. A file
+that can't be saved stays in the row to save to the computer.
 
 ### The engine
 
@@ -129,9 +159,14 @@ can't hold it. A file that can't be written to Files stays in the row to save to
 next look-up starts it again, mostly from the HTTP cache.
 
 - **Start** (`ensureReady`): checks for JSPI, then loads Pyodide 0.26.4 (Python 3.12, jsDelivr, SRI),
-  its `ssl` package (yt-dlp imports it), then the yt-dlp and yt-dlp-ejs wheels from PyPI (pinned,
-  SRI), unpacked into site-packages, then `engine.py` as module `wos_engine`. The first time that is
-  about 12 MB of Python and 3 MB of yt-dlp; the browser caches them.
+  its `ssl` package (yt-dlp imports it), then the yt-dlp and yt-dlp-ejs wheels, unpacked into
+  site-packages, then `engine.py` as module `wos_engine`. The first time that is about 12 MB of Python
+  and 3 MB of yt-dlp; the browser caches them.
+- **The wheels** (`WHEELS`, pinned with SRI) come from the site, which serves them from
+  `docs/public/vendor/<name>/<version>/`. PyPI's file server can be very slow (30 to 70 KB/s measured,
+  and a download that stalled after 16 KB), so its copy is only the fallback (`pypi`): when the site's
+  fails, the engine logs a warning and the panel shows "Getting yt-dlp … from PyPI". Both copies are
+  checked against the same SHA-256.
 - **ffmpeg.wasm** (`@ffmpeg/core` 0.13.0, single thread, 35 MB, SRI) loads the first time a download
   needs it. The wasm's address reaches the UMD core through `mainScriptUrlOrBlob`'s hash.
 - **One job at a time**, look-ups ahead of waiting downloads. Parts are downloaded into Pyodide's
@@ -199,9 +234,15 @@ YouTube changes often, and an old yt-dlp stops working.
 1. `node scripts/pin-yt-dlp.mjs --write` pins the latest yt-dlp and the yt-dlp-ejs it requires in
    `engine-worker.js`, after checking each download against PyPI's SHA-256. It refuses a yt-dlp that
    needs a newer Python than Pyodide's.
-2. Run `testing/scripts/test-youtube-player-downloads.mjs` and
+   - It puts both wheels in `docs/public/vendor/<name>/<version>/`, each with its license files as
+     `LICENSE.txt`, and removes the versions that were there.
+   - A download that gets nothing for 30 s starts again, up to 3 times.
+   - With a version (`node scripts/pin-yt-dlp.mjs 2026.12.12 --write`) it pins that one.
+2. Run `npx vitest run testing/unit/youtube-engine-wheels.test.ts`,
+   `testing/scripts/test-youtube-player-downloads.mjs` and
    `testing/scripts/check-youtube-downloads-live.mjs --app`.
-3. Deploy. The worker loads from the site, so there is no app update to publish.
+3. Deploy, with the new wheels. The worker loads from the site, so there is no app update to publish. A
+   browser still holding the old worker gets the old version from PyPI, since its folder is gone.
 
 ### Rights
 
@@ -219,19 +260,38 @@ The setup panel and the relay's `help` both carry one line: download only videos
     cancel), `/gone.mpd` (404) and routes for the relay's checks.
   - The player's video ids are looked up on that site (`downloads.setTestSource`), which the engine
     accepts after `allowTestOrigin`.
-  - It checks the relay's rules, then the app: setup, the playing video's qualities, downloads into
-    Files checked with ffprobe, MP3, This computer, the panel following the player, cancel, a YouTube
-    playlist, the Downloads view, the sandbox's isolation, the list after a reload and the relay going
-    away.
-  - It needs ffmpeg/ffprobe and the network for the CDNs. It never touches YouTube.
+  - It checks the relay's rules, then the app: setup, the playing video's qualities, the download
+    folder's rules, downloads into Object Storage checked with ffprobe, MP3 into a home folder, This
+    computer, the panel following the player, cancel, a YouTube playlist, the Downloads view, the
+    sandbox's isolation, the list after a reload and the relay going away.
+  - Playing downloads: the copy plays in the window, with Play/Pause, the Downloaded button both ways
+    and the end of the video (alone, and in a playlist). A broken copy falls back to YouTube with the
+    message, and a missing one isn't offered. A second context without OPFS gets `~/YouTube/Videos`.
+    Chromium is launched with `--autoplay-policy=no-user-gesture-required`.
+  - Playwright's Chromium plays H.264/AAC (checked 2026-12-27 with `probe-media-canplay.mjs`), so the
+    downloaded MP4 itself is played.
+  - It checks that the wheels come from the site and never from PyPI, and that a failing site copy
+    falls back to PyPI's (stood in for with the vendored bytes).
+  - It needs ffmpeg/ffprobe and the network for the CDNs. It never touches YouTube or PyPI.
+- **Wheels:** `testing/unit/youtube-engine-wheels.test.ts` (vitest) checks that every pinned wheel is in
+  `docs/public/vendor` with the pinned size and SHA-256 and a `LICENSE.txt`, and that no other version
+  is there.
 - **Live:** `testing/scripts/check-youtube-downloads-live.mjs [base-url] [video-id] [choice] [--app]`
   downloads a real video ("Me at the zoo" by default) through the relay and checks it with ffprobe:
   the engine alone, or through the player's Download panel with `--app`. It needs the network and
   depends on YouTube, so it isn't in the suite.
 - **Debug:** `testing/scripts/debug-yt-engine.mjs [base-url] [choice]` drives the worker directly
   against the fake site and prints every message.
-- **Test hooks:** `window.__youtubePlayerApp` in the page. `downloads` has `api()` (the module; its
-  `test` has `allowTestOrigin(origin)`, `log()`, `solve(code, timeoutMs)`, `sandbox()`, `stopEngine()`
-  and the pure helpers), `open()`, `close()`, `isOpen()`, `target()`, `setTestSource(videoId, url)` and
-  `state()`. Selectors: `#dl-btn`, `#dl-sheet` (`data-view` setup / video / empty), `[data-choice]`,
-  `[data-dest]`, `[data-action]`, `[data-download][data-state]`, `[data-status]`, `#nav-downloads`.
+- **Test hooks:** `window.__youtubePlayerApp` in the page.
+  - `player()` tells what plays the video: `source` ('youtube' or 'local'), `copy`, `frame`, `src`,
+    `paused`, `time`, `error`.
+  - `downloads` has `api()` (the module), `open()`, `close()`, `isOpen()`, `target()`,
+    `setTestSource(videoId, url)` and `state()`.
+  - The module's `test` has `allowTestOrigin(origin)`, `log()`, `solve(code, timeoutMs)`, `sandbox()`,
+    `stopEngine()`, `addDownload(row)` (a finished download, checked like a saved row) and the pure
+    helpers.
+  - Selectors: `#dl-btn`, `#src-btn`, `#local-video`, `#dl-sheet` (`data-view` setup / video / empty),
+    `[data-choice]`, `[data-dest]`, `[data-action]`, `[data-download][data-state]`, `[data-status]`,
+    `#nav-downloads`.
+- **Media:** `testing/scripts/probe-media-canplay.mjs [file …]` prints what Playwright's Chromium says it
+  plays and whether it really plays the fake site's media.

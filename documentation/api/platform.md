@@ -267,6 +267,29 @@ const contents = fs.readFileSync('/home/user1/.bash_history', 'utf-8');
 fs.writeFileSync('/tmp/output.txt', 'hello world');
 ```
 
+`/mnt/objects` is Object Storage: every bucket is a folder there, and its files stay on disk (see `getObjectStorage()` below). Beyond Node's `fs`, the object also has:
+
+| Method | Notes |
+|---|---|
+| `fs.openAsBlob(path, { type })` → `Promise<File>` | A file under `/mnt/objects` read from disk as it's used, at any size (for `<video>`, uploads); other files as a `File` of their bytes |
+| `fs.whenFlushed(timeoutMs = 30000)` → `Promise<boolean>` | `true` once every change is written to IndexedDB and Object Storage, `false` if the time ran out first. Await it before reloading the page right after many writes |
+| `fs.mount(path, backend)`, `fs.umount(path)`, `fs.createBackend(name, opts)` | Graft another BrowserFS backend into the tree (the WebRTC app's remote folders) |
+
+#### `platform.host.getObjectStorage()` → `ObjectStorageApi | undefined`
+
+Returns Object Storage, an asynchronous S3-style store that keeps its data on disk. Use it for files too big for the vfs, which holds everything in memory. Every bucket is also the vfs folder `/mnt/objects/<bucket>`, so `fs` reads and writes its objects as files. A key that can't be a path (`a//b`, `../x`) is only in the API. Check `isSupported()` before using it.
+
+```javascript
+const objects = platform.host.getObjectStorage();
+await objects.createBucket('videos');
+await objects.putObject('videos', 'trip/day1.mp4', file);
+const { body } = await objects.getObject('videos', 'trip/day1.mp4'); // a disk-backed File
+objects.pathOf('videos', 'trip/day1.mp4');                         // '/mnt/objects/videos/trip/day1.mp4'
+objects.locate('/mnt/objects/videos/trip/day1.mp4');               // { bucket: 'videos', key: 'trip/day1.mp4' }
+```
+
+Reference: [Object Storage](../features/object-storage.md).
+
 #### `platform.host.getModulePlatform(name)` → `Platform | undefined`
 
 Look up a module's Platform instance by its module name. Used by the task manager to inspect `requestedServices` for a running process.

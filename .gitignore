@@ -25,3 +25,6 @@ testing/esp32-backups/
 
 # generated test media
 testing/.cache/
+
+# The secure rewrite: local only until it works (rewrite/README.md)
+/rewrite/

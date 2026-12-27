@@ -67,6 +67,12 @@ const run = (...args) => {
         const buf = fs.readFileSync(path);
         return Array.from(buf);
       },
+      // The file as a Blob to play. A file in Object Storage (/mnt/objects) is read from disk as
+      // it plays, so videos of several GB work; other files are their bytes.
+      openMedia(path, type) {
+        if (typeof fs.openAsBlob === 'function') return fs.openAsBlob(path, { type });
+        return Promise.resolve(new Blob([fs.readFileSync(path)], { type }));
+      },
       listDir(path) {
         try { return fs.readdirSync(path); } catch (_) { return []; }
       },

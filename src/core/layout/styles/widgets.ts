@@ -122,4 +122,23 @@ export const WIDGETS_CSS = `
         opacity: 0.7;
         text-align: right;
     }
+
+    /* Object Storage, under the site's total (/etc/widgets/memory.js) */
+    .widget-memory-section {
+        margin-top: 0.55rem;
+        padding-top: 0.45rem;
+        border-top: 1px solid var(--vs-separator, rgba(127, 127, 127, 0.25));
+    }
+
+    .widget-memory-section[hidden] {
+        display: none;
+    }
+
+    .widget-memory-section .widget-memory-value {
+        font-size: 0.9rem;
+    }
+
+    .widget-memory-sub span {
+        white-space: nowrap;
+    }
 `

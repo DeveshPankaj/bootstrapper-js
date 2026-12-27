@@ -107,6 +107,9 @@
   .stage { flex: none; padding: 14px 16px 0; }
   .player { position: relative; width: 100%; max-width: calc(46vh * 16 / 9); aspect-ratio: 16 / 9; margin: 0 auto; overflow: hidden; border-radius: 16px; background: #000; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25), inset 0 0 0 1px var(--vs-stroke); }
   #video-frame { position: absolute; inset: 0; display: none; width: 100%; height: 100%; border: 0; }
+  #local-video { position: absolute; inset: 0; display: none; width: 100%; height: 100%; }
+  .local-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.85; }
+  #src-btn[hidden] { display: none; }
   #placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 20px; color: rgba(255, 255, 255, 0.62); text-align: center; background: radial-gradient(120% 90% at 50% 0%, rgba(255, 78, 69, 0.22), transparent 60%), #0d0d10; }
   #placeholder svg { width: 46px; height: 46px; color: #ff4e45; }
   #placeholder b { color: #fff; font-size: 14px; font-weight: 600; }
@@ -290,6 +293,8 @@
           referrerpolicy="strict-origin-when-cross-origin"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
           allowfullscreen></iframe>
+        <!-- A video that was downloaded plays from its file here, in place of YouTube's player. -->
+        <video id="local-video" controls playsinline preload="metadata" aria-label="Your download"></video>
       </div>
     </div>
 
@@ -301,6 +306,7 @@
       <button class="icon-btn" id="shuffle-btn" type="button" title="Shuffle" aria-label="Shuffle" aria-pressed="false" data-icon="shuffle"></button>
       <button class="icon-btn" id="repeat-btn" type="button" title="Repeat playlist" aria-label="Repeat playlist" aria-pressed="false" data-icon="repeat"></button>
       <div class="now-title" id="now-title"><b>Nothing playing</b><small></small></div>
+      <button class="icon-btn" id="src-btn" type="button" hidden title="Play your download" aria-label="Play your download" aria-pressed="false" data-icon="download_done"></button>
       <button class="icon-btn" id="dl-btn" type="button" title="Download (D)" aria-label="Download" aria-haspopup="dialog" aria-expanded="false" aria-controls="dl-sheet" data-icon="download"></button>
       <button class="icon-btn" id="save-btn" type="button" title="Save to playlist" aria-label="Save to playlist" data-icon="playlist_add"></button>
       <button class="icon-btn" id="yt-btn" type="button" title="Watch on YouTube" aria-label="Watch on YouTube" data-icon="open_in_new"></button>
@@ -364,6 +370,7 @@
     collapse: 'M22 3.41 16.71 8.7 20 12h-8V4l3.29 3.29L20.59 2 22 3.41zM3.41 22l5.29-5.29L12 20v-8H4l3.29 3.29L2 20.59 3.41 22z',
     video: 'M10 8.64v6.72L15.27 12z M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z',
     download: 'M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z',
+    download_done: 'M5 18h14v2H5v-2zm4.6-2.7L5 10.7l2-1.9 2.6 2.6L17 4l2 2-9.4 9.3z',
     folder: 'M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
     folder_open: 'M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z',
     computer: 'M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z',
@@ -418,6 +425,8 @@
   const errorRow = $('error-row');
   const msgRow = $('msg-row');
   const frame = $('video-frame');
+  const video = $('local-video');
+  const playerBox = frame.parentElement;
   const placeholder = $('placeholder');
   const lists = $('lists');
   const navHistory = $('nav-history');
@@ -434,6 +443,7 @@
   const repeatBtn = $('repeat-btn');
   const saveBtn = $('save-btn');
   const ytBtn = $('yt-btn');
+  const srcBtn = $('src-btn');
   const nowTitle = $('now-title');
   const toast = $('toast');
   document.querySelectorAll('[data-icon]').forEach((el) => el.prepend(icon(el.dataset.icon)));
@@ -557,10 +567,11 @@
 
   // The player starts on its own (the user just asked for it) and reports its state back to
   // this page with postMessage (enablejsapi=1, origin=this page).
-  function buildEmbedSrc({ videoId, playlistId }) {
+  function buildEmbedSrc({ videoId, playlistId, start }) {
     const base = videoId ? `${EMBED_ORIGIN}/embed/${videoId}` : `${EMBED_ORIGIN}/embed/videoseries`;
     const params = new URLSearchParams();
     if (playlistId) params.set('list', playlistId);
+    if (start >= 1) params.set('start', String(Math.floor(start)));
     params.set('autoplay', '1');
     params.set('enablejsapi', '1');
     params.set('playsinline', '1');
@@ -589,6 +600,10 @@
     view: library.lastPlaylist || 'history', // 'history' | a playlist id
     playing: null,          // { videoId, playlistId, listId } — listId when playing from a playlist
     nowVideo: null,         // the video the player says it's on (a YouTube playlist moves on by itself)
+    source: 'youtube',      // what plays it: 'youtube' (the embed) or 'local' (a downloaded copy)
+    copy: null,             // that video's downloaded copy, playing or on offer (downloads.js localCopy)
+    badCopies: [],          // paths of copies that wouldn't play in this window
+    ytTime: 0,              // where YouTube's player is, in seconds (it reports it)
     isPlaying: false,
     ready: false,           // the player page for the current src has loaded
     creating: false,
@@ -859,8 +874,11 @@
   function renderNow() {
     const p = state.playing;
     const list = playingList();
-    const title = p ? (p.videoId ? titleOf(p.videoId) || `Video ${p.videoId}` : `Playlist ${p.playlistId}`) : 'Nothing playing';
-    nowTitle.replaceChildren(h('b', {}, title), h('small', {}, list ? list.name : p ? (p.playlistId ? 'YouTube playlist' : 'Recently played') : ''));
+    const local = state.source === 'local' && state.copy;
+    const title = p ? (p.videoId ? titleOf(p.videoId) || (local && state.copy.title) || `Video ${p.videoId}` : `Playlist ${p.playlistId}`) : 'Nothing playing';
+    const from = local ? ['From your download', state.copy.label].filter(Boolean).join(' · ') : '';
+    const where = list ? list.name : p ? (p.playlistId ? 'YouTube playlist' : 'Recently played') : '';
+    nowTitle.replaceChildren(h('b', {}, title), h('small', {}, [from, where].filter(Boolean).join(' · ')));
     toggleBtn.replaceChildren(icon(state.isPlaying ? 'pause' : 'play'));
     toggleBtn.setAttribute('aria-label', state.isPlaying ? 'Pause' : 'Play');
     toggleBtn.title = state.isPlaying ? 'Pause (Space)' : 'Play (Space)';
@@ -870,18 +888,134 @@
     repeatBtn.setAttribute('aria-pressed', String(state.repeat));
     saveBtn.disabled = !(p && p.videoId);
     ytBtn.disabled = !p;
+    srcBtn.hidden = !state.copy;
+    srcBtn.setAttribute('aria-pressed', String(!!local));
+    const quality = state.copy && state.copy.label ? ` (${state.copy.label})` : '';
+    srcBtn.title = local ? `Playing your download${quality}. Press to play it from YouTube` : `Play your download${quality}`;
     renderDlButton();
   }
 
   // ── Playback ───────────────────────────────────────────────
-  function load(videoId, playlistId) {
+  // A video that was downloaded plays from its file (from disk in Object Storage, offline too) in this
+  // window's own player; anything else, or a copy that won't play, in YouTube's. opts.source 'youtube'
+  // passes the copy over; opts.at is where to start, in seconds.
+  function load(videoId, playlistId, opts = {}) {
     state.ready = false;
     state.isPlaying = false;
     state.nowVideo = videoId || null;
+    state.ytTime = 0;
+    state.copy = videoId && !playlistId ? findCopy(videoId) : null;
+    if (state.copy && opts.source !== 'youtube') playLocal(state.copy, opts.at || 0);
+    else playEmbed(videoId, playlistId, opts.at || 0);
     targetChanged();
-    frame.src = buildEmbedSrc({ videoId, playlistId });
+  }
+
+  function playEmbed(videoId, playlistId, at) {
+    stopLocal();
+    state.source = 'youtube';
+    playerBox.dataset.source = 'youtube';
+    frame.src = buildEmbedSrc({ videoId, playlistId, start: at });
     frame.style.display = 'block';
     placeholder.style.display = 'none';
+  }
+
+  // The video's downloaded copy, if one is still there and this browser plays its type (downloads.js picks
+  // the best).
+  const canPlay = (type) => video.canPlayType(type) !== '';
+  function findCopy(videoId) {
+    const api = downloads(false);
+    try { return api && typeof api.localCopy === 'function' ? api.localCopy(videoId, { skip: state.badCopies, canPlay }) : null; } catch (_) { return null; }
+  }
+
+  let localUrl = '';
+  let localSeq = 0;
+  function stopLocal() {
+    localSeq++;
+    const art = playerBox.querySelector('.local-art');
+    if (art) art.remove();
+    if (!localUrl && !video.hasAttribute('src') && video.style.display !== 'block') return;
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    video.style.display = 'none';
+    if (localUrl) URL.revokeObjectURL(localUrl);
+    localUrl = '';
+  }
+
+  async function playLocal(copy, at) {
+    stopLocal();
+    const seq = localSeq;
+    const id = state.nowVideo;
+    state.source = 'local';
+    playerBox.dataset.source = 'local';
+    frame.src = 'about:blank';     // YouTube's player stops
+    frame.style.display = 'none';
+    placeholder.style.display = 'none';
+    video.style.display = 'block';
+    if (copy.kind === 'audio' && VIDEO_ID_RE.test(String(id))) {
+      const art = h('img', { class: 'local-art', src: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, alt: '', referrerpolicy: 'no-referrer' });
+      art.addEventListener('error', () => art.remove(), { once: true });
+      playerBox.insertBefore(art, video);
+    }
+    let blob;
+    try {
+      const fs = getFS();
+      blob = typeof fs.openAsBlob === 'function' ? await fs.openAsBlob(copy.path, { type: copy.type })
+        : new Blob([fs.readFileSync(copy.path)], { type: copy.type });
+    } catch (e) {
+      if (seq === localSeq) failover(copy, (e && e.message) || String(e));
+      return;
+    }
+    if (seq !== localSeq) return;
+    if (copy.title && !titleOf(id)) learnTitle(id, copy.title, '');   // after the history entry is made
+    localUrl = URL.createObjectURL(blob);
+    video.src = localUrl;
+    if (at > 0) video.currentTime = at;
+    video.play().catch((e) => {
+      // Not allowed to start by itself: it waits for Play. A file that can't play says so with 'error'.
+      if (seq === localSeq && e && e.name === 'NotAllowedError') setPlaying(false);
+    });
+  }
+
+  const MEDIA_ERRORS = { 2: "it couldn't be read", 3: "it couldn't be decoded", 4: "this browser can't play it" };
+  // The copy wouldn't open or play: YouTube's player takes over, from where it was.
+  function failover(copy, why) {
+    if (state.source !== 'local' || state.copy !== copy) return;
+    const at = video.currentTime || 0;
+    state.badCopies.push(copy.path);
+    load(state.nowVideo, null, { source: 'youtube', at });
+    say(`Couldn't play your download (${why}), so it plays from YouTube.`);
+    renderNow();
+    renderTracks();
+  }
+
+  function setPlaying(on) {
+    if (state.isPlaying === on) return;
+    state.isPlaying = on;
+    renderNow();
+    renderTracks();
+  }
+  video.addEventListener('play', () => { if (state.source === 'local') setPlaying(true); });
+  video.addEventListener('pause', () => { if (state.source === 'local') setPlaying(false); });
+  video.addEventListener('ended', () => {
+    if (state.source !== 'local') return;
+    if (state.playing && state.playing.listId) step(1, true);
+    else setPlaying(false);
+  });
+  video.addEventListener('error', () => {
+    if (state.source === 'local' && video.error && video.getAttribute('src')) failover(state.copy, MEDIA_ERRORS[video.error.code] || 'it stopped');
+  });
+
+  // The Downloaded button: this video from its download, or from YouTube, from the same moment.
+  function switchSource() {
+    const id = state.nowVideo;
+    if (!id || !state.copy) return;
+    const local = state.source === 'local';
+    load(id, null, { source: local ? 'youtube' : 'local', at: local ? video.currentTime || 0 : state.ytTime || 0 });
+    clearError();
+    msgRow.textContent = '';
+    renderNow();
+    renderTracks();
   }
 
   function addHistoryEntry(result, rawInput) {
@@ -959,6 +1093,11 @@
       input.focus();
       return;
     }
+    if (state.source === 'local') {
+      if (video.paused) video.play().catch(() => {});
+      else video.pause();
+      return;
+    }
     command(state.isPlaying ? 'pauseVideo' : 'playVideo');
     state.isPlaying = !state.isPlaying;
     renderNow();
@@ -1010,6 +1149,7 @@
         targetChanged();
         renderNow();
       }
+      if (typeof info.currentTime === 'number') state.ytTime = info.currentTime;
       if (typeof info.playerState === 'number') onPlayerState(info.playerState);
     }
   });
@@ -1261,15 +1401,25 @@
     dlTimer = setTimeout(() => { dlTimer = 0; refreshDownloads(); }, 150);
   }
   function refreshDownloads() {
+    refreshCopy();
     renderDownloadsNav();
     renderDlButton();
     if (state.view === 'downloads') { renderHead(); renderTracks(); }
     if (dl.open) renderSheet();
   }
+  // A download of the video on screen just finished, or its file went: the Downloaded button follows.
+  function refreshCopy() {
+    if (state.source === 'local' || !state.nowVideo || (state.playing && state.playing.playlistId)) return;
+    const copy = findCopy(state.nowVideo);
+    if ((copy && copy.path) === (state.copy && state.copy.path)) return;
+    state.copy = copy;
+    renderNow();
+  }
   const onVfsChanged = () => { if (dlApi) dlApi.refreshMissing(); };
   try { platform.window.addEventListener('vfs:changed', onVfsChanged); } catch (_) {}
   const missingTimer = setInterval(() => { if (dlApi && state.view === 'downloads') dlApi.refreshMissing(); }, 5000);
   window.addEventListener('pagehide', () => {
+    stopLocal();
     if (dlUnsub) dlUnsub();
     clearInterval(relayTimer);
     clearInterval(missingTimer);
@@ -1587,9 +1737,10 @@
     try { dir = await platform.host.showFileDialog({ mode: 'folder', title: 'Save downloads in', start: settings.folder, anchor: window }); }
     catch (e) { dl.actionError = e.message; renderSheet(); return; }
     if (!dir) return;
-    try {
-      if (platform.host.pathPolicy.isKernelOwned(dir)) { dl.actionError = `${dir} belongs to the system. Pick a folder in your home.`; renderSheet(); return; }
-    } catch (_) { /* no policy */ }
+    let problem = '';
+    if (typeof api.folderProblem === 'function') problem = api.folderProblem(dir);
+    else try { if (platform.host.pathPolicy.isKernelOwned(dir)) problem = `${dir} belongs to the system. Pick a folder in your home.`; } catch (_) { /* no policy */ }
+    if (problem) { dl.actionError = problem; renderSheet(); return; }
     dl.actionError = '';
     api.setSettings({ dest: 'files', folder: dir });
   }
@@ -1621,7 +1772,7 @@
     try { dlApi.open(d.id); } catch (e) { showToast(`Couldn't open it: ${e.message}`); }
   }
   function saveDownload(d) {
-    try { dlApi.saveToComputer(d.id); } catch (e) { showToast(`Couldn't save it: ${e.message}`); }
+    Promise.resolve().then(() => dlApi.saveToComputer(d.id)).catch((e) => showToast(`Couldn't save it: ${e.message}`));
   }
 
   // ── The Downloads view ──
@@ -1719,6 +1870,7 @@
   repeatBtn.addEventListener('click', () => { state.repeat = !state.repeat; saveLibrary(); renderNow(); });
   saveBtn.addEventListener('click', () => state.playing && saveToPlaylist(state.playing.videoId));
   ytBtn.addEventListener('click', () => state.playing && openOnYouTube(state.playing.videoId, state.playing.playlistId));
+  srcBtn.addEventListener('click', switchSource);
 
   // The sidebar (kept in playlists.json) and Expand (for this window only).
   const appEl = $('app'), sideBtn = $('side-btn'), expandBtn = $('expand-btn');
@@ -1761,6 +1913,8 @@
     getHistory: () => state.history,
     getPlaylists: () => state.playlists,
     getState: () => ({ view: state.view, playing: state.playing, isPlaying: state.isPlaying, shuffle: state.shuffle, repeat: state.repeat }),
+    // What plays the video: the embed, or a downloaded copy in the window's own player.
+    player: () => ({ source: state.source, copy: state.copy ? state.copy.path : null, frame: frame.getAttribute('src') || '', src: video.getAttribute('src') || '', paused: video.paused, time: video.currentTime, error: video.error ? video.error.code : 0 }),
     loadFromInput: (raw) => { input.value = raw; submit(); },
     addFromInput: (raw) => { input.value = raw; addFromInput(); },
     select,

@@ -9,7 +9,7 @@
 import { chromium } from 'playwright';
 
 const PORT = 8104;
-const BASE_URL = `http://localhost:${PORT}/`;
+const BASE_URL = `${(process.env.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, '')}/`;
 
 let failed = false;
 const assert = (cond, msg) => {

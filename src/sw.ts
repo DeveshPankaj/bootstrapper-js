@@ -62,10 +62,11 @@ const injectAppSdkBootstrap = (html: string): string => {
 // every asked client has errored, or ERROR_GRACE_MS after the first error
 // (tabs that never answer, e.g. a deep-link handoff tab). Nobody answering
 // at all settles it as an error after REQUEST_TIMEOUT_MS.
+type FileData = string | Uint8Array | Blob
 type PendingRequest = {
     asked: Set<string>
     errored: Set<string>
-    settle: (data: string | Uint8Array, error: string) => void
+    settle: (data: FileData, error: string) => void
     graceTimer?: ReturnType<typeof setTimeout>
 }
 const clientRequests: Map<string, PendingRequest> = new Map();
@@ -81,7 +82,7 @@ const requestFromClients = (vfsPath: string, settle: PendingRequest['settle']): 
         if (!tabs.length) return false
         const request_id = newRequestId()
         let timeout: ReturnType<typeof setTimeout> | undefined
-        const finish = (data: string | Uint8Array, error: string) => {
+        const finish = (data: FileData, error: string) => {
             const pending = clientRequests.get(request_id)
             if (!pending) return
             clientRequests.delete(request_id)
@@ -151,6 +152,23 @@ const fetchWrapped = (url: string, contentType: string, sandbox: boolean): Promi
 
 const encodePath = (vfsPath: string) => vfsPath.split('/').map(encodeURIComponent).join('/')
 
+// A file the tab hands over as a Blob (Object Storage: read from disk as it's sent) answers byte
+// ranges, so media elements can seek in videos of any size. One range per request.
+const blobResponse = (request: Request, blob: Blob, headers: Headers): Response => {
+    headers.set('Accept-Ranges', 'bytes')
+    const size = blob.size
+    const range = /^bytes=(\d*)-(\d*)$/.exec((request.headers.get('range') || '').trim())
+    if (!range || (range[1] === '' && range[2] === '') || size === 0) return new Response(blob, { headers })
+    const start = range[1] === '' ? Math.max(0, size - Number(range[2])) : Number(range[1])
+    const end = range[1] === '' || range[2] === '' ? size - 1 : Math.min(Number(range[2]), size - 1)
+    if (range[1] === '' && Number(range[2]) === 0 || start > end) {
+        headers.set('Content-Range', `bytes */${size}`)
+        return new Response(null, { status: 416, headers })
+    }
+    headers.set('Content-Range', `bytes ${start}-${end}/${size}`)
+    return new Response(blob.slice(start, end + 1), { status: 206, headers })
+}
+
 const NO_CLIENT_MESSAGE = "ERROR: no client available to serve the request. (if it's first time you are seeing this error, then try reloding app after saving your changes)"
 
 const handleVfsRequest = (event: any, prefix: '/(sw)' | '/cache'): Promise<Response> => {
@@ -169,11 +187,19 @@ const handleVfsRequest = (event: any, prefix: '/(sw)' | '/cache'): Promise<Respo
     const sandbox = !(prefix === '/(sw)' && event.request.destination === 'iframe' && isInside('/opt/apps', vfsPath))
 
     return new Promise<Response>((resolve) => {
-        const settle = (fileData: string | Uint8Array, error: string) => {
+        const settle = (fileData: FileData, error: string) => {
             if (error) {
                 resolve(prefix === '/(sw)'
                     ? fetchWrapped(encodePath(vfsPath), mimeType, sandbox)
                     : textResponse(404, 'Not found', sandbox))
+                return
+            }
+            if (fileData instanceof Blob) {
+                if (!(prefix === '/(sw)' && mimeType.startsWith('text/html') && isInside('/opt/apps', vfsPath))) {
+                    resolve(blobResponse(event.request, fileData, vfsHeaders(mimeType, sandbox)))
+                    return
+                }
+                fileData.text().then(text => settle(text, ''), () => settle('', 'unreadable'))
                 return
             }
             // Inject AppSDK bootstrap into app HTML so sandboxed
@@ -214,7 +240,7 @@ self.addEventListener('message', (event: any) => {
     if (!pending || !pending.asked.has(sourceId) || pending.errored.has(sourceId)) return
     const data = payload.data
     if (!payload.error) {
-        if (typeof data === 'string' || data instanceof Uint8Array) pending.settle(data, '')
+        if (typeof data === 'string' || data instanceof Uint8Array || data instanceof Blob) pending.settle(data, '')
         else if (data instanceof ArrayBuffer) pending.settle(new Uint8Array(data), '')
         else pending.settle('', 'bad reply')
         return

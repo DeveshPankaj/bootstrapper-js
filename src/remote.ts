@@ -479,6 +479,16 @@ platform.host.registerCommand('notify', ({ title = '', body = '', duration = 400
   while (history.length > MAX_NOTIFICATION_HISTORY) history.shift();
   writeNotificationHistory(history);
 });
+// The kernel can't call commands; it reports this way (e.g. Object Storage changes that couldn't
+// be saved, src/kernel/vfs.ts). Only text is taken from it.
+window.addEventListener('wos:notify', (e: Event) => {
+  const { title, body, duration } = ((e as CustomEvent).detail ?? {}) as { title?: unknown; body?: unknown; duration?: unknown };
+  platform.host.callCommand('notify', {
+    title: String(title ?? '').slice(0, 200),
+    body: String(body ?? '').slice(0, 1000),
+    duration: typeof duration === 'number' && duration > 0 && duration <= 60000 ? duration : 4000,
+  });
+});
 
 // systemctl-style service management commands, backing /bin/systemctl.run and
 // the Settings > Services page. See src/core/systemd.ts for the unit-file

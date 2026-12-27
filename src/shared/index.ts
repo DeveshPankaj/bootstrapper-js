@@ -7,6 +7,7 @@ import { ProxyFS } from '../platform/proxy-fs'
 import { pathPolicy, type PathPolicy } from '../kernel/path-policy'
 import { linkMatches, parseLinkPatterns, type LinkPattern } from '../kernel/link-patterns'
 import type { IpcFramePolicy } from '../kernel/ipc-bus'
+import type { ObjectStorageApi } from '../kernel/object-storage'
 // Babel standalone (~5 MB) lives only in the remote bundle (src/remote.ts calls
 // provideBabel). Every Host and Platform instance is created there, so only that
 // bundle's copy of this module ever transpiles; the other bundles import this file
@@ -853,6 +854,15 @@ export class Host {
     this.platform.requestedServices.add('fs')
     // @ts-ignore
     return this.window.fs as typeof fs;
+  }
+
+  // The S3-like Object Storage beside the vfs (src/kernel/object-storage.ts): buckets of objects
+  // kept on disk (OPFS), for files too big for the in-memory vfs. Every bucket is also mounted at
+  // /mnt/objects/<bucket> (object-mount.ts), so getFS() reads and writes its objects as files.
+  // Undefined only in a window without the kernel. Reference: documentation/features/object-storage.md.
+  public getObjectStorage(): ObjectStorageApi | undefined {
+    this.platform.requestedServices.add('objects')
+    return kernelHookOf(this.window)?.objectStorage;
   }
 
   // Path normalisation / containment helpers (src/kernel/path-policy.ts,

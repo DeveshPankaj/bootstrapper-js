@@ -33,7 +33,14 @@ Widgets not in `DEFAULT_HIDDEN_WIDGETS` are shown by default if no preference is
 
 ## Widget positioning
 
-Each `WidgetItem` renders a `<div class="widget">` with `position: absolute` inside `.widgets-panel`. Position is persisted per widget name in `/user-preferences.json` under `widgetPositions`. Widgets are draggable (their own drag handler, separate from window drag).
+Each `WidgetItem` renders a `<div class="widget">` with `position: absolute` inside `.widgets-panel`. Widgets are draggable (their own drag handler, separate from window drag).
+
+- **Moved by the user:** the position is saved per widget name in `/etc/widgets/positions.json`, measured from the nearest edges, and kept inside the panel when either changes size.
+- **Not moved:** widgets stack down the right edge, each below the one before by its current height. When a widget's content grows, the ones below it move down.
+
+## The Memory widget
+
+`/etc/widgets/memory.js` shows the storage this site uses out of its quota (`navigator.storage.estimate()`). Below that it shows [Object Storage](object-storage.md): its size as the browser reports it, or the sum of its objects' sizes where the browser doesn't, and how many objects and buckets there are. It refreshes every 5 seconds.
 
 ## CSS variables
 

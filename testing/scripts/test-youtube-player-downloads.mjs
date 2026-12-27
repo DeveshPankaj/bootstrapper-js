@@ -9,14 +9,22 @@
 //   repeated Set-Cookie kept, upstream errors passed back.
 //   The app (YouTube Player, Download under the video): the setup steps (the relay's command carries
 //   --origin), the relay download (the same bytes), bad lines and wrong codes refused, pairing saved, the
-//   engine starting, the playing video's qualities, downloads into Files (checked with ffprobe) with the
-//   button's progress ring, a second one named "(2)", MP3, "This computer" (a browser download), the panel
+//   engine starting, the playing video's qualities, the download folder (Object Storage's
+//   /mnt/objects/youtube/videos by default; 3.1's default follows it; not the top of Object Storage or a
+//   system folder), downloads into it (checked with ffprobe) with the button's progress ring, a second one
+//   named "(2)", MP3 into a home folder, "This computer" (a browser download), the panel
 //   following the player to another video, cancel, a video yt-dlp can't read, Esc, a YouTube playlist
 //   (Download waits for the player's video id), the Downloads view (thumbnails, Show in Files), the solver
 //   sandbox (no network, opaque, no storage, timeout and recovery), the list after a reload, a deleted
 //   file noticed, the relay down, a new pairing code sending the panel back to setup.
+//   Playing a downloaded video: from its file in the window (not YouTube), Play/Pause, the Downloaded button
+//   (YouTube from the same moment, and back), its end, the next video of a playlist after it, a copy that
+//   won't play (YouTube takes over and says so), a copy that's gone (YouTube, quietly).
+//   A browser without Object Storage (no OPFS): downloads go to ~/YouTube/Videos.
+//   The wheels: yt-dlp and yt-dlp-ejs come from the site (docs/public/vendor), never PyPI; when the site's
+//   copy fails, PyPI's (stood in for with the same bytes) is taken, and the engine says so.
 // Screenshots: testing/screenshots/youtube-player-downloads-*.png
-// Needs ffmpeg/ffprobe on this computer, and the network for Pyodide, yt-dlp and ffmpeg.wasm (CDNs).
+// Needs ffmpeg/ffprobe on this computer, and the network for Pyodide and ffmpeg.wasm (CDNs).
 // Usage: node testing/scripts/test-youtube-player-downloads.mjs [base-url]   (default http://localhost:8090, the
 // production build served by testing/scripts/perf/static-server.mjs)
 import { chromium } from 'playwright';
@@ -32,6 +40,9 @@ import { checkTarget, isPrivateAddress, encodeHeaders } from '../../docs/public/
 
 const BASE = (process.argv[2] || process.env.BASE_URL || 'http://localhost:8090').replace(/\/$/, '');
 const SCRIPT = 'docs/public/mount/opt/apps/youtube-player/ytdl-proxy.mjs';
+const ENGINE = '/public/mount/opt/apps/youtube-player/engine-worker.js';
+// The wheels the engine pins: [{ name, version, size, url (the site's copy), pypi, integrity }].
+const WHEELS = new Function(`${/const WHEELS = \[[\s\S]*?\n\];/.exec(readFileSync(`docs${ENGINE}`, 'utf8'))[0]}\nreturn WHEELS`)();
 const OUT = 'testing/screenshots';
 mkdirSync(OUT, { recursive: true });
 let failed = 0;
@@ -164,7 +175,7 @@ addEventListener('message', (e) => {
   }
 });
 </script></body></html>`;
-    browser = await chromium.launch();
+    browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
     await context.route('https://www.youtube-nocookie.com/**', (q) => q.fulfill({ status: 200, contentType: 'text/html', body: FAKE_PLAYER }));
     await context.route('https://www.youtube.com/oembed**', (q) => {
@@ -173,6 +184,8 @@ addEventListener('message', (e) => {
     });
     await context.route('https://noembed.com/**', (q) => q.fulfill({ status: 404, body: '' }));
     await context.route('https://i.ytimg.com/**', (q) => q.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#3a7bd5"/></svg>' }));
+    const wheelRequests = [];
+    context.on('request', (q) => { if (/\.whl$/.test(new URL(q.url()).pathname)) wheelRequests.push(q.url()); });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)));
@@ -189,7 +202,16 @@ addEventListener('message', (e) => {
     const appFrame = () => until(async () => page.frames().find((fr) => fr.url().includes('youtube-player/main.html')), 20000);
     const openPlayer = (...args) => page.evaluate((a) => window.platform.host.openWindow('ui.youtube-player', ...a), args);
     const closeAll = () => page.evaluate(() => document.querySelectorAll('.window').forEach((w) => w.remove()));
-    const vfsBytes = (path) => page.evaluate((p) => { const fs = window.platform.host.getFS(); return fs.existsSync(p) ? fs.readFileSync(p).toString('base64') : null; }, path).then((b) => (b ? Buffer.from(b, 'base64') : null));
+    // A file's bytes, from the vfs or Object Storage (openAsBlob waits for a file there to open).
+    const vfsBytes = (path) => page.evaluate(async (p) => {
+        const fs = window.platform.host.getFS();
+        if (!fs.existsSync(p)) return null;
+        const bytes = new Uint8Array(await (await fs.openAsBlob(p)).arrayBuffer());
+        let s = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        return btoa(s);
+    }, path).then((b) => (b ? Buffer.from(b, 'base64') : null));
+    const FOLDER = '/mnt/objects/youtube/videos', HOME_FOLDER = '/home/user1/YouTube/Videos';
     const API = 'window.__youtubePlayerApp.downloads.api()';
 
     await openPlayer(`https://www.youtube.com/watch?v=${VID}`);
@@ -230,11 +252,31 @@ addEventListener('message', (e) => {
     const ready = await until(async () => (await sheet.locator('[data-status="engine"]').getAttribute('data-phase')) === 'ready', 180000);
     const eng = await f.evaluate(`${API}.engine()`);
     check('the engine starts: Python and yt-dlp', !!ready && /^2026\./.test(eng.ytdlp) && /^3\.12/.test(eng.python), `${JSON.stringify(eng)} after ${Math.round((Date.now() - t0) / 1000)} s`);
+    check('the wheels come from the site, not PyPI', WHEELS.every((w) => wheelRequests.includes(`${BASE}${w.url}`))
+        && !wheelRequests.some((u) => u.includes('pythonhosted')) && !(await f.evaluate(`${API}.test.log()`)).some((l) => /PyPI/.test(l)), JSON.stringify(wheelRequests));
     check('the footer: relay and engine', /Relay 127\.0\.0\.1:\d+/.test(await sheet.locator('[data-status="relay"]').textContent()) && /yt-dlp 2026/.test(await sheet.locator('[data-status="engine"]').textContent()));
     await until(async () => (await sheet.locator('[data-choice]').count()) > 0, 60000);
     const ids = await sheet.locator('[data-choice]').evaluateAll((els) => els.map((e) => e.dataset.choice));
     check('the qualities on offer (360p, 180p, audio, MP3), 360p picked', JSON.stringify(ids) === JSON.stringify(['v360', 'v180', 'audio', 'mp3']) && await sheet.locator('[data-choice="v360"][aria-checked="true"]').count() === 1, JSON.stringify(ids));
-    check('saves into Files, ~/Videos/YouTube, by default', await sheet.locator('[data-dest="files"][aria-checked="true"]').count() === 1 && /~\/Videos\/YouTube/.test(await sheet.locator('[data-dest="files"]').textContent()));
+    const folders = await f.evaluate(() => {
+        const api = window.__youtubePlayerApp.downloads.api();
+        const fs = window.platform.host.getFS();
+        const file = '/home/user1/.local/share/youtube-player/download-settings.json';
+        const read = (v) => { fs.writeFileSync(file, JSON.stringify(v)); return api.settings().folder; };
+        const out = {
+            byDefault: api.defaultFolder(),
+            old: read({ dest: 'files', folder: '/home/user1/Videos/YouTube' }),
+            picked: read({ dest: 'files', folder: '/home/user1/Movies' }),
+            top: api.folderProblem('/mnt/objects'), system: api.folderProblem('/etc'), bucket: api.folderProblem('/mnt/objects/youtube'),
+        };
+        api.setSettings({ dest: 'files', folder: api.defaultFolder() });
+        out.saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+        return out;
+    });
+    check('the default folder is Object Storage\'s; 3.1\'s default (~/Videos/YouTube) follows it, a picked folder stays, the default isn\'t saved',
+        folders.byDefault === FOLDER && folders.old === FOLDER && folders.picked === '/home/user1/Movies' && !('folder' in folders.saved), JSON.stringify(folders));
+    check('…and not the top of Object Storage, nor a system folder', /top of Object Storage/.test(folders.top) && /belongs to the system/.test(folders.system) && folders.bucket === '', JSON.stringify(folders));
+    check('saves into Object Storage, /mnt/objects/youtube/videos, by default', !!await until(async () => await sheet.locator('[data-dest="files"][aria-checked="true"]').count() === 1 && (await sheet.locator('[data-dest="files"]').textContent()).includes(FOLDER)));
 
     const row = (i) => sheet.locator('[data-download]').nth(i);
     const waitDone = (i, timeout = 120000) => until(async () => { const s = await row(i).getAttribute('data-state'); return ['done', 'failed', 'cancelled'].includes(s) && s; }, timeout);
@@ -243,11 +285,15 @@ addEventListener('message', (e) => {
     check('while it downloads, the Download button shows its progress', !!ring);
     const s1 = await waitDone(0);
     const status1 = await row(0).locator('[data-status="download"]').textContent();
-    check('360p: downloaded, joined and saved in Files', s1 === 'done' && /^Saved in ~\/Videos\/YouTube · /.test(status1), `${s1}: ${status1} ${(await f.evaluate(`${API}.test.log().slice(-4)`)).join(' | ')}`);
-    const mp4 = await vfsBytes('/home/user1/Videos/YouTube/video.mp4');
+    check('360p: downloaded, joined and saved in Object Storage', s1 === 'done' && status1.startsWith(`Saved in ${FOLDER} · `), `${s1}: ${status1} ${(await f.evaluate(`${API}.test.log().slice(-4)`)).join(' | ')}`);
+    const mp4 = await vfsBytes(`${FOLDER}/video.mp4`);
     const p1 = mp4 ? probe(mp4, 'mp4') : '';
     check('…and it is H.264 640×360 with AAC audio', /h264\|video\|640\|360/.test(p1) && /aac\|audio/.test(p1), p1);
     check('…and the row remembers the video (for its thumbnail)', await f.evaluate((v) => window.__youtubePlayerApp.downloads.api().list()[0].videoId === v, VID));
+    check('…it is an object in the youtube bucket', await page.evaluate(async () => {
+        const o = await window.platform.host.getObjectStorage().headObject('youtube', 'videos/video.mp4');
+        return o.size > 1000 && o.contentType === 'video/mp4';
+    }).catch((e) => e.message) === true);
     await sleep(400);
     await page.screenshot({ path: `${OUT}/youtube-player-downloads-panel.png` });
     await page.evaluate(() => window.platform.host.getCommand('set-appearance-mode')?.exec('dark'));
@@ -257,13 +303,18 @@ addEventListener('message', (e) => {
 
     await sheet.locator('[data-action="download"]').click({ force: true });
     await waitDone(0);
-    check('the same again: saved as "video (2).mp4"', !!await vfsBytes('/home/user1/Videos/YouTube/video (2).mp4'));
+    check('the same again: saved as "video (2).mp4"', !!await vfsBytes(`${FOLDER}/video (2).mp4`));
+    // MP3 into a folder in the home (the vfs), as Change folder… would set it.
+    const setFolder = (folder) => f.evaluate((dir) => { const api = window.__youtubePlayerApp.downloads.api(); api.setSettings({ dest: 'files', folder: dir || api.defaultFolder() }); }, folder);
+    await setFolder(HOME_FOLDER);
     await sheet.locator('[data-choice="mp3"]').click({ force: true });
     await sheet.locator('[data-action="download"]').click({ force: true });
     const s3 = await waitDone(0);
-    const mp3 = await vfsBytes('/home/user1/Videos/YouTube/video.mp3');
+    const status3 = await row(0).locator('[data-status="download"]').textContent();
+    const mp3 = await vfsBytes(`${HOME_FOLDER}/video.mp3`);
     const p3 = mp3 ? probe(mp3, 'mp3') : '';
-    check('MP3: made with ffmpeg.wasm', s3 === 'done' && /mp3\|audio/.test(p3), `${s3} ${p3}`);
+    check('MP3: made with ffmpeg.wasm, saved in ~/YouTube/Videos', s3 === 'done' && /mp3\|audio/.test(p3) && status3.startsWith('Saved in ~/YouTube/Videos · '), `${s3} ${p3} ${status3}`);
+    await setFolder(null);
 
     await sheet.locator('[data-choice="audio"]').click({ force: true });
     await sheet.locator('[data-dest="computer"]').click({ force: true });
@@ -297,8 +348,67 @@ addEventListener('message', (e) => {
     await f.evaluate(() => window.__youtubePlayerApp.loadFromInput('https://www.youtube.com/playlist?list=PLxyz1234567890'));
     check('a playlist link: no video yet, Download is off', !!await until(async () => (await f.locator('#dl-btn[disabled]').count()) === 1));
     const pl = await until(async () => page.frames().find((fr) => fr.url().includes('youtube-nocookie.com/embed/videoseries')), 15000);
+    // Only after the app's handshake: before it the app ignores the frame, and the fake player's answer to it
+    // names "videoseries" (11 letters, like a video id), which would replace the id posted here.
+    await until(() => pl.evaluate(() => window.__ready === true).catch(() => false), 15000);
     await pl.evaluate((id) => parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { videoData: { video_id: id, title: 'Next one', author: 'Channel' } } }), '*'), NEXT);
     check('…the player moves to a video: Download is for that one', !!await targetIs(NEXT) && await f.locator('#dl-btn:not([disabled])').count() === 1);
+
+    // A downloaded video plays from its file, in the window's own player.
+    const P = 'window.__youtubePlayerApp.player()', S = 'window.__youtubePlayerApp.getState()';
+    const press = (sel) => f.locator(sel).evaluate((el) => el.click());
+    const seek = (t) => f.evaluate((at) => { const v = document.getElementById('local-video'); v.currentTime = at < 0 ? Math.max(0, v.duration + at) : at; }, t);
+    await f.evaluate((id) => window.__youtubePlayerApp.loadFromInput(id), VID);
+    const local = await until(async () => { const p = await f.evaluate(P); return p.source === 'local' && !p.paused && p.time > 0.1 && p; }, 20000);
+    check('a downloaded video plays from its file (the newest of its best quality), not YouTube\'s player', !!local && /^blob:/.test(local.src) && local.frame === 'about:blank' && local.copy === `${FOLDER}/video (2).mp4`, JSON.stringify(local || await f.evaluate(P)));
+    await sleep(400);
+    await page.screenshot({ path: `${OUT}/youtube-player-downloads-local.png` });
+    check('…the row under it says so, and the Downloaded button is on', await f.locator('#src-btn:not([hidden])[aria-pressed="true"]').count() === 1 && /From your download · 360p/.test(await f.locator('#now-title small').textContent()), await f.locator('#now-title small').textContent());
+    await press('#toggle-btn');
+    const pausedLocal = await until(async () => (await f.evaluate(P)).paused && !(await f.evaluate(S)).isPlaying);
+    await press('#toggle-btn');
+    check('Play/Pause works on it', !!pausedLocal && !!await until(async () => !(await f.evaluate(P)).paused && (await f.evaluate(S)).isPlaying));
+    await seek(1.5);
+    await until(async () => (await f.evaluate(P)).time >= 1.5);
+    await press('#src-btn');
+    const onYt = await until(async () => { const p = await f.evaluate(P); return p.source === 'youtube' && p.frame.includes(`/embed/${VID}?`) && p; });
+    check('the Downloaded button: the same video from YouTube, from the same moment', !!onYt && /[?&]start=1(&|$)/.test(onYt.frame) && !onYt.src && await f.locator('#src-btn:not([hidden])[aria-pressed="false"]').count() === 1, JSON.stringify(onYt));
+    const embed = await until(async () => page.frames().find((fr) => fr.url().includes(`youtube-nocookie.com/embed/${VID}?`)), 15000);
+    await until(() => embed.evaluate(() => window.__ready === true).catch(() => false), 15000);
+    await embed.evaluate(() => parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { currentTime: 2 } }), '*'));
+    await sleep(300);
+    await press('#src-btn');
+    const backLocal = await until(async () => { const p = await f.evaluate(P); return p.source === 'local' && p.time >= 1.9 && p; });
+    check('…and back to the download, from where YouTube was', !!backLocal && await f.locator('#src-btn[aria-pressed="true"]').count() === 1, JSON.stringify(backLocal || await f.evaluate(P)));
+    const ended = await until(async () => { const p = await f.evaluate(P); return p.source === 'local' && p.paused && p.time > 2.5 && !(await f.evaluate(S)).isPlaying && p; });
+    check('at its end it stops (not in a playlist)', !!ended, JSON.stringify(await f.evaluate(P)));
+
+    // A copy that won't play: YouTube's player takes over, and says so. A copy that's gone isn't offered.
+    const BROKEN = 'aqz-KE-bpKQ', LOST = 'ScMzIvxBSi4';
+    await page.evaluate((dir) => window.platform.host.getFS().writeFileSync(`${dir}/broken.mp4`, 'not a video '.repeat(400)), HOME_FOLDER);
+    await f.evaluate(([dir, broken, lost]) => {
+        const t = window.__youtubePlayerApp.downloads.api().test;
+        const row = (id, videoId, name) => ({ id, videoId, url: `https://www.youtube.com/watch?v=${videoId}`, title: name, label: '360p', choice: 'v360', kind: 'video', path: `${dir}/${name}.mp4`, ext: 'mp4', name, size: 4800 });
+        t.addDownload(row('test-broken', broken, 'broken'));
+        t.addDownload(row('test-lost', lost, 'lost'));
+    }, [HOME_FOLDER, BROKEN, LOST]);
+    await f.evaluate((id) => window.__youtubePlayerApp.loadFromInput(id), BROKEN);
+    const over = await until(async () => { const p = await f.evaluate(P); return p.source === 'youtube' && p.frame.includes(`/embed/${BROKEN}?`) && p; }, 20000);
+    const note = await f.locator('#msg-row').textContent();
+    check('a download that won\'t play: YouTube\'s player takes over, and says why', !!over && /^Couldn't play your download \(.+\), so it plays from YouTube\.$/.test(note) && await f.locator('#src-btn[hidden]').count() === 1, `${note} ${JSON.stringify(over || await f.evaluate(P))}`);
+    await f.evaluate((id) => window.__youtubePlayerApp.loadFromInput(id), LOST);
+    const lostP = await f.evaluate(P);
+    check('a download whose file is gone: YouTube, without a word', lostP.source === 'youtube' && lostP.frame.includes(`/embed/${LOST}?`) && !lostP.copy && await f.locator('#src-btn[hidden]').count() === 1 && !await f.locator('#msg-row').textContent(), JSON.stringify(lostP));
+    await f.evaluate(() => { const api = window.__youtubePlayerApp.downloads.api(); api.remove('test-broken'); api.remove('test-lost'); });
+
+    // In a playlist, the end of a download plays the next video.
+    await f.evaluate(([a, b]) => window.__youtubePlayerApp.addFromInput(`https://youtu.be/${a} https://youtu.be/${b}`), [VID, NEXT]);
+    await until(async () => (await f.locator(`#tracks .track[data-video-id="${VID}"]`).count()) === 1);
+    await press(`#tracks .track[data-video-id="${VID}"]`);
+    await until(async () => { const p = await f.evaluate(P); return p.source === 'local' && p.time > 0.1; }, 20000);
+    await seek(-0.3);
+    const nextUp = await until(async () => { const s = await f.evaluate(S); const p = await f.evaluate(P); return s.playing && s.playing.videoId === NEXT && p.source === 'youtube' && p; }, 15000);
+    check('in a playlist, the end of a download plays the next video (from YouTube, it has no download)', !!nextUp, JSON.stringify({ state: await f.evaluate(S), player: await f.evaluate(P) }));
 
     // The Downloads view.
     await f.locator('#nav-downloads').click({ force: true });
@@ -348,8 +458,8 @@ addEventListener('message', (e) => {
     check('after a reload: the sidebar counts the downloads at once', !!await until(async () => /\d+ downloads/.test(await f.locator('#downloads-count').textContent())));
     await f.locator('#nav-downloads').click({ force: true });
     const rows = await until(async () => { const n = await f.locator('#tracks [data-download]').count(); return n >= 5 && n; });
-    check('…and the Downloads view lists them', !!rows && /Saved in ~\/Videos\/YouTube/.test(await f.locator('#tracks [data-download][data-state="done"]').last().locator('[data-status="download"]').textContent()), rows);
-    await page.evaluate(() => { const fs = window.platform.host.getFS(); fs.unlinkSync('/home/user1/Videos/YouTube/video.mp3'); window.dispatchEvent(new CustomEvent('vfs:changed', { detail: { path: '/home/user1/Videos/YouTube' } })); });
+    check('…and the Downloads view lists them', !!rows && (await f.locator('#tracks [data-download][data-state="done"]').last().locator('[data-status="download"]').textContent()).startsWith(`Saved in ${FOLDER}`), rows);
+    await page.evaluate((dir) => { const fs = window.platform.host.getFS(); fs.unlinkSync(`${dir}/video.mp3`); window.dispatchEvent(new CustomEvent('vfs:changed', { detail: { path: dir } })); }, HOME_FOLDER);
     check('a deleted file: the row says so', !!await until(async () => (await f.locator('#tracks [data-download]', { hasText: 'Moved or deleted' }).count()) === 1));
 
     // The relay down, then back with a new code: the panel goes back to setup.
@@ -365,8 +475,56 @@ addEventListener('message', (e) => {
     const downText = await until(async () => { const t = await sheet.locator('[data-status="relay"]').textContent(); return /Nothing answers/.test(t) && t; }, 25000);
     check('the relay down: the panel says how to start it', !!downText, downText);
     await startRelay({ port: r.port, state: r.state, extra: ['--new-code'], testOrigin: site.origin });
-    const back = await until(async () => await sheet.getAttribute('data-view') === 'setup' && /doesn't match/.test(await sheet.locator('[data-status="setup-error"]').textContent()), 25000);
-    check('a new pairing code: back to setup, saying why', !!back);
+    // Whichever notices first says why: the panel's status check ("doesn't match") or the engine ("refused").
+    const back = await until(async () => await sheet.getAttribute('data-view') === 'setup' && /doesn't match|refused the pairing code/.test(await sheet.locator('[data-status="setup-error"]').textContent()), 25000);
+    check('a new pairing code: back to setup, saying why', !!back, back ? '' : JSON.stringify({
+        view: await sheet.getAttribute('data-view'), error: await sheet.locator('[data-status="setup-error"]').textContent().catch(() => null),
+        relay: await sheet.locator('[data-status="relay"]').textContent().catch(() => null), open: await sheet.isVisible() }));
+
+    // The site's copy of yt-dlp fails: a new engine takes PyPI's, checked against the same SHA-256. PyPI is
+    // stood in for with the vendored bytes, so this never waits on the real one.
+    const [yt] = WHEELS, fromPypi = [];
+    const sitesCopy = (u) => u.pathname === yt.url;
+    await context.route(sitesCopy, (q) => q.fulfill({ status: 404, body: 'Not here' }));
+    await context.route('https://files.pythonhosted.org/**', (q) => {
+        const w = WHEELS.find((x) => x.pypi === q.request().url());
+        fromPypi.push(q.request().url());
+        return w ? q.fulfill({ status: 200, contentType: 'binary/octet-stream', headers: { 'access-control-allow-origin': '*' }, body: readFileSync(`docs${w.url}`) })
+            : q.fulfill({ status: 404, body: '' });
+    });
+    const fallback = await page.evaluate((url) => new Promise((resolve) => {
+        const w = new Worker(url), seen = { logs: [], stages: [] };
+        const done = (m) => { clearTimeout(timer); w.terminate(); resolve({ ...seen, ...m }); };
+        const timer = setTimeout(() => done({ t: 'timed out' }), 150000);
+        w.onmessage = (e) => {
+            const m = e.data || {};
+            if (m.t === 'log') seen.logs.push(m.text);
+            if (m.t === 'stage') seen.stages.push(m.detail);
+            if (m.t === 'ready' || m.t === 'failed') done({ t: m.t, ytdlp: m.ytdlp, error: m.error });
+        };
+        w.postMessage({ t: 'init', proxy: null, testOrigins: [] });
+    }), ENGINE);
+    await context.unroute(sitesCopy);
+    await context.unroute('https://files.pythonhosted.org/**');
+    check("the site's copy of yt-dlp failing: the engine takes PyPI's, and says so", fallback.t === 'ready' && fallback.ytdlp === yt.version
+        && JSON.stringify(fromPypi) === JSON.stringify([yt.pypi]) && fallback.logs.some((t) => /from PyPI/.test(t)) && fallback.stages.includes(`Getting yt-dlp ${yt.version} from PyPI (3 MB)`),
+        JSON.stringify({ ...fallback, fromPypi }));
+
+    // A browser without Object Storage (no OPFS): the default folder is ~/YouTube/Videos.
+    const plain = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await plain.addInitScript(() => { try { delete StorageManager.prototype.getDirectory; } catch (_) { /* not there */ } });
+    const p2 = await plain.newPage();
+    await p2.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await p2.waitForSelector('.vfs-desktop-icon', { timeout: 60000 });
+    await p2.waitForFunction(() => !document.querySelector('#wos-background-spinner.active'), null, { timeout: 60000 }).catch(() => {});
+    await ensureApp(p2, 'youtube-player', 'ui.youtube-player');
+    const fb = await p2.evaluate(() => {
+        const host = window.platform.host, api = host.callCommand('youtube-player.downloads');
+        const store = host.getObjectStorage();
+        return { storage: !!(store && store.isSupported()), mounted: host.getFS().existsSync('/mnt/objects/youtube'), folder: api.settings().folder, objects: api.folderProblem('/mnt/objects/youtube/videos') };
+    });
+    check('without Object Storage (no OPFS): downloads go to ~/YouTube/Videos', !fb.storage && fb.folder === HOME_FOLDER && /no Object Storage/.test(fb.objects), JSON.stringify(fb));
+    await plain.close();
     check('no page errors', errors.length === 0, errors.join(' | '));
 } catch (e) {
     failed++;
