@@ -17,7 +17,8 @@
 //     a Data loader node, a class with init() and index(i) written in the window.
 //   - Try it: the network's answer for typed values or for any picture, resized to what it reads
 //     (a Resize node does it inside the network).
-//   - Latent spaces: the values of any nodes for many samples, drawn in 3-D by PCA, live.
+//   - Latent spaces: the values of the connected nodes for many samples, drawn as they are up to
+//     three numbers and by PCA in 3-D past that, live.
 //   - Training: SGD, momentum or Adam, L1/L2, gradient clipping. Examples, undo, Save / Open
 //     (.nn.json), hot exit.
 // The math lives in core.js (autodiff, activations, formulas, datasets, file parsers, compiler,
@@ -670,9 +671,11 @@ function sampleName(env, batch, i) {
 }
 
 // ── A latent space in 3-D ──
-// The connected nodes' values are one long vector per sample; its first three principal components
-// are the axes (core's pca). Drag to turn it.
+// The connected nodes' values, flattened, are one vector per sample (core's latentOf). One number is
+// drawn as a line, two as a flat picture and three as they are; for more, the first three principal
+// components are the axes (core's latentSpace). Drag to turn it.
 const PCA_YAW = 0.6, PCA_PITCH = 0.35;
+const isFlat = (p) => !!(p && p.raw && p.d < 3); // nothing to turn
 const CHAR_GROUPS = ['vowels', 'consonants', 'spaces', 'others'];
 const charGroup = (ch) => (/[aeiou]/i.test(ch) ? 0 : /\p{L}/u.test(ch) ? 1 : /\s/.test(ch) ? 2 : 3);
 // The groups the points are colored by: { names, of(i) }, or null for a number or nothing.
@@ -716,7 +719,8 @@ function plotPca(g, W, H, env, node, hover) {
     }
   }
   const legendH = groups ? (items.length ? (items[items.length - 1].row + 1) * 15 + 5 : 0) : p.batch.y ? 20 : 4;
-  const cfg = node.cfg || {}, yaw = Number.isFinite(cfg.yaw) ? cfg.yaw : PCA_YAW, pitch = Number.isFinite(cfg.pitch) ? cfg.pitch : PCA_PITCH;
+  const cfg = node.cfg || {}, flat = isFlat(p), line = flat && p.d === 1;
+  const yaw = flat ? 0 : Number.isFinite(cfg.yaw) ? cfg.yaw : PCA_YAW, pitch = flat ? 0 : Number.isFinite(cfg.pitch) ? cfg.pitch : PCA_PITCH;
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
   let R = 1e-9;
   const reach = [0, 0, 0];
@@ -725,20 +729,30 @@ function plotPca(g, W, H, env, node, hover) {
     for (let c = 0; c < 3; c++) { const v = scores[i * k + c]; r += v * v; if (Math.abs(v) > reach[c]) reach[c] = Math.abs(v); }
     if (r > R * R) R = Math.sqrt(r);
   }
-  const top = 18, plotH = H - legendH - top, ox = W / 2, oy = top + plotH / 2, scale = Math.max(4, Math.min(W, plotH) / 2 - 8) / R;
+  const top = 18, plotH = H - legendH - top, ox = W / 2, oy = top + plotH / 2;
+  const scale = flat ? Math.min(Math.max(4, W / 2 - 18) / Math.max(reach[0], 1e-9), line ? Infinity : Math.max(4, plotH / 2 - 14) / Math.max(reach[1], 1e-9)) : Math.max(4, Math.min(W, plotH) / 2 - 8) / R;
   // PC1 to the right, PC2 up, PC3 towards you; then turned. Nearer things are a little larger.
   const project = (a, b, c) => {
     const x = cy * a + sy * c, z = -sy * a + cy * c, y = cp * b - sp * z, depth = (sp * b + cp * z) / R, f = 1 + 0.16 * depth;
     return [ox + x * scale * f, oy - y * scale * f, depth];
   };
   g.textBaseline = 'middle';
+  // An end of a raw axis, in the user's units.
+  const endOf = (c, v) => fmtNum(Number(((p.mid[c] + v) * p.axes[c].sd + p.axes[c].mean).toPrecision(3)));
   for (let c = 0; c < 3; c++) {
-    if (!(share[c] >= 0.005)) continue;
+    if (p.raw ? c >= p.d : !(share[c] >= 0.005)) continue;
     const len = Math.max(reach[c], R * 0.25), v = [0, 0, 0];
     v[c] = len; const a = project(...v); v[c] = -len; const b = project(...v);
     g.strokeStyle = th.axis; g.lineWidth = 1; g.beginPath(); g.moveTo(b[0], b[1]); g.lineTo(a[0], a[1]); g.stroke();
     g.fillStyle = th.text2; g.font = `10px ${FONT}`;
-    const text = `PC${c + 1} ${Math.round(share[c] * 100)}%`, tw = g.measureText(text).width;
+    if (line) {
+      const name = p.axes[0].label.slice(0, 40), lo = endOf(0, -len), hi = endOf(0, len);
+      g.fillText(name, ox - g.measureText(name).width / 2, oy + 18);
+      g.fillStyle = th.text3; g.fillText(lo, Math.max(4, b[0]), oy + 18); g.fillText(hi, Math.min(W - 4, a[0]) - g.measureText(hi).width, oy + 18);
+      continue;
+    }
+    if (flat) { const lo = endOf(c, -len), lw = g.measureText(lo).width; g.fillStyle = th.text3; g.fillText(lo, clamp(b[0] + (b[0] >= ox ? 4 : -lw - 4), 2, W - lw - 2), clamp(b[1] + 7, top - 6, top + plotH - 4)); g.fillStyle = th.text2; }
+    const text = p.raw ? `${p.axes[c].label.slice(0, 24)}${flat ? ` · ${endOf(c, len)}` : ''}` : `PC${c + 1} ${Math.round(share[c] * 100)}%`, tw = g.measureText(text).width;
     g.fillText(text, clamp(a[0] + (a[0] >= ox ? 4 : -tw - 4), 2, W - tw - 2), clamp(a[1] - 7, top - 6, top + plotH - 4));
   }
   let lo = Infinity, hi = -Infinity;
@@ -753,7 +767,7 @@ function plotPca(g, W, H, env, node, hover) {
   };
   let near = null, best = 12 * 12;
   for (const [x, y, d, i] of pts) {
-    dot(x, y, 2.6 + 0.7 * d, color(i), groups && ring(groups.of(i)), clamp(0.72 + 0.25 * d, 0.4, 0.95));
+    dot(x, y, 2.6 + 0.7 * d, color(i), groups && ring(groups.of(i)), line ? 0.55 : clamp(0.72 + 0.25 * d, 0.4, 0.95));
     if (hover) { const q = (x - hover.x) ** 2 + (y - hover.y) ** 2; if (q <= best) { best = q; near = [x, y, i]; } }
   }
   // Class names at the middle of their points, so colors aren't all there is to go by.
@@ -761,10 +775,10 @@ function plotPca(g, W, H, env, node, hover) {
     const sum = groups.names.map(() => [0, 0, 0]);
     for (const [x, y, , i] of pts) { const q = sum[groups.of(i)]; if (q) { q[0] += x; q[1] += y; q[2]++; } }
     g.font = `600 11px ${FONT}`; g.textAlign = 'center'; g.lineJoin = 'round';
-    const names = sum.map(([x, y, m], c) => ({ text: groups.names[c].slice(0, 14), x: x / m, y: y / m, m })).filter((t) => t.m).sort((a, b) => a.y - b.y), put = [];
+    const names = sum.map(([x, y, m], c) => ({ text: groups.names[c].slice(0, 14), x: x / m, y: y / m - (line ? 15 : 0), m })).filter((t) => t.m).sort((a, b) => a.y - b.y || a.x - b.x), put = [];
     for (const t of names) {
       t.w = g.measureText(t.text).width;
-      for (const o of put) if (Math.abs(t.x - o.x) < (t.w + o.w) / 2 + 3 && Math.abs(t.y - o.y) < 12) t.y = o.y + 12;
+      for (const o of put) if (Math.abs(t.x - o.x) < (t.w + o.w) / 2 + 3 && Math.abs(t.y - o.y) < 12) t.y = o.y + (line ? -12 : 12); // up from a line, down otherwise
       put.push(t);
       g.strokeStyle = th.light ? 'rgba(255,255,255,0.9)' : 'rgba(24,25,30,0.9)'; g.lineWidth = 3.5; g.strokeText(t.text, t.x, t.y);
       g.fillStyle = th.text; g.fillText(t.text, t.x, t.y);
@@ -773,7 +787,8 @@ function plotPca(g, W, H, env, node, hover) {
   }
   g.font = `10px ${FONT}`; g.fillStyle = th.text3;
   const held = share.reduce((a, b) => a + b, 0);
-  g.fillText(p.full <= 1 ? 'One number per sample: connect more nodes for more axes' : `${p.full.toLocaleString()} numbers per ${p.batch.kind === 'text' ? 'position' : 'sample'}${p.full > 3 ? ` · ${Math.round(held * 100)}% of the spread shown` : ''}`, 10, 9);
+  const per = p.batch.kind === 'text' ? 'position' : 'sample', thin = Math.ceil(p.full / p.d);
+  g.fillText(p.raw ? `${['One number', 'Two numbers', 'Three numbers'][p.d - 1]} per ${per}, as ${p.d > 1 ? 'they are' : 'it is'}` : `${p.full.toLocaleString()} numbers per ${per}${thin > 1 ? ` (1 in ${thin} used)` : ''} · PCA shows ${Math.round(held * 100)}% of the spread`, 10, 9);
   const ly = H - legendH + 6;
   g.font = `10.5px ${FONT}`;
   if (groups) for (const it of items) { dot(it.x + 4, ly + it.row * 15, 4, CLASS_RGB[it.c % CLASS_RGB.length], ring(it.c), 1); g.fillStyle = th.text2; g.fillText(it.text, it.x + 12, ly + it.row * 15); }
@@ -786,7 +801,9 @@ function plotPca(g, W, H, env, node, hover) {
   if (near) {
     const [x, y, i] = near;
     g.strokeStyle = th.text; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.stroke();
-    tooltip(g, W, H, x, clamp(y - 20, 2, Math.max(2, H - 44)), pcaPoint(env, p, i), th);
+    const rows = pcaPoint(env, p, i);
+    if (p.raw) p.axes.forEach((ax, c) => rows.push(`${ax.label.slice(0, 30)}  ${endOf(c, scores[i * k + c])}`));
+    tooltip(g, W, H, x, clamp(y - 20, 2, Math.max(2, H - 12 - rows.length * 16)), rows, th);
     if (p.batch.kind === 'image') { const px = x + 12 + 60 > W ? 4 : W - 56; drawMap(g, p.batch.feature('image'), i, px, H - legendH - 56, 52, 52, env, true); }
   }
 }
@@ -947,7 +964,7 @@ const PRESETS = [
   { id: 'add', type: 'add', icon: 'add_circle', label: 'Add', hint: 'Adds its inputs: a residual connection', group: 'Sequences' },
   { id: 'plot', type: 'plot', icon: 'monitoring', label: 'Graph', hint: 'Plots what you connect to it', group: 'Canvas' },
   { id: 'loss', type: 'plot', icon: 'stacked_line_chart', label: 'Loss graph', hint: 'Training and test loss', cfg: { mode: 'loss' }, group: 'Canvas' },
-  { id: 'pca', type: 'plot', icon: '3d_rotation', label: '3-D PCA', hint: 'The latent space of the connected nodes: every sample as a point, on the three axes that spread them most', cfg: { mode: 'pca' }, group: 'Canvas' },
+  { id: 'pca', type: 'plot', icon: '3d_rotation', label: '3-D PCA', hint: 'The latent space of the connected nodes, all their values together: every sample as a point, by PCA past three numbers', cfg: { mode: 'pca' }, group: 'Canvas' },
   { id: 'note', type: 'note', icon: 'sticky_note_2', label: 'Note', hint: 'Text on the canvas', group: 'Canvas' },
 ];
 const PRESET = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
@@ -1489,8 +1506,8 @@ const NodeInspector = ({ node, stats }) => {
       )}
       {hasLatent(node, info) && (
         <Section title="Latent space">
-          <button className="nb-btn wide flat" data-action="pca-node" title="Every sample as a point, on the three axes that spread the values most (PCA)" onClick={() => ctx.plotNodes([node.id], 'pca')}><Icon name="3d_rotation" /> See it in 3-D (PCA)</button>
-          {(!info || !info.shape) && !(info && info.kind === 'seq') && <p className="nb-muted">{node.type === 'output' ? 'Shows what the output reads.' : 'One neuron is one number, so this shows its whole layer.'}</p>}
+          <button className="nb-btn wide flat" data-action="pca-node" title="Every sample as a point, by this node's own values (PCA past three numbers)" onClick={() => ctx.plotNodes([node.id], 'pca')}><Icon name="3d_rotation" /> See it in 3-D (PCA)</button>
+          {(!info || !info.shape) && !(info && info.kind === 'seq') && <p className="nb-muted">{node.type === 'output' ? "What the network predicts: every class's chance, or the number." : 'One number per sample, so it is a line. Connect or select more nodes for more dimensions.'}</p>}
         </Section>
       )}
     </div>
@@ -1638,7 +1655,7 @@ const PlotInspector = ({ node }) => {
   return (
     <Section title="Graph">
       <Row label="Shows"><Select value={node.cfg.mode} onChange={(v) => ctx.commit(() => { node.cfg.mode = v; }, { compile: false })} data-role="plot-mode" options={[{ value: 'auto', label: 'Connected nodes' }, { value: 'pca', label: 'Their latent space (3-D PCA)' }, { value: 'loss', label: 'Loss while training' }]} /></Row>
-      {node.cfg.mode === 'pca' && <p className="nb-muted">Each sample is a point. What the connected nodes make of it is a long list of numbers; the three axes are the directions in which those lists differ most (principal components), each with its share. Samples the network takes for alike end up close together. Drag the graph to turn it.</p>}
+      {node.cfg.mode === 'pca' && <p className="nb-muted">Each sample is a point, placed by all the values of the connected nodes, flattened into one list. Up to three numbers are drawn as they are: a line, a flat picture, a space. For more, the axes are the three directions in which the lists differ most (principal components), each with its share. Drag the graph to turn it.</p>}
       {node.cfg.mode !== 'loss' && (series.length ? (
         <ul className="nb-series">
           {series.map((e, i) => (
@@ -1838,7 +1855,12 @@ const KernelStrip = ({ node }) => {
 const PlotBody = ({ node }) => {
   const ctx = React.useContext(Ctx), ref = useRef(null), C = ctx.C, g = ctx.gRef.current;
   const series = g.edges.filter((e) => e.to === node.id).map((e, i) => ({ from: e.from, color: SERIES[i % SERIES.length], label: nodeTitle(C, g.nodes.find((n) => n.id === e.from) || {}) }));
-  useDrawer(() => { if (ref.current) drawPlot(ref.current, node, ctx.env(), series, ctx.hoverRef.current.get(node.id)); });
+  useDrawer(() => {
+    const el = ref.current;
+    if (!el) return;
+    drawPlot(el, node, ctx.env(), series, ctx.hoverRef.current.get(node.id));
+    if (node.cfg.mode === 'pca') { const flat = isFlat(ctx.pcaRef.current.get(node.id)); el.classList.toggle('spin', !flat); el.title = flat ? '' : 'Drag to turn it, double-click to turn it back'; }
+  });
   const data = ctx.dataRef.current, pca = node.cfg.mode === 'pca', isImage = (data.kind === 'image' || data.kind === 'text' || !!data.loader) && node.cfg.mode !== 'loss' && !pca;
   const W = Math.max(40, (node.w || 300) - 2), H = Math.max(40, (node.h || 230) - PLOT_HEAD - 2);
   return (
@@ -1855,7 +1877,7 @@ const PlotBody = ({ node }) => {
           </div>
         )}
       </div>
-      <canvas ref={ref} className={`nb-plot-canvas${pca ? ' spin' : ''}`} style={{ width: W, height: H }} data-role="plot" title={pca ? 'Drag to turn it, double-click to turn it back' : undefined}
+      <canvas ref={ref} className={`nb-plot-canvas${pca ? ' spin' : ''}`} style={{ width: W, height: H }} data-role="plot"
         onMouseDown={pca ? (e) => ctx.onSpin(e, node) : undefined} onDoubleClick={pca ? () => ctx.resetSpin(node) : undefined}
         onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(), z = r.width / W; ctx.hoverRef.current.set(node.id, { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z }); ctx.requestDraw(); }}
         onMouseLeave={() => { ctx.hoverRef.current.delete(node.id); ctx.requestDraw(); }} />
@@ -2392,21 +2414,27 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   };
   // The 3-D PCA graphs: one run over up to 400 samples, shared by all of them. While training it
   // takes at most a sixth of the time.
-  const latentIds = (from) => {
-    const g = gRef.current, net = netRef.current, byId = new Map(g.nodes.map((n) => [n.id, n]));
-    const wires = g.edges.filter((e) => byId.has(e.to) && byId.get(e.to).type !== 'plot');
-    const list = from.flatMap((id) => (byId.get(id).type === 'output' ? wires.filter((e) => e.to === id).map((e) => e.from) : [id]));
-    if (list.length !== 1) return [...new Set(list)];
-    // One neuron alone is a line: its whole layer is the space it's part of. A layer is the nodes of
-    // its kind that read the same nodes, else those that feed the same ones.
-    const n = byId.get(list[0]), inf = net.info.get(n.id);
-    if (!inf || inf.error || inf.shape || inf.kind === 'seq') return list;
-    const key = (m, a, b) => wires.filter((e) => e[a] === m.id && !e.loop).map((e) => e[b]).sort().join(' ');
-    for (const [a, b] of [['to', 'from'], ['from', 'to']]) {
-      const k = key(n, a, b), layer = g.nodes.filter((m) => m.type === n.type && net.info.get(m.id) && !net.info.get(m.id).error && key(m, a, b) === k);
-      if (layer.length > 1) return layer.map((m) => m.id);
-    }
-    return list;
+  // What axis j of a space of up to three numbers is: a name, and the user's units.
+  const latentAxes = (parts) => {
+    const g = gRef.current, data = dataRef.current, net = netRef.current, nodes = parts.map((p) => g.nodes.find((n) => n.id === p.id));
+    const titles = nodes.map((n) => nodeTitle(C, n)), out = [];
+    parts.forEach((p, k) => {
+      const n = nodes[k], name = titles.filter((t) => t === titles[k]).length > 1 ? `${titles[k]} ${n.id}` : titles[k];
+      for (let j = 0; j < p.d; j++) {
+        let axis = { label: p.d > 1 ? `${name} ${j + 1}` : name };
+        if (n.type === 'output') {
+          const o = (data.outputs || [])[j], sc = o || data.yScale;
+          if (net.outputLoss === 'mse') axis = { label: (o && o.name) || data.target || name, ...(sc ? { mean: sc.mean, sd: sc.sd } : {}) };
+          else if (net.outputLoss === 'bce') axis = { label: `chance of ${data.classNames[1]}` };
+          else if (net.outputLoss === 'softmax') axis = { label: `chance of ${data.classNames[j]}` };
+        } else {
+          const col = data.columns && (n.type === 'loader' ? data.columns[j] : n.type === 'input' ? data.columns.find((c) => c.id === n.cfg.feature) : null);
+          if (col) axis = { label: n.type === 'loader' ? col.name || col.id : name, ...(col.cat == null && Number.isFinite(col.sd) ? { mean: col.mean, sd: col.sd } : {}) };
+        }
+        out.push({ mean: 0, sd: 1, ...axis });
+      }
+    });
+    return out;
   };
   const computePca = () => {
     const g = gRef.current, data = dataRef.current, net = netRef.current, ag = attach && attach.agent;
@@ -2427,10 +2455,14 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
       if (!from.length) why = 'Connect a node, or several: their values are the space';
       else if (!res) why = data.pending ? 'Waiting for the data' : 'No samples yet';
       else {
-        const ids = latentIds(from), lat = C.latentOf(net, res, ids, batch.B);
-        if (!lat) why = ids.some((id) => net.info.get(id) && net.info.get(id).error) ? 'A connected node has a problem: select it to see what' : "These nodes have no values to draw together";
+        const lat = C.latentOf(net, res, from, batch.B);
+        if (!lat) why = from.some((id) => net.info.get(id) && net.info.get(id).error) ? 'A connected node has a problem: select it to see what' : "These nodes have no values to draw together";
         else if (lat.n < 3) why = 'Too few samples';
-        else { const key = `${ids.join(' ')}:${lat.d}`; r = { ...C.pca(lat.X, lat.n, lat.d, 3, old && old.key === key ? old.comps : null), n: lat.n, full: lat.full, batch, key, ids }; }
+        else {
+          const key = `${from.join(' ')}:${lat.d}`;
+          r = { ...C.latentSpace(lat, old && old.key === key ? old.comps : null), n: lat.n, d: lat.d, full: lat.full, batch, key, ids: lat.parts.map((q) => q.id) };
+          if (r.raw) r.axes = latentAxes(lat.parts);
+        }
       }
       next.set(p.id, r || { why });
     }
@@ -3014,7 +3046,7 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   };
   // Turning a 3-D graph: a drag on it. The angles are part of the graph node, without undo.
   const onSpin = (e, node) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || isFlat(pcaRef.current.get(node.id))) return; // a line or a flat picture: the drag moves the node
     e.stopPropagation(); e.preventDefault();
     setMenu(null);
     const c = node.cfg, sx = e.clientX, sy = e.clientY, yaw = Number.isFinite(c.yaw) ? c.yaw : PCA_YAW, pitch = Number.isFinite(c.pitch) ? c.pitch : PCA_PITCH;
@@ -3156,7 +3188,7 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   }, []);
 
   const ctx = Object.assign(api, {
-    C, gRef, dataRef, netRef, vizRef, trainerRef, rngRef, hoverRef, docRef, selRef,
+    C, gRef, dataRef, netRef, vizRef, pcaRef, trainerRef, rngRef, hoverRef, docRef, selRef,
     requestDraw, requestViz, env, commit, touch, select, isMapEdge, removeIds, duplicate, addLayer, plotNodes, alignColumn, stepSample, onSpin, resetSpin, editLoader, flash, runLoader, attach,
     showPicture, choosePicture, addResize, loaderRun, loading, stopLoad, dataCfgRef, sourceOf: () => sources.get(sourceKey(C, dataCfgRef.current, gRef.current)) || null, anchor: () => rootRef.current,
     onNodeDown, onPortDown, onResizeDown, onNodeMenu, onEdgeMenu,

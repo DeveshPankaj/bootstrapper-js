@@ -202,14 +202,33 @@ check('a double click turns it back', await nnb((id) => window.__nnb.graph().nod
 if (PART === 'pca') {
 await load('digits');
 await nnb(() => window.__nnb.train(300));
-const neuron = await nnb(() => { const g = window.__nnb.graph(), n = g.nodes.find((x) => x.type === 'neuron'); window.__nnb.select([n.id]); return { id: n.id, layer: g.nodes.filter((x) => x.type === 'neuron').length }; });
-await click('[data-action="pca-node"]');
-await sleep(500);
-const lone = await nnb(() => { const n = window.__nnb.graph().nodes.filter((x) => x.type === 'plot').pop(), p = window.__nnb.pca(n.id); return { mode: n.cfg.mode, full: p.full, why: p.why, ids: p.ids, share: p.share && Array.from(p.share) }; });
-check('a neuron on its own shows its whole layer', lone.mode === 'pca' && lone.full > 1 && lone.ids.includes(neuron.id), lone);
-await click('[data-action="fit"]');
-await sleep(200);
-await shot('pca-digits');
+const last = () => nnb(() => { const n = window.__nnb.graph().nodes.filter((x) => x.type === 'plot').pop(), p = window.__nnb.pca(n.id); return { id: n.id, mode: n.cfg.mode, full: p.full, d: p.d, raw: p.raw, why: p.why, ids: p.ids, axes: p.axes && p.axes.map((x) => x.label) }; });
+const pick = (type, n) => nnb(([type, n]) => { const ids = window.__nnb.graph().nodes.filter((x) => x.type === type).slice(0, n).map((x) => x.id); window.__nnb.select(ids); return ids; }, [type, n]);
+const see = async (type, n, name) => { const ids = await pick(type, n); await sleep(100); await click('[data-action="pca-node"]'); await sleep(400); const p = await last(); await click('[data-action="fit"]'); await sleep(200); if (name) await shot(name); return { ...p, ok: p.ids.join() === ids.join() }; };
+const one = await see('neuron', 1, 'pca-one');
+check('a neuron on its own is one number per sample: a line', one.mode === 'pca' && one.raw && one.full === 1 && one.ok && one.axes.join() === 'digit 0', one);
+// Nothing to turn in a line: a drag on it moves the node.
+const place = () => nnb((id) => { const n = window.__nnb.graph().nodes.find((x) => x.id === id); return { x: n.x, y: n.y, yaw: n.cfg.yaw }; }, one.id);
+const from = await place(), spot = await frame.locator(`[data-node-id="${one.id}"] canvas`).boundingBox();
+await page.mouse.move(spot.x + spot.width / 2, spot.y + 30); await page.mouse.down(); await page.mouse.move(spot.x + spot.width / 2 + 40, spot.y + 60, { steps: 4 }); await page.mouse.up();
+await sleep(150);
+const to = await place();
+check('dragging a line moves its node', to.yaw === undefined && to.x > from.x && to.y > from.y, [from, to]);
+await click('[data-action="undo"]'); await click('[data-action="undo"]');
+const two = await see('neuron', 2, 'pca-two');
+check('two neurons are two axes, as they are', two.raw && two.full === 2 && two.ok && two.axes.join() === 'digit 0,digit 1', two);
+await click('[data-action="undo"]');
+const three = await see('neuron', 3, 'pca-three');
+check('three are three axes, as they are', three.raw && three.full === 3 && three.ok, three);
+await click('[data-action="undo"]');
+const five = await see('neuron', 5, 'pca-digits');
+check('five go through PCA', five.raw === false && five.full === 5 && five.d === 5 && five.ok, five);
+await click('[data-action="undo"]');
+const maps = await see('conv', 3);
+check('maps are flattened: 3 of 8×8 are 192 numbers', maps.raw === false && maps.full === 192 && maps.ok, maps);
+await click('[data-action="undo"]');
+const outs = await see('output', 1, 'pca-output');
+check("the output gives every class's chance", outs.raw === false && outs.full === 5 && outs.ok, outs);
 const kinds = {};
 for (const [id, type] of [['cnn-shapes', 'conv'], ['tiny-gpt', 'attention'], ['mlp-circle', 'output'], ['table-fruit', 'input']]) {
   await load(id);

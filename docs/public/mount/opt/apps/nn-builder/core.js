@@ -2031,20 +2031,32 @@ function latentBatch(data, n = 400) {
   idx.set(te, 0); idx.set(tr, te.length);
   return Object.assign(batchOf(data, idx), { nTest: te.length });
 }
-// The values of the nodes ids for each point, side by side: { n, d, X (n × d), full }. A number
-// adds one column, a map all its cells, a sequence its features (a point per position). Past
-// MAX_LATENT columns every k-th one is used. null when they don't fit together or have no values.
-const MAX_LATENT = 2048;
+// The values of the nodes ids for each point, flattened and side by side: { n, d, X (n × d), full,
+// parts: [{ id, d }] }. Only these nodes count. A number adds one column, a map all its cells, a
+// sequence its features (a point per position), the output what it predicts (every class's chance,
+// or every number). Past MAX_LATENT columns every k-th one is used (full: how many there were).
+// null when they don't fit together or have no values.
+const MAX_LATENT = 8192;
 function latentOf(net, res, ids, B) {
   const parts = [];
   let seq = null, full = 0;
+  const valuesOf = (id, inf) => {
+    if (id !== net.output) return { t: res.outs.get(id), isSeq: inf.kind === 'seq' };
+    if (net.outputLoss === 'seq') return { t: res.probs && new Tensor(res.probs, res.logits[0].shape), isSeq: true };
+    const cols = net.outputLoss === 'softmax' ? res.probs && res.probs.length === B && res.probs[0].length : net.outputLoss === 'mse' && res.preds && res.preds.length > 1 ? res.preds.length : 0;
+    if (!cols) return { t: res.outs.get(id), isSeq: false };
+    const v = new Float64Array(B * cols);
+    for (let i = 0; i < B; i++) for (let j = 0; j < cols; j++) v[i * cols + j] = net.outputLoss === 'softmax' ? res.probs[i][j] : at(res.preds[j], i);
+    return { t: new Tensor(v, [B, cols]), isSeq: false };
+  };
   for (const id of ids) {
-    const t = res.outs.get(id), inf = net.info.get(id);
-    if (!t || !inf || inf.error || inf.kind === 'tokens' || id === net.output) continue;
-    const isSeq = inf.kind === 'seq';
+    const inf = net.info.get(id);
+    if (!inf || inf.error || inf.kind === 'tokens') continue;
+    const { t, isSeq } = valuesOf(id, inf);
+    if (!t) continue;
     if (seq === null) seq = isSeq; else if (seq !== isSeq) return null;
     const n = isSeq ? t.shape[0] * t.shape[1] : B, d = t.size === 1 && n > 1 ? 1 : t.size / n;
-    parts.push({ t, d, one: t.size === 1 }); full += d;
+    parts.push({ id, t, d, one: t.size === 1 }); full += d;
   }
   if (!parts.length) return null;
   const n = seq ? parts[0].t.shape[0] * parts[0].t.shape[1] : B, step = Math.ceil(full / MAX_LATENT), d = Math.ceil(full / step), X = new Float64Array(n * d);
@@ -2053,7 +2065,25 @@ function latentOf(net, res, ids, B) {
     let c = 0, o = i * d;
     for (const p of parts) for (let j = 0; j < p.d; j++, c++) if (c % step === 0) { const v = p.one ? p.t.data[0] : p.t.data[i * p.d + j]; X[o++] = Number.isFinite(v) ? v : 0; }
   }
-  return { n, d, X, full };
+  return { n, d, X, full, parts: parts.map((p) => ({ id: p.id, d: p.d })) };
+}
+// latentOf's points on at most three axes: { scores (n × 3), share, k, raw }. One, two or three
+// numbers are the axes themselves (raw, around mid: the middle of each one's range); more go through
+// pca, which gives comps to start from the next time.
+function latentSpace(lat, prev = null) {
+  const { X, n, d } = lat;
+  if (d > 3) return { ...pca(X, n, d, 3, prev), raw: false };
+  const scores = new Float64Array(n * 3), share = new Float64Array(3), mid = [0, 0, 0];
+  let total = 0;
+  for (let j = 0; j < d; j++) {
+    let lo = Infinity, hi = -Infinity, m = 0;
+    for (let i = 0; i < n; i++) { const v = X[i * d + j]; if (v < lo) lo = v; if (v > hi) hi = v; m += v / n; }
+    mid[j] = (lo + hi) / 2;
+    for (let i = 0; i < n; i++) { const v = X[i * d + j]; scores[i * 3 + j] = v - mid[j]; share[j] += (v - m) ** 2; }
+    total += share[j];
+  }
+  for (let j = 0; j < 3; j++) share[j] = total > 1e-18 ? share[j] / total : 0;
+  return { comps: null, scores, share, k: 3, raw: true, mid };
 }
 // The first k principal components of X (n × d): { comps (k arrays of d), scores (n × k), share
 // (of the variance, each) }. Orthogonal iteration, which starts from prev's components when there
@@ -2085,7 +2115,9 @@ function pca(X, n, d, k = 3, prev = null) {
   };
   const lens = () => { const v = new Float64Array(M); for (let i = 0; i < n; i++) for (let c = 0; c < M; c++) v[c] += score[i * M + c] ** 2; return v; };
   let last = null;
-  if (total > 1e-18) for (let it = 0; it < (warm ? 5 : 40); it++) {
+  // A wide space gets fewer passes at first (a second at most); each later call goes on from there.
+  const passes = warm ? 5 : d > 2000 ? 12 : 40;
+  if (total > 1e-18) for (let it = 0; it < passes; it++) {
     project();
     const v = lens();
     // Enough once each component's share stands still.
@@ -3852,7 +3884,7 @@ function blankGraph(data) {
 Object.assign(exports, {
   rngFrom, Tensor, tensor, scalar, record, backward, add, sub, mul, div, pow, max2, min2, neg, F,
   sumAll, rowReduce, weightedSum, usePlainSums, dotMap, conv2d, pool2, spline, splineKnots, mse, bceLogits, softmaxCE, softmaxProbs,
-  resizeMap, FITS, LOADER_EXAMPLES, LOADER_VECTOR, loaderNode, tryFields, sampleValues, tryBatch, imageBatch, readPrediction, latentBatch, latentOf, pca,
+  resizeMap, FITS, LOADER_EXAMPLES, LOADER_VECTOR, loaderNode, tryFields, sampleValues, tryBatch, imageBatch, readPrediction, latentBatch, latentOf, latentSpace, pca,
   hardStep, linearLast, layerNorm, attend, embedTokens, sinusoid, softmaxLast, seqCE,
   parseFormula, evalFormula, FORMULA_FNS, FORMULA_INPUTS, ACTIVATIONS, ACT, activate, EDGE_FNS, EDGE_FN, edgeApply,
   AGGREGATES, NODE_TYPES, COMPUTE, TWO_PORTS, unitVector, fixedQuarter, edgeRole, MAX_PASSES, DEFAULT_PASSES, PROBLEMS, PROBLEM, DATASETS, REMOTE, FEATURES, FEATURE, DOMAIN, IMG, CONTEXTS,

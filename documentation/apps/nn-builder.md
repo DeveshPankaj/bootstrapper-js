@@ -276,11 +276,17 @@ class Squares extends Dataset {
     right after the Image input ("Add a Resize node" puts one there), the picture goes in as it is and the node does the
     work (`net.anySize`), so the canvas shows both sizes.
 - **3-D PCA** ("See it in 3-D (PCA)" on a node or a selection, or a Graph's "Shows" menu):
-  - Each point is a sample (up to 400, test ones first), or a character's position for text. Its coordinates are
-    the first three principal components of everything the connected nodes put out (up to 2,048 numbers).
-  - Drag to turn it; double-click puts it back. Colors are the classes, or the target from low to high. Each axis
-    says how much of the spread it holds.
+  - Each point is a sample (up to 400, test ones first), or a character's position for text.
+  - **What counts:** only the connected nodes, all their values flattened into one list. So the number of
+    dimensions is the sum of what each gives: 1 for a neuron, 196 for a 14×14 map. The Output gives what it predicts
+    (every class's chance, or the number).
+  - **How it's drawn** (`latentSpace` in `core.js`): one number is a line, two are a flat picture and three a space,
+    all as they are, with the nodes' names on the axes. More than three go through PCA, and each axis says how much of
+    the spread it holds. Past 8,192 numbers every k-th one is used, and the graph says so.
+  - Drag to turn a 3-D one; double-click puts it back. Colors are the classes, or the target from low to high. Hover a
+    point for its sample and, without PCA, its values.
   - It follows training. `pca()` starts from the last directions, so the picture turns instead of jumping.
+    `debug-nn-pca-time.mjs` measures it.
 - **The Data loader's editor** (Edit … on the node, or a double-click): highlighting, line numbers in errors, four examples to start from, the
   first items and the log. ⌘Enter runs it.
 - **Training:** each frame steps until about 30 ms are used (always at least once), so a transformer

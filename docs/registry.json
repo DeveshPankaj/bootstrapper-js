@@ -381,7 +381,7 @@
       "id": "nn-builder",
       "name": "Neural Network Builder",
       "description": "Build neural networks neuron by neuron on a canvas: any activation (trainable and SwiGLU included), a learnable function on every edge, conv neurons with visible kernels, formula nodes, and graphs that show each neuron while it learns. Train on built-in data, your own tables, SQLite, pictures, text or a loader you write, try your own values, and see any latent space in 3-D. Other apps can make and train networks with it too.",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "icon": "device_hub",
       "category": "AI",
       "author": "bootstrapper-js",
@@ -390,12 +390,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/nn-builder/main.js",
-          "sha256": "ae57a955f5a0234ab62f1667db3611aa68b683cc050c937be5f0d4e7ea559cc5"
+          "sha256": "5903391a2b61ad2240d70ed993ada1e3b8b6518fe87ee1b373a7d1e8db532ba4"
         },
         {
           "dest": "core.js",
           "src": "/public/mount/opt/apps/nn-builder/core.js",
-          "sha256": "3f380124a698900ad1df67617de206af5007342cc116b8619c4eea93a23bec6c"
+          "sha256": "17dd27ec19e276b69d1e0db5c4f58db759a88528ed26507aeebc8b35c17046f5"
         },
         {
           "dest": "api.js",

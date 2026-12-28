@@ -1051,6 +1051,37 @@ describe('a latent space in 3-D', () => {
         const text = values('tiny-gpt', (g) => type('attention')(g).slice(0, 1))
         expect(text.L.n).toBe(text.B * text.data.T)
         expect(text.L.n).toBeLessThanOrEqual(400)
-        expect(values('mlp-circle', (_g, net) => [net.output]).L).toBeNull()
+        // The output gives what it predicts: a chance per class, or one number.
+        expect(values('mlp-circle', (_g, net) => [net.output]).L.d).toBe(2)
+        expect(values('line', (_g, net) => [net.output]).L.d).toBe(1)
+        const chances = values('digits', (_g, net) => [net.output]).L
+        expect(chances.d).toBe(5)
+        for (let i = 0; i < chances.n; i += 50) expect(chances.X.slice(i * 5, i * 5 + 5).reduce((a: number, b: number) => a + b, 0)).toBeCloseTo(1, 9)
+    })
+
+    it('flattens exactly the nodes it is given: as many numbers as they have together', () => {
+        const built = C.buildTemplate('digits'), data = C.makeData({ ...built.data, seed: 7 }), net = C.compile(built.graph, data, C.rngFrom(3))
+        const batch = C.latentBatch(data), res = net.run(batch), ids = (t: string) => built.graph.nodes.filter((n: any) => n.type === t).map((n: any) => n.id)
+        const [conv] = ids('conv'), [pool] = ids('pool'), [d0, d1] = ids('neuron'), size = (...of: string[]) => { const L = C.latentOf(net, res, of, batch.B); return [L.full, L.d, L.parts.map((p: any) => p.d)] }
+        expect(size(d0)).toEqual([1, 1, [1]])
+        expect(size(d0, d1)).toEqual([2, 2, [1, 1]])
+        expect(size(conv)).toEqual([64, 64, [64]])
+        expect(size(d0, conv, pool)).toEqual([81, 81, [1, 64, 16]])
+        const L = C.latentOf(net, res, [d0, conv], batch.B), map = res.outs.get(conv), one = res.outs.get(d0)
+        for (const i of [0, 7]) { expect(L.X[i * 65]).toBe(one.data[i]); expect(L.X[i * 65 + 5]).toBe(map.data[i * 64 + 4]) }
+    })
+
+    it('draws up to three numbers as they are and only more by PCA', () => {
+        const of = (d: number, n = 50) => ({ n, d, X: Float64Array.from({ length: n * d }, (_, i) => 10 * (i % d) + rng.normal() * (1 + (i % d))) })
+        for (const d of [1, 2, 3]) {
+            const lat = of(d), s = C.latentSpace(lat)
+            expect([s.raw, s.comps, s.scores.length]).toEqual([true, null, 150])
+            for (let i = 0; i < lat.n; i++) for (let j = 0; j < 3; j++) expect(s.scores[i * 3 + j]).toBeCloseTo(j < d ? lat.X[i * d + j] - s.mid[j] : 0, 12)
+            // In the middle: as far to one side as to the other.
+            const xs = Array.from({ length: lat.n }, (_, i) => s.scores[i * 3])
+            expect(Math.max(...xs)).toBeCloseTo(-Math.min(...xs), 9)
+        }
+        const four = C.latentSpace(of(4))
+        expect([four.raw, four.comps.length]).toEqual([false, 3])
     })
 })
