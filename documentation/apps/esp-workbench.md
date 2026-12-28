@@ -230,7 +230,7 @@ files).
 | Wi-Fi | Wi-Fi scan, Wi-Fi and clock (NTP), Network check (nslookup, ping, curl), Web server (joins your network or makes its own), WebREPL (only WebREPL, for the Workbench over Wi-Fi), Web file manager, ESP-NOW |
 | Bluetooth | BTHome sensor, Beacons (iBeacon, Eddystone URL and UID), Bluetooth UART (Nordic UART service), Bluetooth keyboard and mouse (with an OLED) |
 | Power and files | Deep sleep (RTC memory counter), Data logger (CSV with rotation) |
-| Projects | Mini OS (a desktop on the OLED for a Bluetooth keyboard and mouse, set up over USB) |
+| Projects | USB keyboard and mouse and Wi-Fi keyboard (ESP32-S3), Mini OS (a desktop on the OLED for a Bluetooth keyboard and mouse, set up over USB) |
 
 - **Every example stands alone.** It reads the chip with
   `CHIP = os.uname().machine.split()[-1].replace("-", "")` (a real C3 on 1.29 says
@@ -327,6 +327,41 @@ files).
     connected, so a device once saved wrongly still comes back.
   - A failed connect comes back as a peripheral disconnect with address type 0xFF; IRQ data is copied
     before it's queued; `gattc_read` returns at most MTU-1 bytes, so the MTU is raised first.
+- **USB keyboard and mouse** (`usb_keyboard.py`, ESP32-S3): the S3's own USB port (OTG) becomes a boot
+  keyboard and a mouse with a wheel, through `machine.USBDevice` (MicroPython 1.24+), beside the built-in
+  serial port (`BUILTIN_CDC` keeps the REPL there). The Workbench connects through the board's other port,
+  the USB-to-serial chip's (UART0 has a REPL too), because the S3's port leaves and comes back when the
+  interfaces are added.
+  - Interfaces and endpoints start at the built-in driver's `itf_max` / `ep_max` (2 and 3: endpoints 0x83
+    and 0x84); the configuration header's length and interface count are rewritten. The S3 has 4 IN
+    endpoints besides EP0: CDC takes two, so keyboard and mouse take the rest (`MOUSE = False` frees one).
+  - `control_xfer_cb` answers the report and HID descriptors, SET_IDLE / GET_IDLE, SET_PROTOCOL /
+    GET_PROTOCOL (boot and report formats are the same here), GET_REPORT (nothing pressed) and SET_REPORT
+    (the lights, read at the ACK stage: Caps Lock is printed). Anything else stalls.
+  - One transfer per endpoint at a time (`submit_xfer` until `xfer_cb`), the buffer kept until then.
+  - Lines from the Run box are typed in the US layout after `DELAY_S` (to click into another window),
+    `{name}` / `{ctrl+name}` for other keys; never an Enter of its own, so text typed back into the
+    Workbench's box can't loop. `/move`, `/click`, `/scroll`, `/circle` drive the mouse. Stop (`finally`)
+    puts the built-in port back (`BUILTIN_DEFAULT`, its own descriptors).
+  - The sim's `machine.USBDevice` (S2 / S3 only) is the computer: it enumerates, reads the descriptors,
+    polls the endpoints, decodes the reports into `result["usb"]` (`typed`, `mouse`, `leds`), toggles Caps
+    Lock's light as a computer does, and lists configurations a computer wouldn't take in `errors`.
+    `UPY_SIM_USB=unplugged`: nothing on that port.
+- **Wi-Fi keyboard** (`usb_keyboard_web.py`, ESP32-S3): the same USB keyboard and mouse (the block between
+  `# ── The USB keyboard and mouse` and `# ── end of …` is copied from `usb_keyboard.py`; a unit test keeps them
+  equal), driven from a page the board serves over Wi-Fi (it joins `WIFI_SSID`, or makes `ESP-Keyboard-xxxx`).
+  - The page: a typing field whose changes are typed (a phone keyboard's autocorrect becomes Backspaces and
+    the new text), a US keyboard with sticky modifiers (once, kept, off) and repeating ⌫ / arrows, Mac or PC
+    shortcuts, and a touchpad (drag, tap, two-finger tap and scroll, buttons held for dragging). Narrow
+    screens get symbol labels and the touchpad first.
+  - It sends batches to `POST /api/in` (`[["k", mods, code], ["t", text], ["m", dx, dy], ["w", n],
+    ["b", buttons], ["c", button]]`), one request at a time, moves added up meanwhile; `/api/state` every 3 s.
+    Text is typed as it is (`{enter}` is text there); characters a US keyboard lacks are counted (`skipped`).
+  - Only with the key: the address the board prints ends in `#<key>` (random unless `ACCESS_KEY` is set), and
+    the page sends it with `X-WB: 1`, which another site can't send without a CORS preflight the board never
+    answers. The page itself holds no key. Plain HTTP: the board's own WPA2 network is the default.
+  - Tests: the unit test (requests through the sim) and `testing/scripts/test-wifi-keyboard-page.mjs` (the page
+    against a fake board in Chromium, phone and computer screenshots in `testing/screenshots/wifi-keyboard-*`).
 - **Mini OS** (`mini_os.py` and its `minios/` package, 12 files): a desktop on a 128x64 (or 128x32)
   OLED for a Bluetooth keyboard and mouse. The home screen is a grid of icons drawn with lines and
   shapes, three to a row, under a status bar (the app's name, K and M for the devices, Wi-Fi bars and

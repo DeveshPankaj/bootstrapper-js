@@ -1212,8 +1212,8 @@
     {
       "id": "esp-workbench",
       "name": "ESP Workbench",
-      "description": "ESP32 boards over USB, from the browser, several at once in side-by-side panes: flash MicroPython in one click or your own firmware (.bin, an ESP-IDF build, an ESP Web Tools manifest), a serial console, and the board's MicroPython files beside a project folder. Radio: a spectrum and waterfall from an ESP32 running ESP-SDR or an RTL-SDR dongle, with Bluetooth LE, ADS-B and remote-control decoders and a Wireshark-style packet view (pcapng). Devices: what the air carries, as devices (phones, watches, headphones, thermometers, beacons, Wi-Fi networks), with makers, decoded readings and a warning for trackers that follow you; a board running MicroPython scans with its own radio. MicroPython examples to run as they are or start from: LEDs, buttons, sensors, Wi-Fi, a web server, a web file manager with a Python terminal for updates without USB, ESP-NOW, Bluetooth beacons, a Bluetooth keyboard and mouse on an OLED, a Mini OS with apps, deep sleep. MicroPython boards also connect over Wi-Fi (WebREPL): sync, run and the console without a cable. Needs Chrome or Edge on a computer (Web Serial, WebUSB).",
-      "version": "1.6.0",
+      "description": "ESP32 boards over USB, from the browser, several at once in side-by-side panes: flash MicroPython in one click or your own firmware (.bin, an ESP-IDF build, an ESP Web Tools manifest), a serial console, and the board's MicroPython files beside a project folder. Radio: a spectrum and waterfall from an ESP32 running ESP-SDR or an RTL-SDR dongle, with Bluetooth LE, ADS-B and remote-control decoders and a Wireshark-style packet view (pcapng). Devices: what the air carries, as devices (phones, watches, headphones, thermometers, beacons, Wi-Fi networks), with makers, decoded readings and a warning for trackers that follow you; a board running MicroPython scans with its own radio. MicroPython examples to run as they are or start from: LEDs, buttons, sensors, Wi-Fi, a web server, a web file manager with a Python terminal for updates without USB, ESP-NOW, Bluetooth beacons, a Bluetooth keyboard and mouse on an OLED, the S3 as a USB keyboard and mouse (also from a page on your phone), a Mini OS with apps, deep sleep. MicroPython boards also connect over Wi-Fi (WebREPL): sync, run and the console without a cable. Needs Chrome or Edge on a computer (Web Serial, WebUSB).",
+      "version": "1.8.0",
       "icon": "developer_board",
       "category": "Dev",
       "author": "bootstrapper-js",
@@ -1347,7 +1347,7 @@
         {
           "dest": "examples/index.json",
           "src": "/public/mount/opt/apps/esp-workbench/examples/index.json",
-          "sha256": "794e56656e1f73e94e9d1bad0ff54dd795ee7a729cd1be4f67742003de474bfd"
+          "sha256": "fce090f9e071e8eeb422ca9d628e2e7f599e5bc03657967884093b25bc643439"
         },
         {
           "dest": "examples/hello_board.py",
@@ -1403,6 +1403,16 @@
           "dest": "examples/touch.py",
           "src": "/public/mount/opt/apps/esp-workbench/examples/touch.py",
           "sha256": "5dc15e1e9bc438508d0493f19e75261e0c41c7cd0f27c76c269e37a1186a903b"
+        },
+        {
+          "dest": "examples/usb_keyboard.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/usb_keyboard.py",
+          "sha256": "05f98fab88c8b9b232a307b74eb645f71ce33b6b9097bb36eb997d378c639438"
+        },
+        {
+          "dest": "examples/usb_keyboard_web.py",
+          "src": "/public/mount/opt/apps/esp-workbench/examples/usb_keyboard_web.py",
+          "sha256": "7322775946d068a82c8eaed90354549ad736ada55d3515d76002dbbef6d01573"
         },
         {
           "dest": "examples/oled_hello.py",

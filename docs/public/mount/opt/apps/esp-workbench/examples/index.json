@@ -340,6 +340,40 @@
    ]
   },
   {
+   "id": "usb_keyboard", "file": "usb_keyboard.py", "category": "projects", "icon": "usb",
+   "title": "USB keyboard and mouse",
+   "summary": "The S3's own USB port becomes a keyboard and a mouse for the computer: lines typed here are typed there.",
+   "about": "Connect the Workbench through the board's UART port (\"COM\", the USB-to-serial chip) and plug its other port (\"USB\", the S3's own) into the computer too: that port keeps its serial REPL and gains a keyboard and a mouse. Type a line in the box under Run's output and press Enter: after the delay, click into another window and it's typed there (US layout). {enter}, {tab}, {esc}, {up}, {f5}, {ctrl+c}, {cmd+space} press keys; nothing presses Enter by itself. /move 100 -50, /click, /right, /double, /scroll -3, /circle 80 move the mouse, /now skips the delay. The BOOT button types the text below. Caps Lock's light is printed as the computer reports it. Stop puts the port back as it was.",
+   "warn": "Connect the Workbench through the UART port, not the S3's own USB port: that port leaves and comes back when the keyboard is added, and the Workbench would lose the board. Keys go to whatever window has focus.",
+   "needs": ["An ESP32-S3 board with two USB ports, both plugged into this computer", "MicroPython 1.24 or newer (machine.USBDevice)"],
+   "chips": ["ESP32S3"],
+   "settings": [
+    { "name": "DELAY_S", "label": "Delay before typing (s)", "kind": "number", "min": 0, "max": 30, "step": 1, "hint": "Time to click into the window the keys should go to" },
+    { "name": "MOUSE", "label": "Also a mouse", "kind": "bool", "hint": "Off: a keyboard only, one USB endpoint fewer" },
+    { "name": "BUTTON_PIN", "label": "Button pin", "kind": "pin", "hint": "Pressed, it types the text below. GPIO0 is BOOT" },
+    { "name": "TEXT", "label": "Button text", "kind": "text", "maxLength": 120 },
+    { "name": "KEY_MS", "label": "Key down (ms)", "kind": "number", "min": 2, "max": 200, "step": 1, "hint": "Longer if the computer misses keys" }
+   ]
+  },
+  {
+   "id": "usb_keyboard_web", "file": "usb_keyboard_web.py", "category": "projects", "icon": "keyboard",
+   "title": "Wi-Fi keyboard",
+   "summary": "A page on your phone with a keyboard and a touchpad that type and point on the computer the S3's own USB port is plugged into.",
+   "about": "The board joins your Wi-Fi (or makes its own network, ESP-Keyboard-xxxx) and prints the page's address. The S3's own USB port becomes a keyboard and a mouse, as in the USB keyboard and mouse example: connect the Workbench through the UART port and plug the S3's port into the computer too. The page has a typing field (your phone's keyboard and autocorrect work; changes are typed), a full keyboard with sticky Shift, Ctrl, Alt and Cmd, F keys and arrows that repeat, shortcuts for a Mac or a PC, and a touchpad: drag, tap, two fingers to scroll, and buttons to hold for dragging.",
+   "warn": "Whoever has the page's address, key included, can type on the computer. The key is random unless you set one, and plain HTTP: use a network you trust, or the board's own.",
+   "needs": ["An ESP32-S3 board with two USB ports, both plugged into the computer", "A phone or another computer on the same Wi-Fi", "MicroPython 1.24 or newer (machine.USBDevice)"],
+   "chips": ["ESP32S3"],
+   "settings": [
+    { "name": "WIFI_SSID", "label": "Network", "kind": "text", "maxLength": 32, "hint": "Empty: the board makes its own network" },
+    { "name": "WIFI_PASSWORD", "label": "Password", "kind": "password", "maxLength": 63, "hint": "Not saved by the Workbench; it goes into the code you run or save" },
+    { "name": "AP_PASSWORD", "label": "Own network's password", "kind": "password", "minLength": 8, "maxLength": 63 },
+    { "name": "ACCESS_KEY", "label": "Access key", "kind": "password", "minLength": 4, "maxLength": 32, "optional": true, "hint": "Empty: a random one each run, printed with the address" },
+    { "name": "PORT", "label": "Port", "kind": "number", "min": 1, "max": 65535, "step": 1 },
+    { "name": "MOUSE", "label": "Also a mouse", "kind": "bool", "hint": "Off: a keyboard only, one USB endpoint fewer" },
+    { "name": "KEY_MS", "label": "Key down (ms)", "kind": "number", "min": 2, "max": 200, "step": 1, "hint": "Longer if the computer misses keys" }
+   ]
+  },
+  {
    "id": "mini_os", "file": "mini_os.py", "category": "projects", "icon": "desktop_windows",
    "files": ["minios/__init__.py", "minios/system.py", "minios/oled.py", "minios/hid.py", "minios/ui.py", "minios/shell.py",
              "minios/app_python.py", "minios/app_notes.py", "minios/app_files.py",

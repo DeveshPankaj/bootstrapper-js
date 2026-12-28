@@ -1540,7 +1540,7 @@ describe('examples.js: the MicroPython examples', () => {
 
     it('the index is complete: every file listed, every listed file shipped and in the registry', () => {
         expect(index.problems).toEqual([])
-        expect(index.examples.length).toBe(28)
+        expect(index.examples.length).toBe(30)
         const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.py')).sort()
         expect(index.examples.map((e: any) => e.file).sort()).toEqual(files)
         // Files in folders belong to an example (its "files"), and every one listed is shipped.
@@ -1723,6 +1723,94 @@ describe('examples.js: the MicroPython examples', () => {
         expect(log.length).toBe(8) // header, 6 rows (Stop lands in the sixth wait), final newline
         expect(sim(path.join(DIR, 'espnow_hello.py'), 'ESP32C3', 200).sent[0]).toBe('hello #1 from ESP32C3')
         expect(sim(path.join(DIR, 'web_server.py')).out).toContain('Made a Wi-Fi network: ESP-Workbench-2B3C, password workbench')
+    })
+
+    it.skipIf(!hasPython)('USB keyboard and mouse: the S3 is a HID keyboard and mouse beside its serial port', () => {
+        const ex = index.examples.find((e: any) => e.id === 'usb_keyboard')
+        const file = path.join(DIR, ex.file)
+        const KEYBOARD = '05010906a101050719e029e71500250175019508810295017508810195057501050819012905910295017503910195067508150025650507190029658100c0'
+        const r = sim(file, 'ESP32S3', 3000, undefined, {
+            UPY_SIM_STDIN: '{WAIT 200}Hi there, {lbrace}x{rbrace} = "a|b"!{enter}\r/move 300 -20\r/click\r/double\r/right\r/scroll -3\r/circle 50\r'
+                + '{caps}\r/now\r{ctrl+c}{cmd+space}{shift+tab}{cmd}{a}\r/bogus\r/move x 1\r',
+        })
+        expect(r.error).toBe(null)
+        const u = r.usb
+        expect(u.errors).toEqual([])
+        // The built-in serial port's two interfaces stay; the keyboard and the mouse come after them.
+        expect(u.interfaces.map((i: any) => [i.itf, i.class, i.protocol, i.name])).toEqual([[2, 3, 1, 'ESP Workbench keyboard'], [3, 3, 2, 'ESP Workbench mouse']])
+        expect(u.interfaces[0].report).toBe(KEYBOARD)
+        expect(r.out).toContain('The computer opened the keyboard.')
+        expect(u.typed).toBe('Hi there, {x} = "a|b"!{ENTER}{CAPS}{CTRL+C}{CMD+SPACE}{SHIFT+TAB}{CMD}{a}') // a plain {a} is typed as it is
+        expect(u.mouse).toEqual({ x: 300, y: -20, wheel: -3, clicks: ['left', 'left', 'left', 'right'] }) // the circle ends where it began
+        expect(u.leds).toEqual([0, 2])
+        expect(r.out).toContain('Caps Lock is on (the computer says).')
+        expect(r.out).toContain('Typing in 3 s')
+        expect(r.out).toContain('Unknown: /bogus.')
+        expect(r.out).toContain('Not a number: x')
+        expect([u.restored, u.active]).toEqual([true, true]) // Stop puts the plain serial port back
+        // Keyboard only: one interface, and the mouse commands say so.
+        const kb = simCode(X.applySettings(source(ex), ex, { MOUSE: false, DELAY_S: 0 }).code, 'ESP32S3', 600, undefined, { UPY_SIM_STDIN: '{WAIT 200}ok\r/click\r' })
+        expect(kb.usb.interfaces.map((i: any) => i.protocol)).toEqual([1])
+        expect(kb.usb.typed).toBe('ok')
+        expect(kb.out).toContain('No mouse: MOUSE is off.')
+        // The S3's own port not plugged in: it says so, and types nothing.
+        const off = sim(file, 'ESP32S3', 600, undefined, { UPY_SIM_USB: 'unplugged', UPY_SIM_STDIN: '{WAIT 6000}hi\r' })
+        expect(off.out).toContain("plug the S3's own USB port in too")
+        expect(off.out).toContain("The computer hasn't opened the keyboard yet")
+        expect(off.usb.typed).toBe('')
+        // Chips without a USB port of their own.
+        expect(sim(file, 'ESP32C3', 20).out).toContain('this needs an ESP32-S3')
+        expect(sim(file, 'ESP32C3', 20).usb).toBe(null)
+    })
+
+    it('the Wi-Fi keyboard carries the USB keyboard and mouse example\'s USB code, unchanged', () => {
+        const block = (f: string) => {
+            const m = fs.readFileSync(path.join(DIR, f), 'utf8').match(/^# ── The USB keyboard and mouse[^]*?^# ── end of the USB keyboard and mouse.*$/m)
+            expect(m, f).not.toBe(null)
+            return m![0]
+        }
+        expect(block('usb_keyboard_web.py')).toBe(block('usb_keyboard.py'))
+    })
+
+    it.skipIf(!hasPython)('Wi-Fi keyboard: a page that types and points, only with the key', () => {
+        const ex = index.examples.find((e: any) => e.id === 'usb_keyboard_web')
+        const code = X.applySettings(source(ex), ex, { ACCESS_KEY: 'k3y-test' }).code
+        const post = (body: string, key = 'k3y-test', wb = '1') =>
+            `POST /api/in HTTP/1.1\r\nHost: 192.168.4.1\r\nX-WB: ${wb}\r\nX-Key: ${key}\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${Buffer.from(body).toString('latin1')}` // sent as UTF-8, as browsers do
+        const events = [['t', 'Hi {enter} é!'], ['k', 0, 40], ['k', 8, 44], ['k', 2, 4], ['m', 300, -20], ['w', -3], ['b', 1], ['m', 10, 0], ['b', 0], ['c', 2],
+            ['k', 'x', 1], 'junk', ['m']]
+        const r = simCode(code, 'ESP32S3', 600, [
+            'GET / HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n',
+            post('[["t","no"]]', 'wrong'),
+            post('[["t","no"]]', 'k3y-test', ''), // a form or another site can't send X-WB
+            post(JSON.stringify(events)),
+            post('not json'),
+            post('[]'.padEnd(9000)),
+            'GET /api/state HTTP/1.1\r\nX-WB: 1\r\nX-Key: k3y-test\r\n\r\n',
+            'GET /nothing HTTP/1.1\r\n\r\n',
+        ])
+        expect(r.error).toBe(null)
+        const res = r.responses.map((b: string) => Buffer.from(b, 'base64').toString('utf8'))
+        const status = res.map((t: string) => t.split('\r\n')[0])
+        expect(status).toEqual(['HTTP/1.0 200 OK', 'HTTP/1.0 403 Forbidden', 'HTTP/1.0 403 Forbidden', 'HTTP/1.0 200 OK', 'HTTP/1.0 400 Bad Request',
+            'HTTP/1.0 413 Too Large', 'HTTP/1.0 200 OK', 'HTTP/1.0 404 Not Found'])
+        expect(res[0]).toContain('<title>Wi-Fi keyboard</title>')
+        expect(res[0]).not.toContain('k3y-test') // the key is only in the address the board prints
+        expect(JSON.parse(res[3].split('\r\n\r\n')[1])).toEqual({ keyboard: true, mouse: true, caps: false, skipped: 1 }) // é
+        expect(JSON.parse(res[6].split('\r\n\r\n')[1]).skipped).toBe(0)
+        // Text is typed as it is ({enter} is text here); keys come with their modifiers.
+        expect(r.usb.typed).toBe('Hi {enter} !{ENTER}{CMD+SPACE}A')
+        expect(r.usb.mouse).toEqual({ x: 310, y: -20, wheel: -3, clicks: ['left', 'right'] })
+        expect(r.usb.errors).toEqual([])
+        expect(r.out).toContain('On your phone, open http://192.168.4.1/#k3y-test')
+        expect(r.out).toContain('Made a Wi-Fi network: ESP-Keyboard-2B3C')
+        expect(r.usb.restored).toBe(true)
+        // Without a key set, a random one each run.
+        const rnd = sim(path.join(DIR, ex.file), 'ESP32S3', 100)
+        expect(rnd.out).toMatch(/open http:\/\/192\.168\.4\.1\/#[0-9a-f]{8}\n/)
+        // The page's script is valid JavaScript.
+        const page = source(ex).match(/PAGE = r"""([^]*?)"""/)![1]
+        expect(() => new Function(page.split('<script>')[1].split('</script>')[0])).not.toThrow()
     })
 
     it.skipIf(!hasPython)('WebREPL makes a network (or joins one) and starts only WebREPL', () => {

@@ -51,6 +51,15 @@ OS's reserve) until the thread's lock is released. Under 8 KB a new pairing fail
 encryption update, not encrypted), under 2 KB I2C finds nothing. result["radio"] has the free
 memory's low point, and each reserve (bytes, held at, let go at, in virtual ms).
 machine.RTC().datetime(...) sets the clock that time.time() reads.
+On the ESP32-S2 and S3, machine.USBDevice is there, with a computer on the other end of the USB
+cable: after active(True) it resets the device, opens every interface past the built-in ones
+(open_itf_cb), reads each HID interface's report descriptor, sends SET_IDLE (and a keyboard its
+lights, SET_REPORT), polls interrupt IN endpoints once each time time passes (xfer_cb), and decodes
+boot keyboard and mouse reports: result["usb"] has the interfaces, typed (text, {ENTER}-style
+names for other keys, {CTRL+C} with modifiers), the mouse (x, y, wheel, clicks), the lights it sent
+(Caps Lock toggles when Caps Lock is typed, as a computer does), errors (a configuration a computer
+wouldn't take) and restored (the built-in serial port back at the end). UPY_SIM_USB=unplugged: no
+computer on that port.
 
 The stand-ins encode what the examples expect of MicroPython 1.29 on the ESP32 port; they catch
 Python mistakes (names, formats, logic) and let tests check the Bluetooth payloads. They don't
@@ -1391,6 +1400,239 @@ def _stack_size(n=None):
 mod("_thread", allocate_lock=_SimLock, start_new_thread=_start_new_thread, stack_size=_stack_size,
     get_ident=lambda: 1)
 mod("bluetooth", BLE=BLE, UUID=UUID, FLAG_READ=2, FLAG_WRITE_NO_RESPONSE=4, FLAG_WRITE=8, FLAG_NOTIFY=16)
+
+# ── machine.USBDevice (ESP32-S2 / S3) with a computer on the other end ──────────────────────
+import struct as _struct
+
+
+class _Builtin:
+    def __init__(self, cfg, itf_max, ep_max, str_max):
+        self.desc_dev = _struct.pack("<BBHBBBBHHHBBBB", 18, 1, 0x0200, 0xEF, 2, 1, 64, 0xF055, 0x9802, 0x0100, 1, 2, 3, 1)
+        self.desc_cfg = _struct.pack("<BBHBBBB", 9, 2, 9 + len(cfg), itf_max, 1, 0, 0x80) + bytes((125,)) + cfg
+        self.itf_max, self.ep_max, self.str_max = itf_max, ep_max, str_max
+
+
+_CDC = bytes((8, 0x0B, 0, 2, 2, 2, 0, 0, 9, 4, 0, 0, 1, 2, 2, 0, 4, 5, 0x24, 0, 0x20, 1, 5, 0x24, 1, 0, 1, 4, 0x24, 2, 2,
+              5, 0x24, 6, 0, 1, 7, 5, 0x81, 3, 8, 0, 16, 9, 4, 1, 0, 2, 0x0A, 0, 0, 0, 7, 5, 2, 2, 64, 0, 0, 7, 5, 0x82, 2, 64, 0, 0))
+_KEY_NAMES = {0x28: "ENTER", 0x29: "ESC", 0x2A: "BS", 0x2B: "TAB", 0x39: "CAPS", 0x4F: "RIGHT", 0x50: "LEFT", 0x51: "DOWN",
+              0x52: "UP", 0x49: "INS", 0x4A: "HOME", 0x4B: "PGUP", 0x4C: "DEL", 0x4D: "END", 0x4E: "PGDN",
+              **{0x39 + i: "F{}".format(i) for i in range(1, 13)}}
+_US = "abcdefghijklmnopqrstuvwxyz1234567890\n\x1b\b\t -=[]\\#;'`,./"
+_US_SHIFT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\n\x1b\b\t _+{}|~:\"~<>?"
+
+
+class USBDevice:
+    BUILTIN_NONE = _Builtin(b"", 0, 1, 1)
+    BUILTIN_CDC = BUILTIN_DEFAULT = _Builtin(_CDC, 2, 3, 4)
+    _one = None
+
+    def __new__(cls):
+        if USBDevice._one is None:
+            USBDevice._one = me = object.__new__(cls)
+            me._on, me._driver, me._cfg, me._cbs, me._strs = True, cls.BUILTIN_DEFAULT, None, (None,) * 4, None
+            me._due, me._configured, me._busy, me._keys, me._busy_tick = None, False, {}, set(), False
+            me.state = result["usb"] = {"interfaces": [], "typed": "", "mouse": {"x": 0, "y": 0, "wheel": 0, "clicks": []},
+                                        "leds": [], "resets": 0, "errors": [], "restored": None, "active": True}
+            me._eps, me._buttons = {}, 0
+            on_spend.append(me._tick)
+        return USBDevice._one
+
+    def _need_off(self, what):
+        if self._on:
+            self.state["errors"].append(what + " while active")
+            raise OSError(16, "EBUSY")
+
+    @property
+    def builtin_driver(self):
+        return self._driver
+
+    @builtin_driver.setter
+    def builtin_driver(self, d):
+        self._need_off("builtin_driver set")
+        self._driver = d
+
+    def config(self, desc_dev, desc_cfg, desc_strs=None, open_itf_cb=None, reset_cb=None, control_xfer_cb=None, xfer_cb=None):
+        self._need_off("config()")
+        dev, cfg = bytes(desc_dev), bytes(desc_cfg)
+        if len(dev) != 18 or dev[:2] != b"\x12\x01":
+            self.state["errors"].append("device descriptor is not 18 bytes of type 1")
+        base = self._driver.desc_cfg
+        if cfg[9:len(base)] != base[9:]:
+            self.state["errors"].append("the built-in driver's descriptors were changed")
+        total, count = _struct.unpack_from("<HB", cfg, 2)
+        itfs, eps, i = set(), [], 9
+        while i < len(cfg):
+            n, kind = cfg[i], cfg[i + 1]
+            if n < 2:
+                self.state["errors"].append("descriptor of length {} at {}".format(n, i))
+                break
+            if kind == 4:
+                itfs.add(cfg[i + 2])
+            if kind == 5:
+                eps.append(cfg[i + 2])
+            i += n
+        if total != len(cfg):
+            self.state["errors"].append("wTotalLength {} but {} bytes".format(total, len(cfg)))
+        if count != len(itfs):
+            self.state["errors"].append("bNumInterfaces {} but {} interfaces".format(count, len(itfs)))
+        if len(set(eps)) != len(eps):
+            self.state["errors"].append("an endpoint address is used twice")
+        if CHIP in ("ESP32S2", "ESP32S3") and len([e for e in eps if e & 0x80]) > 4:
+            self.state["errors"].append("more IN endpoints than the S2 / S3 has (4 besides EP0)")
+        self._dev, self._cfg, self._strs = dev, cfg, desc_strs
+        self._cbs = (open_itf_cb, reset_cb, control_xfer_cb, xfer_cb)
+
+    def active(self, v=None):
+        if v is None:
+            return self._on
+        self._on = bool(v)
+        self.state["active"] = self._on
+        self._configured, self._busy, self._keys = False, {}, set()
+        if self._on:
+            cfg = self._cfg or self._driver.desc_cfg
+            self.state["restored"] = cfg == self.BUILTIN_DEFAULT.desc_cfg
+            ok = not self.state["errors"] and _os.environ.get("UPY_SIM_USB") != "unplugged"
+            self._due = clock[0] + 30 if ok else None
+        return self._on
+
+    def submit_xfer(self, ep, buf):
+        if not self._configured or ep in self._busy:
+            return False
+        if ep not in self._eps:
+            raise ValueError("endpoint 0x{:02x} isn't in the configuration".format(ep))
+        self._busy[ep] = bytes(buf)
+        return True
+
+    def remote_wakeup(self):
+        return False
+
+    # The computer.
+    def _control(self, bm, req, value, index, length, data=None):
+        setup = memoryview(_struct.pack("<BBHHH", bm, req, value, index, length))
+        cb = self._cbs[2]
+        r = cb(1, setup) if cb else False
+        if r is False or r is None:
+            return None  # stalled
+        got = b""
+        if r is not True:
+            if bm & 0x80:
+                got = bytes(memoryview(r)[:length])
+            else:
+                if len(r) < length or isinstance(r, bytes):
+                    self.state["errors"].append("SET buffer can't take {} bytes".format(length))
+                    return None
+                r[:length] = data
+            cb(2, setup)
+        cb(3, setup)
+        return got
+
+    def _enumerate(self):
+        open_cb, reset_cb = self._cbs[0], self._cbs[1]
+        self.state["resets"] += 1
+        if reset_cb:
+            reset_cb()
+        cfg, base = self._cfg, self._driver
+        i, itfs, cur = 9, [], None
+        while i < len(cfg):
+            n, kind = cfg[i], cfg[i + 1]
+            if kind == 4:
+                cur = {"itf": cfg[i + 2], "class": cfg[i + 5], "sub": cfg[i + 6], "protocol": cfg[i + 7], "string": cfg[i + 8], "at": i, "end": i + n, "eps": []}
+                itfs.append(cur)
+            elif cur is not None:
+                cur["end"] = i + n
+                if kind == 0x21:
+                    cur["report_len"] = _struct.unpack_from("<H", cfg, i + 7)[0]
+                if kind == 5:
+                    cur["eps"].append((cfg[i + 2], _struct.unpack_from("<H", cfg, i + 4)[0]))
+            i += n
+        self._configured = True
+        for it in itfs:
+            if it["itf"] < base.itf_max:
+                continue
+            if open_cb:
+                open_cb(memoryview(cfg)[it["at"]:it["end"]])
+            for ep, size in it["eps"]:
+                self._eps[ep] = (it, size)
+            name = None
+            if it["string"] and self._strs is not None:
+                try:
+                    name = self._strs[it["string"]]
+                except (KeyError, IndexError):
+                    pass
+            info = {"itf": it["itf"], "class": it["class"], "protocol": it["protocol"], "name": name}
+            if it["class"] == 3:
+                rep = self._control(0x81, 6, 0x2200, it["itf"], it.get("report_len", 0))
+                info["report"] = rep.hex() if rep is not None else None
+                if rep is not None and len(rep) != it.get("report_len"):
+                    self.state["errors"].append("report descriptor is {} bytes, the HID descriptor says {}".format(len(rep), it.get("report_len")))
+                self._control(0x21, 0x0A, 0, it["itf"], 0)
+                if it["protocol"] == 1:
+                    self._leds(it["itf"], 0)
+            self.state["interfaces"].append(info)
+
+    def _leds(self, itf, value):
+        if self._control(0x21, 9, 0x0200, itf, 1, bytes((value,))) is not None:
+            self.state["leds"].append(value)
+
+    def _tick(self):
+        if self._busy_tick or not self._on:
+            return
+        self._busy_tick = True
+        try:
+            if self._due is not None and clock[0] >= self._due:
+                self._due = None
+                self._enumerate()
+            for ep, data in list(self._busy.items()):
+                it, size = self._eps[ep]
+                del self._busy[ep]
+                if len(data) > size:
+                    self.state["errors"].append("a {}-byte report on a {}-byte endpoint".format(len(data), size))
+                if it["protocol"] == 1:
+                    self._key_report(it["itf"], data)
+                elif it["protocol"] == 2:
+                    self._mouse_report(data)
+                if self._cbs[3]:
+                    self._cbs[3](ep, 0, len(data))
+        finally:
+            self._busy_tick = False
+
+    def _key_report(self, itf, data):
+        if len(data) != 8:
+            self.state["errors"].append("a keyboard report of {} bytes".format(len(data)))
+            return
+        mods, keys = data[0], set(k for k in data[2:] if k)
+        for k in sorted(keys - self._keys):
+            named = _KEY_NAMES.get(k)
+            plain = _US[k - 4] if 4 <= k < 4 + len(_US) and not named else None
+            if mods & ~0x22 or not plain:
+                names = [m for b, m in ((0x11, "CTRL"), (0x44, "ALT"), (0x88, "CMD"), (0x22, "SHIFT")) if mods & b and (m != "SHIFT" or not plain)]
+                key = named or ("SPACE" if plain == " " else plain.upper() if plain else "0x{:02X}".format(k))
+                self.state["typed"] += "{" + "+".join(names + [key]) + "}"
+            else:
+                self.state["typed"] += (_US_SHIFT if mods & 0x22 else _US)[k - 4]
+            if k == 0x39:  # Caps Lock: the computer turns its light on or off
+                self._leds(itf, (self.state["leds"][-1] if self.state["leds"] else 0) ^ 2)
+        if mods and not keys and not self._keys:
+            self.state["typed"] += "{" + "+".join(m for b, m in ((0x11, "CTRL"), (0x44, "ALT"), (0x88, "CMD"), (0x22, "SHIFT")) if mods & b) + "}"
+        self._keys = keys
+
+    def _mouse_report(self, data):
+        m = self.state["mouse"]
+        b, x, y = data[0], *_struct.unpack_from("<bb", data, 1)
+        m["x"] += x
+        m["y"] += y
+        if len(data) > 3:
+            m["wheel"] += _struct.unpack_from("<b", data, 3)[0]
+        for bit, name in ((1, "left"), (2, "right"), (4, "middle")):
+            if b & bit and not self._buttons & bit:
+                m["clicks"].append(name)
+        self._buttons = b
+
+
+result["usb"] = None
+if CHIP in ("ESP32S2", "ESP32S3"):
+    sys.modules["machine"].USBDevice = USBDevice
+
 
 # ── files put on the board first, stdin (the USB terminal) and select ─────────────────────
 # UPY_SIM_BOARD: a folder whose contents are on the board's "/" before the run (a package such as
