@@ -390,6 +390,13 @@ describe('the bridge', () => {
         expect(agent.checkBridge({ url: 'http://127.0.0.1:7823', token: code })).toEqual({ url: 'http://127.0.0.1:7823', token: code })
         expect(agent.checkBridge({ url: 'http://evil.example', token: code })).toBeNull()
         expect(agent.checkBridge(null)).toBeFalsy()
+        // wos-proxy's line: one code for every app, the bridge under /claude
+        const wos = 'wos_' + 'b'.repeat(24)
+        expect(agent.parseBridgeLine(`http://127.0.0.1:7820#${wos}`)).toEqual({ url: 'http://127.0.0.1:7820/claude', token: wos, wos: true })
+        expect(agent.checkBridge({ url: 'http://127.0.0.1:7820/claude', token: wos })).toEqual({ url: 'http://127.0.0.1:7820/claude', token: wos, wos: true })
+        expect(() => agent.parseBridgeLine(`http://127.0.0.1:7820/ytdl#${wos}`)).toThrow(/wos-proxy/)
+        expect(() => agent.parseBridgeLine(`http://192.168.1.5:7820#${wos}`)).toThrow(/this computer/)
+        expect(() => agent.parseBridgeLine(`http://127.0.0.1:7823/claude#${'wcb_' + 'c'.repeat(24)}`)).toThrow(/just http/)
     })
     it('sends the chat, a context that doesn\'t claim to be Claude, and the OS tools without web tools', () => {
         const messages = [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }]

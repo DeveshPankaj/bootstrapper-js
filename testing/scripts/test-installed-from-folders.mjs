@@ -102,16 +102,16 @@ try {
     // ── An old install: folder without app.json, metadata in installed.json ──
     await page.evaluate(async () => {
         const fs = window.fs;
-        fs.mkdirSync('/opt/apps/diff-viewer');
-        fs.writeFileSync('/opt/apps/diff-viewer/main.js', await (await fetch('/public/mount/opt/apps/diff-viewer/main.js')).text());
+        fs.mkdirSync('/opt/apps/bookmarks');
+        fs.writeFileSync('/opt/apps/bookmarks/main.js', await (await fetch('/public/mount/opt/apps/bookmarks/main.js')).text());
         const snap = JSON.parse(fs.readFileSync('/etc/pkg/installed.json', 'utf8'));
-        snap.push({ id: 'diff-viewer', name: 'Diff Viewer (old)', version: '0.9.0', appDir: '/opt/apps/diff-viewer', mainFile: '/opt/apps/diff-viewer/main.js', commandName: 'ui.diff' });
+        snap.push({ id: 'bookmarks', name: 'Bookmarks (old)', version: '0.9.0', appDir: '/opt/apps/bookmarks', mainFile: '/opt/apps/bookmarks/main.js', commandName: 'ui.bookmarks' });
         fs.writeFileSync('/etc/pkg/installed.json', JSON.stringify(snap));
     });
     await reboot();
-    const migrated = await page.evaluate(() => { try { return JSON.parse(window.fs.readFileSync('/opt/apps/diff-viewer/app.json', 'utf8')); } catch (_) { return null; } });
-    check('an old install gets an app.json from its record', !!migrated && migrated.version === '0.9.0' && migrated.name === 'Diff Viewer (old)', JSON.stringify(migrated));
-    check('and loads', await has('ui.diff'));
+    const migrated = await page.evaluate(() => { try { return JSON.parse(window.fs.readFileSync('/opt/apps/bookmarks/app.json', 'utf8')); } catch (_) { return null; } });
+    check('an old install gets an app.json from its record', !!migrated && migrated.version === '0.9.0' && migrated.name === 'Bookmarks (old)', JSON.stringify(migrated));
+    check('and loads', await has('ui.bookmarks'));
 
     // ── A manifest can't point outside its folder ──
     await page.evaluate(() => {

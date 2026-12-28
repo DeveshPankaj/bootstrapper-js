@@ -16,7 +16,7 @@ const check = (id, ok, detail = '') => {
 
 // ── Static: no execCommand string built with ${…} in the layout's files (D9)
 const OWNED = ['src/core/window-manager.ts', 'src/core/layout/index.tsx', 'src/core/layout/contextmenu.tsx', 'src/core/layout/commands.tsx',
-  'src/system/desktop-manager.ts', 'src/system/layout-manager.ts', 'src/system/window-manager.ts'];
+  'src/system/desktop-manager.ts', 'src/system/window-manager.ts'];
 const offenders = [];
 for (const f of OWNED) {
   readFileSync(f, 'utf8').split('\n').forEach((line, i) => {

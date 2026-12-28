@@ -210,6 +210,12 @@
     try {
       const props = platform.getService('props');
       if (props && typeof props.setWindowMaterial === 'function') props.setWindowMaterial('glass');
+      if (props && typeof props.getBoundingClientRect === 'function' && typeof props.setBoundingClientRect === 'function') {
+        // The size it opens at (the window manager's default, 700×420, is too small), kept on screen.
+        const r = props.getBoundingClientRect(), top = window.top || window;
+        const width = Math.min(860, top.innerWidth - 16), height = Math.min(540, top.innerHeight - 16);
+        props.setBoundingClientRect({ left: Math.max(8, Math.min(r.left, top.innerWidth - width - 8)), top: Math.max(8, Math.min(r.top, top.innerHeight - height - 8)), width, height });
+      }
     } catch (_) {}
     const appearanceSub = platform.host.appearance$ && platform.host.appearance$.subscribe((a) => {
       appearance = a;

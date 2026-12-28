@@ -1,7 +1,7 @@
 {
   "id": "audio-player",
   "name": "Audio Player",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Music player for audio files stored in the VFS. Supports MP3, WAV, OGG, FLAC, M4A, AAC, and Opus. Playlist, shuffle, repeat, and seek controls.",
   "icon": "music_note",
   "category": "Media",

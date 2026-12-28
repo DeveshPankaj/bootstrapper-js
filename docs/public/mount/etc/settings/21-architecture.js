@@ -11,10 +11,11 @@ const NODES = [
     icon: 'storage', color: '#30d158',
     x: 30, y: 40, w: 155, h: 70,
     info: [
-      { k: 'MountableFileSystem', v: 'Mounts /, /tmp, /mnt as separate IndexedDB stores',
+      { k: 'MountableFileSystem', v: 'Mounts /, /tmp, /mnt as separate IndexedDB stores, plus /mnt/objects',
         children: [
           { k: '/', v: 'IndexedDB (default) or raw LocalStorage, user-selectable' },
           { k: '/tmp, /mnt', v: 'IndexedDB mirror, or InMemory (ephemeral) under the LocalStorage backend' },
+          { k: '/mnt/objects', v: 'Object Storage (OPFS) as folders, one per bucket, under either backend' },
           { k: 'resolveFsBackend()', v: 'Reads __app_fs_backend__ / ?fsBackend= query param at boot' },
         ] },
       { k: 'AsyncMirror', v: 'In-memory mirror for sync access over async IndexedDB or LocalStorage' },
@@ -70,15 +71,13 @@ const NODES = [
     icon: 'dashboard', color: '#ff9f0a',
     x: 100, y: 245, w: 165, h: 70,
     info: [
-      { k: 'LayoutShell (React)', v: 'CSS Grid desktop — header / left-nav / content-area / footer slots',
+      { k: 'LayoutShell (React)', v: 'CSS Grid desktop: one layout, the floating dock over the content area',
         children: [
-          { k: 'usedAreas', v: 'Computed from grid.areas — unused slot divs are never rendered' },
-          { k: 'commands.slot', v: "'header'|'left-nav'|'right-nav'|'footer'|'toolbar' placement for the dock" },
+          { k: 'DESKTOP_LAYOUT', v: 'The grid (header / left-nav / content-area / right-nav / footer); edge areas stay empty' },
+          { k: '.content-area', v: 'Desktop icons, widgets and windows' },
         ] },
-      { k: 'layoutSubject', v: 'BehaviorSubject<LayoutDef> — reactive layout switches without remount' },
       { k: 'openVfsDock(id)', v: 'Injects position:fixed sandboxed iframe into document.body' },
-      { k: '/etc/wm/layouts.json', v: 'Layout presets (grid-template-areas, slot commands)' },
-      { k: 'set-layout command', v: 'Writes /etc/wm/config.json + pushes to layoutSubject' },
+      { k: 'Dock settings', v: 'Settings › Dock: style, look and items (/etc/managers.json, /etc/dock, /etc/taskbar.json)' },
       { k: 'Desktop context menu', v: 'Right-click content-area → React portal menu via onContextMenu' },
     ],
   },
@@ -346,6 +345,29 @@ const NODES = [
       { k: 'processCommand(command)', v: 'Parses and executes one shell command line' },
       { k: 'HISTORY_FILE', v: 'Persists command history to /home/user1/.bash_history' },
       { k: 'window.__terminalApp', v: 'Test hook exposing the live TerminalApp instance' },
+    ],
+  },
+  {
+    id: 'object-storage', label: 'Object Storage', sub: 'OPFS + IndexedDB',
+    icon: 'cloud', color: '#64d2ff',
+    x: 550, y: 760, w: 165, h: 70,
+    info: [
+      { k: 'host.getObjectStorage()', v: 'S3-style store for files too big for the vfs (which holds every file in memory)',
+        children: [
+          { k: 'Buckets', v: 'listBuckets / createBucket / headBucket / deleteBucket' },
+          { k: 'Objects', v: 'putObject / getObject / headObject / copyObject / listObjects / deleteObject(s)' },
+          { k: 'Beyond S3', v: 'moveObject, copyPrefix / movePrefix / deletePrefix, usage(), subscribe(), gc()' },
+        ] },
+      { k: 'Data: OPFS', v: 'The origin private file system: object-storage/blobs/<2hex>/<32hex>, on disk',
+        children: [
+          { k: 'Blobs never change', v: 'Replacing an object writes a new blob; copies share one' },
+          { k: 'gc()', v: 'Removes blobs nothing refers to, under an exclusive Web Lock' },
+        ] },
+      { k: 'Index: IndexedDB', v: 'wos-object-storage (buckets with counters, objects); moves only edit it' },
+      { k: '/mnt/objects/<bucket>', v: 'Every bucket mounted as a folder: synchronous reads from disk, writes stored right after' },
+      { k: 'fs.openAsBlob(path)', v: 'A disk-backed File for media and uploads, at any size' },
+      { k: 'Limits', v: "The browser's quota for the site; sandboxed pages can't reach it (no OPFS on an opaque origin)" },
+      { k: 'Settings › Storage', v: 'Buckets, objects, size, quota and persistent storage' },
     ],
   },
 ]

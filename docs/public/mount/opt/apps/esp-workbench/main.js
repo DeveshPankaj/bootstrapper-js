@@ -901,6 +901,8 @@ button, input, select, textarea { font-family: inherit; font-size: 12px; color: 
 .ew-text b { color: var(--vs-text); font-weight: 600; }
 .ew-text.error { color: var(--danger); }
 .ew-muted { margin: 6px 0 0; font-size: 11px; line-height: 1.45; color: var(--vs-text-3); }
+.ew-muted .ew-link { border: 0; background: transparent; color: var(--accent); font: inherit; padding: 0; cursor: pointer; text-decoration: underline; }
+.ew-muted code { overflow-wrap: anywhere; }
 .ew-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .ew-grid { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; font-size: 12px; color: var(--vs-text-2); }
 .ew-grid b { color: var(--vs-text); font-weight: 600; overflow-wrap: anywhere; }

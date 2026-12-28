@@ -153,7 +153,11 @@ check('after the screen changes size it is all the way inside', inside(await rec
 // Moving it while shrunk makes that its place.
 await resize(SMALL);
 w = await rect(winSel(pid));
-await drag({ x: w.left + w.width / 2, y: w.top + 14 }, { x: w.left + w.width / 2 - 40, y: w.top + 14 + 30 });
+a = await area();
+// Sideways only where there's room (Files opens wider than the small screen, so it fills it): a window
+// dragged partly off the edge is brought back in, as checked above.
+const dx = w.left - a.left >= 40 ? -40 : a.right - w.right >= 40 ? 40 : 0;
+await drag({ x: w.left + w.width / 2, y: w.top + 14 }, { x: w.left + w.width / 2 + dx, y: w.top + 14 + 30 });
 const placed = await rect(winSel(pid));
 await resize(BIG);
 const after = await rect(winSel(pid));
@@ -194,8 +198,8 @@ check('on a smaller screen it is still the left half', Math.abs(w.left - a.left)
 await resize(BIG);
 await closeAll();
 
-// A window on the default geometry.
-pid = await open('ui.imageviewer');
+// A window on the default geometry (the sandboxed page viewer sets no size; the portfolio page is a default file).
+pid = await open('ui.sandboxed-app', '/home/user1/index.html');
 const styleBefore = await page.evaluate((s) => document.querySelector(s).getAttribute('style') || '', winSel(pid));
 await resize(SMALL);
 const styleAfter = await page.evaluate((s) => document.querySelector(s).getAttribute('style') || '', winSel(pid));

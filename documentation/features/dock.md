@@ -49,7 +49,7 @@ The style's own settings (corner radius, opacity, icon size, …) sit next to Co
 | App | `"ui.terminal"` (a bare command name), or `{ "command": "ui.terminal", "window": true, "args"?: [...] }` | Shows the app's window, or opens one |
 | File | `{ "open": "/home/user1/notes.txt" }` | Opens it like a double-click in Files (`host.exec`, decisions.md D10) |
 | Command | `{ "cmd": "service('root', 'exec') ($args[0])", "args"?: [...] }` | Runs the DSL string; values only as `$args` (audit KRN-3) |
-| Call | `{ "command": "set-layout", "args"?: [...] }` (no `window`) | Calls the command |
+| Call | `{ "command": "set-appearance-mode", "args"?: [...] }` (no `window`) | Calls the command |
 | Divider | `{ "type": "divider" }` | A separator |
 
 Items may also have `id`, `title` and `icon` (a Material Symbols name). There are no submenus or groups.

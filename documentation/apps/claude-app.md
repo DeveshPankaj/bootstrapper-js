@@ -70,12 +70,27 @@ the app (browser) ──HTTP──▶ claude-bridge.mjs serve (127.0.0.1) ◀─
 ```
 
 - **Getting the script.** The key screen has two tabs, API key and Bridge. The Bridge tab and
-  Settings › Connection offer the script as a download. It's fetched from the deployed static copy,
+  Settings › Connection offer [wos-proxy.mjs](../features/wos-proxy.md) (the helper for every app,
+  Node.js 20; its `claude` commands are this bridge's) as a download, and a note offers
+  `claude-bridge.mjs` alone (Node.js 18). It's fetched from the deployed static copy,
   not the vfs, and isn't part of the installed app.
-- **Pairing.** The user asks their agent to run `node claude-bridge.mjs next`.
-  - The first run starts the bridge in the background and prints a pairing line,
-    `http://127.0.0.1:7823#wcb_…`. The user pastes it into the Bridge tab.
-  - The app checks it with `GET /v1/status`, then saves it in `~/.local/share/claude/bridge.json`.
+- **Pairing.** The Bridge tab has three steps.
+  1. **The user starts the bridge in a terminal**, where it runs until Ctrl+C. That's `node wos-proxy.mjs` (or
+     `node claude-bridge.mjs serve`), or on macOS and Linux the one-liner the app shows:
+     `curl -fsSL <site>/public/run.sh | bash -s -- <site> wos-proxy`. The one-liner fetches the script to `~/.cache/wos-tools/`
+     and runs it with `--origin <site>` (see [run.sh](../features/run-tools.md)).
+     - Nothing starts the bridge in the background, so nothing is left running after the agent is done.
+  2. **It prints a pairing line**, which the user pastes into the Bridge tab: wos-proxy's `http://127.0.0.1:7820#wos_…`
+     (the bridge is its `/claude` path) or `claude-bridge.mjs`'s `http://127.0.0.1:7823#wcb_…`.
+  3. **The user asks their agent** to run `node wos-proxy.mjs claude next` (or `node claude-bridge.mjs next`), or the
+     one-liner `curl … wos-proxy claude next`.
+     - The script's instructions name the command that runs it (`ME`: its full path when it isn't in the current folder),
+       so the agent's `reply` calls reach the same copy.
+     - If the bridge isn't running, `next` says how to start it and waits for it.
+  - If another app was paired with wos-proxy already, the Bridge tab comes filled with that line
+    (`~/.config/wos-proxy/pairing.json`); one Connect is enough. A wos line pasted here is shared the same way.
+  - The app checks it with `GET /v1/status`, then saves it in `~/.local/share/claude/bridge.json`
+    (`{url, token}`; for wos-proxy the url ends in `/claude`).
     `connection: "bridge"` goes in `settings.json`, so after a reload the app is back in bridge mode.
 - **A turn.**
   1. The app posts the chat to the bridge. Long-polling, it shows "Waiting for your agent to pick this
@@ -96,7 +111,7 @@ the app (browser) ──HTTP──▶ claude-bridge.mjs serve (127.0.0.1) ◀─
   says "Through the bridge · no API cost".
   - Replies arrive whole, not streamed, and have no thinking.
   - There are no web tools in this mode; the agent may use its own web search.
-- **Errors.** Nothing listening gives a notice that names `node claude-bridge.mjs start`, with Retry.
+- **Errors.** Nothing listening gives a notice that says to start wos-proxy in a terminal, with Retry.
   A wrong pairing code (401) gives "Pair again". Stop cancels the request on the bridge
   (`DELETE`), and a later `reply` to it is refused.
 
@@ -104,12 +119,12 @@ the app (browser) ──HTTP──▶ claude-bridge.mjs serve (127.0.0.1) ◀─
 
 | Command | What it does |
 |---|---|
-| `next [--timeout S] [--full]` | Wait for a message (540 s by default, exit 3 on timeout) and print it. Starts the bridge if needed. |
+| `next [--timeout S] [--full]` | Wait for a message (540 s by default, exit 3 on timeout) and print it. If the bridge isn't running, it says how to start it (with the instructions) and waits for it; it never starts it. |
 | `reply ID [TEXT]` | Answer: text, stdin, `--file PATH` or `--json 'REPLY'` (`-` for stdin), plus any number of `--tool NAME 'JSON'`. |
 | `show ID`, `tools [ID]` | The whole chat of a request; the app's tools with their parameters. |
-| `start`, `status`, `stop` | Run the bridge in the background (log in the temp folder), report, shut it down. |
-| `serve` | Run the bridge in the foreground. |
-| `agent` | The instructions for an agent (also printed by the first `next`). |
+| `status`, `stop` | Report; shut the bridge down (inside wos-proxy, `stop` leaves it running for the other apps). |
+| `serve` (also `start`) | Run the bridge in this terminal, until Ctrl+C. Inside wos-proxy it refuses: run `node wos-proxy.mjs`. |
+| `agent` | The instructions for an agent (also printed by `next` when the bridge isn't running). |
 
 Options: `--port` (else `WOS_BRIDGE_PORT`, else the saved port, else 7823), `--state` (else
 `WOS_BRIDGE_STATE`, else `~/.wos-claude-bridge.json`), `--new-code`, `--origin URL` (repeatable: only

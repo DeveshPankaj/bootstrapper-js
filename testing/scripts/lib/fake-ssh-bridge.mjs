@@ -13,8 +13,10 @@
 //   down.test  refuses the connection
 // Every host asks to confirm its key the first time (fingerprint SHA256:fake-<host>).
 // The WebSocket is written out here (RFC 6455, text frames only) so the test needs no package.
-import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
+// preview.open (sites through a machine, for the Web Browser): served at http://<id>.localhost:<port>,
+// passed on from here (no SSH) with the header x-fake-machine: <host>, and the framing headers removed.
+import { createServer, request as httpRequest } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
 
 const VERSION = '1.3.0';
@@ -106,6 +108,7 @@ function wsAccept(req, socket, onMessage, onClose) {
 }
 
 // ── One SSH session ──
+const fakePreviews = { tickets: new Map(), port: 0 };
 function session(conn, machine, login) {
   const root = posix.normalize(login.root || '/').replace(/(.)\/$/, '$1');
   const abs = (p) => posix.normalize(posix.join(root, String(p || '/'))).replace(/(.)\/+$/, '$1');
@@ -233,6 +236,15 @@ function session(conn, machine, login) {
     'metrics.history': (p) => { if (!machine.os.startsWith('Linux')) return []; growSamples(); return samples.filter((s) => s.t > (typeof p.since === 'number' ? p.since : 0)); },
     'metrics.top': (p) => machine.procs.slice(0, p.limit || 10),
     'proc.kill': (p) => { machine.procs = machine.procs.filter((x) => x.pid !== p.pid); return null; },
+    'preview.open': (p) => {
+      const u = new URL(String(p.url));
+      if (!/^https?:$/.test(u.protocol)) throw new Error('Only http:// and https:// addresses can be browsed');
+      const id = randomBytes(16).toString('hex');
+      fakePreviews.tickets.set(id, { target: u.origin, machine: machine.host });
+      return { id, url: `http://${id}.localhost:${fakePreviews.port}/`, target: u.origin, path: `${u.pathname}${u.search}${u.hash}` };
+    },
+    'preview.configure': (p) => { if (!fakePreviews.tickets.has(p.id)) throw new Error('This preview has expired'); return p.options || {}; },
+    'preview.close': (p) => { fakePreviews.tickets.delete(p.id); return null; },
   };
   const info = { hostname: machine.host.split('.')[0], os: machine.os, arch: 'x86_64', uptime: 86400 * 12, root, user: login.username, agent: 'ssh', pty: 'ssh', exec: null, via: 'ssh', address: `${login.username}@${machine.host}` };
   return {
@@ -250,7 +262,23 @@ export async function startFakeBridge({ port = 7199, version = VERSION } = {}) {
   const machines = { 'web.test': makeMachine('web.test'), 'mac.test': makeMachine('mac.test') };
   const logins = [];
   const sockets = new Set();
+  fakePreviews.port = port;
   const server = createServer((req, res) => {
+    const site = /^([a-f0-9]{32})\.localhost:\d+$/.exec(req.headers.host || '');
+    if (site) {
+      const t = fakePreviews.tickets.get(site[1]);
+      if (!t) { res.statusCode = 404; res.end('This preview has expired'); return; }
+      const up = httpRequest(t.target + req.url, { method: req.method, headers: { ...req.headers, host: new URL(t.target).host, 'x-fake-machine': t.machine } }, (r) => {
+        const headers = { ...r.headers };
+        delete headers['x-frame-options'];
+        delete headers['content-security-policy'];
+        res.writeHead(r.statusCode || 502, headers);
+        r.pipe(res);
+      });
+      up.on('error', () => { res.statusCode = 502; res.end('bad gateway'); });
+      req.pipe(up);
+      return;
+    }
     const origin = req.headers.origin || '*';
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');

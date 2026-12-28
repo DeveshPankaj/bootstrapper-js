@@ -48,6 +48,107 @@ const entrySource = (file, base) => {
   const url = new URL(rel.slice(1), base).toString()
   return url.startsWith(base) ? url : null
 }
+const formatBytes = (n) => {
+  if (!Number.isFinite(n)) return '—'
+  if (n < 1024) return `${n} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let v = n / 1024, i = 0
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
+  return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+}
+
+// Object Storage (platform.host.getObjectStorage()): the S3-style store in the browser's origin
+// private file system (OPFS), mounted at /mnt/objects. Separate from the vfs backend above.
+const ObjectStorageInfo = () => {
+  const objects = platform.host.getObjectStorage && platform.host.getObjectStorage()
+  const supported = !!(objects && objects.isSupported())
+  const [usage, setUsage] = React.useState(null)
+  const [estimate, setEstimate] = React.useState(null)
+  const [persisted, setPersisted] = React.useState(null)
+  const [error, setError] = React.useState('')
+  const nav = platform.window.navigator
+
+  React.useEffect(() => {
+    let live = true
+    const load = () => {
+      if (supported) objects.usage().then(u => { if (live) setUsage(u) }).catch(err => { if (live) setError(String(err && err.message || err)) })
+      if (nav.storage && nav.storage.estimate) nav.storage.estimate().then(e => { if (live) setEstimate(e) }).catch(() => {})
+      if (nav.storage && nav.storage.persisted) nav.storage.persisted().then(p => { if (live) setPersisted(p) }).catch(() => {})
+    }
+    load()
+    // Changes come in bursts (an upload, a folder move): count again a second after the last one.
+    let timer = null
+    const off = supported && objects.subscribe ? objects.subscribe(() => { clearTimeout(timer); timer = setTimeout(load, 1000) }) : null
+    return () => { live = false; clearTimeout(timer); if (off) off() }
+  }, [])
+
+  const askPersist = async () => {
+    try { setPersisted(await nav.storage.persist()) } catch (_) { setPersisted(false) }
+  }
+
+  const row = (title, value, subtitle) => (
+    <div className="settings-row" style={{alignItems: 'center'}}>
+      <div className="settings-row-text">
+        <div className="settings-row-title">{title}</div>
+        {subtitle ? <div className="settings-row-subtitle" style={{wordBreak: 'normal'}}>{subtitle}</div> : null}
+      </div>
+      <div data-status={title.toLowerCase().replace(/[^a-z]+/g, '-')} style={{color: 'var(--vs-text-2)', whiteSpace: 'nowrap'}}>{value}</div>
+    </div>
+  )
+
+  return (
+    <>
+      <h3 className="settings-section-title">Object Storage (OPFS)</h3>
+      <div className="settings-group">
+        <div className="settings-group-body">
+          {!supported ? row('Not available', 'No OPFS',
+            'This browser has no origin private file system with writable files, so Object Storage and /mnt/objects are off.') : (
+            <>
+              {row('Buckets', usage ? String(usage.buckets) : '…')}
+              {row('Objects', usage ? String(usage.objects) : '…')}
+              {row('Size', usage ? formatBytes(usage.bytes) : '…',
+                usage && Number.isFinite(usage.disk) ? `On disk: ${formatBytes(usage.disk)} (copies share their data)` : 'The objects\' sizes added up')}
+              <div className="settings-row" style={{alignItems: 'center'}}>
+                <div className="settings-row-text">
+                  <div className="settings-row-title">Browse</div>
+                  <div className="settings-row-subtitle">Every bucket is the folder <code>/mnt/objects/&lt;bucket&gt;</code>.</div>
+                </div>
+                <button className="settings-btn" data-action="open-objects" onClick={() => platform.host.openWindow('explorer', 'objects://')}>Open in Files</button>
+              </div>
+            </>
+          )}
+          {estimate && Number.isFinite(estimate.quota)
+            ? row('This site uses', `${formatBytes(estimate.usage)} of ${formatBytes(estimate.quota)}`,
+              'Everything this desktop stores in the browser: the vfs, Object Storage and caches. The quota is the browser\'s.')
+            : null}
+          {nav.storage && nav.storage.persist ? (
+            <div className="settings-row" style={{alignItems: 'center'}}>
+              <div className="settings-row-text">
+                <div className="settings-row-title">Persistent storage</div>
+                <div className="settings-row-subtitle" style={{wordBreak: 'normal'}}>
+                  {persisted
+                    ? 'The browser keeps this site\'s data when the disk runs low.'
+                    : 'Best effort: when the disk is nearly full the browser may clear this site\'s data (the vfs and Object Storage together). You can ask it to keep it; the browser decides.'}
+                </div>
+              </div>
+              {persisted
+                ? <div data-status="persisted" style={{color: 'var(--vs-text-2)'}}>On</div>
+                : <button className="settings-btn" data-action="persist" onClick={askPersist}>Ask to keep</button>}
+            </div>
+          ) : null}
+          {error ? row('Error', '', error) : null}
+        </div>
+      </div>
+      <p className="settings-hint">
+        Object Storage is for files too big for the vfs, which keeps every file in memory. Its data is in the
+        browser's origin private file system (OPFS), read from disk as it's used, and its index is the IndexedDB
+        database <code>wos-object-storage</code>. Both backends above share it, VFS Snapshot leaves it out, and
+        apps reach it through <code>platform.host.getObjectStorage()</code> or as files under <code>/mnt/objects</code>.
+      </p>
+    </>
+  )
+}
+
 const sha256Hex = async (buf) =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join('')
 
@@ -143,7 +244,7 @@ const StorageSettings = () => {
   return (
     <div className="settings-page">
       <h1 className="settings-page-title">Storage</h1>
-      <p className="settings-page-subtitle">Choose where the virtual filesystem is persisted. Switching reloads the desktop.</p>
+      <p className="settings-page-subtitle">Choose where the virtual filesystem is persisted (switching reloads the desktop), and see Object Storage, the store for big files.</p>
 
       <div className="settings-group">
         <div className="settings-group-body" style={{padding: '0.6rem 0.8rem', display: 'block'}}>
@@ -172,6 +273,8 @@ const StorageSettings = () => {
         switching here never asks. Each backend keeps its own
         separate copy of the filesystem &mdash; switching does not move or merge files between them.
       </p>
+
+      <ObjectStorageInfo />
 
       <h3 className="settings-section-title">Default Files</h3>
       <div className="settings-group">

@@ -116,6 +116,8 @@ try {
   await vfs.writeBytes(page, '/root-test.zip', makeZip([['etc/widgets/evil-zip.js', 'top.__pwnedZip = 3'], ['.initd.run', 'top.__pwnedZip = 4'], ['rootok-zip.txt', 'fine']]));
   await page.evaluate(() => window.platform.host.openWindow('explorer', '/'));
   fx = await findFrame(page, '.file-explorer .file-name:text-is("root-test.zip")');
+  // The last step's notification is still at the top right, over the window: a forced click there lands on it.
+  await page.evaluate(() => document.getElementById('__toast_container__')?.replaceChildren());
   await fileItem(fx, 'root-test.zip').click({ button: 'right', force: true });
   await clickMenu(page, 'Extract here');
   await sleep(600);

@@ -221,10 +221,14 @@ addEventListener('message', (e) => {
     check('the sidebar has Downloads', await f.locator('#nav-downloads', { hasText: 'Downloads' }).count() === 1);
     let sheet = f.locator('#dl-sheet');
     await f.locator('#dl-btn').click({ force: true });
-    const command = await sheet.locator('.code code').textContent().catch(() => '');
-    check('Download, not paired yet: the setup steps, the relay command with --origin', await sheet.getAttribute('data-view') === 'setup' && await sheet.isVisible() && command === `node ytdl-proxy.mjs --origin ${BASE}`, command);
+    const command = await sheet.locator('[data-command="node"] code').textContent().catch(() => '');
+    check('Download, not paired yet: the setup steps, the relay command with --origin', await sheet.getAttribute('data-view') === 'setup' && await sheet.isVisible() && command === `node wos-proxy.mjs --origin ${BASE}`, command);
+    const oneLiner = await sheet.locator('[data-command="one-liner"] code').textContent().catch(() => '');
+    check('…and the one-liner (run.sh fetches and runs the relay)', oneLiner === `curl -fsSL ${BASE}/public/run.sh | bash -s -- ${BASE} wos-proxy`, oneLiner);
     check('…and the button says the panel is open', await f.locator('#dl-btn[aria-expanded="true"]').count() === 1);
-    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), sheet.locator('[data-action="download-relay"]').click({ force: true })]);
+    const [helper] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), sheet.locator('[data-action="download-relay"]').click({ force: true })]);
+    check('the main download is wos-proxy.mjs, the same bytes', helper.suggestedFilename() === 'wos-proxy.mjs' && readFileSync(await helper.path()).equals(readFileSync('docs/public/downloads/wos-proxy/wos-proxy.mjs')), helper.suggestedFilename());
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), sheet.locator('[data-action="download-relay-single"]').click({ force: true })]);
     check('the relay downloads, the same bytes', dl.suggestedFilename() === 'ytdl-proxy.mjs' && readFileSync(await dl.path()).equals(readFileSync(SCRIPT)), dl.suggestedFilename());
     const pairing = sheet.locator('input[name="pairing"]');
     const connect = async (line) => { await pairing.fill(line); await sheet.locator('[data-action="connect"]').click({ force: true }); };
@@ -423,6 +427,65 @@ addEventListener('message', (e) => {
         return false;
     }, 15000));
     f = await appFrame();
+
+    // "Download all" on a playlist: one at a time, the nearest quality, skipping what's downloaded.
+    {
+        const B2 = 'aqz-KE-bpKQ', B3 = 'ZZ5LpwO-An4';
+        // Show in Files left a Files window on top, and forced clicks land on whatever is on top.
+        await page.evaluate(() => document.querySelectorAll('.window:not([data-name="ui.youtube-player"])').forEach((w) => w.remove()));
+        const picks = await f.evaluate(`(() => { const p = ${API}.test.pickChoice; const c = [{ id: 'v1080', kind: 'video', height: 1080 }, { id: 'v360', kind: 'video', height: 360 }, { id: 'v180', kind: 'video', height: 180 }, { id: 'audio', kind: 'audio' }, { id: 'mp3', kind: 'audio' }];
+            return [p(c, 'v1080'), p(c, 'v720'), p(c.slice(1), 'v120'), p(c, 'mp3'), p(c.slice(0, 3), 'audio')].map((x) => x && x.id); })()`);
+        check('the nearest quality: the tallest at or under, else the smallest; audio and MP3 as they are', JSON.stringify(picks) === JSON.stringify(['v1080', 'v360', 'v180', 'mp3', null]), JSON.stringify(picks));
+        await f.evaluate(({ url, B2, B3 }) => { const d = window.__youtubePlayerApp.downloads; d.setTestSource(B2, url); d.setTestSource(B3, url); }, { url: site.url, B2, B3 });
+        await f.locator('#new-list').click({ force: true });
+        await f.fill('.nav-input', 'Batch');
+        await f.press('.nav-input', 'Enter');
+        await f.evaluate((ids) => window.__youtubePlayerApp.addFromInput(ids.join(' ')), [VID, B2, GONE, B3]);
+        await f.locator('[data-action="download-all"]').click({ force: true });
+        const batchView = await until(async () => await sheet.getAttribute('data-view') === 'batch' && await sheet.isVisible());
+        const summary = await sheet.locator('[data-status="batch-summary"]').textContent().catch(() => '');
+        const startLabel = await sheet.locator('[data-action="download-all-start"]').textContent().catch(() => '');
+        check('Download all: the panel for the playlist, the one downloaded already counted', !!batchView && /^4 videos, 1 downloaded already\./.test(summary) && startLabel === 'Download 3 videos' && /Batch/.test(await sheet.locator('.sheet-head small').textContent()), { summary, startLabel });
+        await sheet.locator('[data-choice="v720"]').click({ force: true });
+        await page.screenshot({ path: `${OUT}/youtube-player-download-all.png` });
+        const before = await f.evaluate(`${API}.list().length`);
+        // How many of the batch's rows are past waiting, counted at every change.
+        await f.evaluate(([api, ids]) => {
+            const d = eval(api);
+            window.__mostAtOnce = 0;
+            d.subscribe(() => { window.__mostAtOnce = Math.max(window.__mostAtOnce, d.list().filter((r) => ids.includes(r.videoId) && (r.status === 'downloading' || r.status === 'processing' || r.step === 'lookup')).length); });
+        }, [API, [B2, GONE, B3]]);
+        await sheet.locator('[data-action="download-all-start"]').click({ force: true });
+        check('…starts: the panel closes, a row per video at once', !!await until(async () => !(await sheet.isVisible())) && await f.evaluate(`${API}.list().length`) === before + 3);
+        const batchRows = () => f.evaluate(([api, ids]) => eval(api).list().filter((d) => ids.includes(d.videoId) && d.when > Date.now() - 600000), [API, [B2, GONE, B3]]);
+        const finished = await until(async () => {
+            const rows = await batchRows();
+            return rows.length === 3 && rows.every((d) => !d.active) && rows;
+        }, 300000);
+        const by = (id) => (finished || []).find((d) => d.videoId === id) || {};
+        const most = await f.evaluate(() => window.__mostAtOnce);
+        check('…one at a time', most === 1, String(most));
+        check('…each saved in the nearest quality (360p for "Up to 720p")', by(B2).status === 'done' && by(B3).status === 'done' && by(B2).label === '360p' && by(B2).path && by(B2).path.startsWith(`${FOLDER}/`) && !!await vfsBytes(by(B3).path), JSON.stringify(finished));
+        check('…a video that can\'t be read fails on its own, the others go on', by(GONE).status === 'failed' && !!by(GONE).error, JSON.stringify(by(GONE)));
+        check('…the already downloaded one wasn\'t downloaded again', !(finished || []).some((d) => d.videoId === VID));
+        await f.locator('[data-action="download-all"]').click({ force: true });
+        await until(async () => await sheet.getAttribute('data-view') === 'batch');
+        const summary2 = await sheet.locator('[data-status="batch-summary"]').textContent();
+        check('…opened again: 3 downloaded, 1 left', /^4 videos, 3 downloaded already\./.test(summary2) && await sheet.locator('[data-action="download-all-start"]').textContent() === 'Download 1 video', summary2);
+        // Cancel all: rows still waiting never reach the engine.
+        await sheet.locator('[data-choice="mp3"]').click({ force: true });
+        await sheet.locator('input[name="skip-done"]').uncheck({ force: true });
+        const known = (await f.evaluate(`${API}.list()`)).map((d) => d.id);
+        await sheet.locator('[data-action="download-all-start"]').click({ force: true });
+        const mine = async () => (await f.evaluate(`${API}.list()`)).filter((d) => !known.includes(d.id));
+        await f.locator('#nav-downloads').click({ force: true });
+        await until(async () => (await f.locator('[data-action="cancel-all"]').count()) === 1, 10000);
+        await f.locator('[data-action="cancel-all"]').click({ force: true });
+        const cancelled = await until(async () => { const rows = await mine(); return rows.length === 4 && rows.every((d) => !d.active) && rows; }, 60000);
+        check('Cancel all: every row not finished by then is cancelled (the last ones were still waiting)', !!cancelled && cancelled.every((d) => d.status === 'cancelled' || d.status === 'done') && cancelled.slice(-2).every((d) => d.status === 'cancelled'), JSON.stringify(cancelled ? cancelled.map((d) => d.status) : (await f.evaluate(`${API}.list()`)).slice(0, 6).map((d) => [d.label, d.status, d.videoId])));
+        check('…and the Cancel all button goes', !!await until(async () => (await f.locator('[data-action="cancel-all"]').count()) === 0, 10000));
+        await f.evaluate(([api, ids]) => ids.forEach((id) => eval(api).remove(id)), [API, (await mine()).map((d) => d.id)]);
+    }
 
     // The solver sandbox.
     const two = await f.evaluate(`${API}.test.solve('console.log(1 + 1)')`);

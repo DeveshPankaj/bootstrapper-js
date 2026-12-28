@@ -894,6 +894,11 @@ describe('webrepl.js: a board over Wi-Fi', () => {
         expect(() => new W.WebReplPort({ host: 'esp.local', password: 'x', relay: 8267 })).toThrow(/local network/)
         expect(() => new W.WebReplPort({ host: '8.8.8.8', password: 'x', relay: 8267 })).toThrow(/local network/)
         expect(() => new W.WebReplPort({ host: '10.0.0.2', password: 'x', relay: 70000 })).toThrow(/relay's port/)
+        // wos-proxy: its relay under /relay, its pairing code as ?key=
+        const key = 'wos_' + 'k'.repeat(24)
+        expect(new W.WebReplPort({ host: '192.168.1.20', password: 'x', relay: { port: 7820, key } }).url).toBe(`ws://127.0.0.1:7820/relay/192.168.1.20:8266?key=${key}`)
+        expect(() => new W.WebReplPort({ host: '192.168.1.20', password: 'x', relay: { port: 7820, key: 'nope' } })).toThrow(/pairing code/)
+        expect(() => new W.WebReplPort({ host: '8.8.8.8', password: 'x', relay: { port: 7820, key } })).toThrow(/local network/)
         const p = new W.WebReplPort({ host: '10.0.0.2', password: 'x' })
         expect(p.getInfo()).toEqual({ webrepl: '10.0.0.2:8266' })
         expect(p.textFrames).toBe(true)

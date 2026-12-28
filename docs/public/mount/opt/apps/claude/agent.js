@@ -728,16 +728,23 @@ function titleFrom(text) {
 const BRIDGE_PROTOCOL = 1;
 const DEFAULT_BRIDGE_PORT = 7823;
 const BRIDGE_TOKEN = /^wcb_[A-Za-z0-9_-]{20,}$/;
+const WOS_TOKEN = /^wos_[A-Za-z0-9_-]{20,64}$/;
 
-// The pairing line the bridge prints, `http://127.0.0.1:7823#wcb_…`, as { url, token }. Only this
-// computer: the bridge listens on 127.0.0.1, and nothing else should get the chat.
+// The pairing line the bridge prints, as { url, token }. Only this computer: the bridge listens on
+// 127.0.0.1, and nothing else should get the chat. claude-bridge.mjs prints `http://127.0.0.1:7823#wcb_…`
+// (the bridge itself); wos-proxy prints `http://127.0.0.1:7820#wos_…`, whose bridge is under /claude
+// (saved with that path: { url: 'http://127.0.0.1:7820/claude', token, wos: true }).
 function parseBridgeLine(text) {
   const s = String(text || '').trim();
   const m = /^(https?:\/\/[^\s#]+)#(\S+)$/.exec(s);
-  if (!m) throw new Error('Paste the whole pairing line the bridge printed, like http://127.0.0.1:7823#wcb_….');
+  if (!m) throw new Error('Paste the whole pairing line the bridge printed, like http://127.0.0.1:7820#wos_….');
   let url;
   try { url = new URL(m[1]); } catch (_) { throw new Error('That address isn\'t valid.'); }
   if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname)) throw new Error('The bridge must be on this computer (http://127.0.0.1:…).');
+  if (WOS_TOKEN.test(m[2])) {
+    if (!['/', '/claude', '/claude/'].includes(url.pathname) || url.search || url.username || url.password) throw new Error('That address isn\'t wos-proxy\'s: it should be just http://127.0.0.1:<port>.');
+    return { url: `${url.origin}/claude`, token: m[2], wos: true };
+  }
   if (url.pathname !== '/' || url.search || url.username || url.password) throw new Error('That address isn\'t the bridge\'s: it should be just http://127.0.0.1:<port>.');
   if (!BRIDGE_TOKEN.test(m[2])) throw new Error('The pairing code (after #) doesn\'t look right.');
   return { url: url.origin, token: m[2] };

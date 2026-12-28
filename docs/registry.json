@@ -16,7 +16,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/file-explorer/main.js",
-          "sha256": "7641f3adb1a5f72109b8e43fe37bb06e2abb515d5b97084513e5637a507f4543"
+          "sha256": "ab169685ed2d751b8b2c9675eb9c49684c0847fe1d65831e9972a992a4af3011"
         }
       ],
       "main": "main.js"
@@ -34,7 +34,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/image-viewer/main.js",
-          "sha256": "030caeb1553ced1a69fd232b2e6ff814691381b47e389e57685ac32a3e32d8b2"
+          "sha256": "f44d051b21502712f7fc4c7decfa189f2a1314a3e9aa26268c22066f9cbf3d3f"
         }
       ],
       "main": "main.js"
@@ -70,7 +70,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/terminal/main.html",
-          "sha256": "f232cfbc1c63924dde8b90073ead3856083234be8a3866b17389cc9519ceacfa"
+          "sha256": "c43f157e30205a800e677201e732f149fa68298acbe2410d41a7ed0cdf3e0071"
         }
       ],
       "main": "main.html"
@@ -88,7 +88,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/settings/main.html",
-          "sha256": "bb5faaaf5a3e666ca998ea1629026be2675174dd430dbf91fd3e7a46296db758"
+          "sha256": "4b933dddfe444dfa2063d7ba9885d9fb1421ebbd6456cad39ef5cb91d53c95fa"
         }
       ],
       "main": "main.html"
@@ -124,7 +124,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/pkg-manager/main.js",
-          "sha256": "0140d130e4b89abbfcdaaa95cb6f6ffaf8684e59f75cc8d7003bb18958cca960"
+          "sha256": "515922ca8e6bad96f0782587494bfb98ba5cea535456da9daf82f5a12c5b1b92"
         },
         {
           "dest": "loader.js",
@@ -173,8 +173,8 @@
     {
       "id": "dev-utils",
       "name": "Dev Utils",
-      "description": "Developer tools in one window: JSON formatter and validator, Base64, URL encoding, JWT decoder, SHA hashes, UUIDs, timestamps, colors, and image and PDF helpers. Code editors by CodeMirror.",
-      "version": "2.0.0",
+      "description": "Developer tools in one window: JSON formatter and validator, text and file diff, Base64, URL encoding, JWT decoder, SHA hashes, UUIDs, timestamps, colors, and image and PDF helpers. Code editors by CodeMirror.",
+      "version": "2.1.0",
       "icon": "handyman",
       "category": "Dev",
       "author": "bootstrapper-js",
@@ -183,7 +183,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/dev-utils/main.js",
-          "sha256": "d1b9e09cbec799166f4cb25a5db0a31e950b2ea86dbd381cd84574ed377944a7"
+          "sha256": "77e2d791451805bae3fe2652b13c067593926e57b7478208404677e9b58bb3a1"
+        },
+        {
+          "dest": "diff.js",
+          "src": "/public/mount/opt/apps/dev-utils/diff.js",
+          "sha256": "928831416585b3d9188def6beb1bb844bf0b25cd68972130381d3c969c8d5985"
         }
       ],
       "main": "main.js"
@@ -289,24 +294,6 @@
           "dest": "main.js",
           "src": "/public/mount/opt/apps/mermaid-viewer/main.js",
           "sha256": "65cc7dba0906f4b9f71a8b25313e6b8f61725c69230e009cd6729f5339149475"
-        }
-      ],
-      "main": "main.js"
-    },
-    {
-      "id": "diff-viewer",
-      "name": "Diff Viewer",
-      "description": "Side-by-side file diff viewer for comparing any two VFS files.",
-      "version": "1.1.0",
-      "icon": "difference",
-      "category": "Dev",
-      "author": "bootstrapper-js",
-      "commandName": "ui.diff",
-      "files": [
-        {
-          "dest": "main.js",
-          "src": "/public/mount/opt/apps/diff-viewer/main.js",
-          "sha256": "4246893555a3991675edf688a848abc78c1b14039471cf54233cc5a25400f126"
         }
       ],
       "main": "main.js"
@@ -734,10 +721,28 @@
       "main": "main.js"
     },
     {
+      "id": "web-browser",
+      "name": "Web Browser",
+      "description": "Any web site in a window, with tabs. Sites are fetched by wos-proxy on this computer or by one of your machines in Remote Machines (each site at an address of its own, so sites that refuse to be framed work too), or framed directly.",
+      "version": "1.1.0",
+      "icon": "travel_explore",
+      "category": "Network",
+      "author": "bootstrapper-js",
+      "commandName": "ui.web-browser",
+      "files": [
+        {
+          "dest": "main.js",
+          "src": "/public/mount/opt/apps/web-browser/main.js",
+          "sha256": "a24266321054551900c25ef56d56cf78948aabb8b9e5be04955de6bab3131977"
+        }
+      ],
+      "main": "main.js"
+    },
+    {
       "id": "remote-machines",
       "name": "Remote Machines",
       "description": "Machines reached over SSH through the workspace-ssh bridge: saved connections, terminals on the machine or inside its LXD / Incus containers, a file browser that copies to and from Files, and a live monitor. Glass window, light and dark.",
-      "version": "2.1.0",
+      "version": "2.2.0",
       "icon": "lan",
       "category": "Network",
       "author": "bootstrapper-js",
@@ -751,7 +756,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/remote-machines/main.html",
-          "sha256": "1c610f1e1051b85a6775ad4212f707edfd59e214a4fc5ec1047792d56ee25e9d"
+          "sha256": "5f21d1e626a225f6bae6da09b145ca1c8aee72538f6a55a024653269fae4f03c"
         }
       ],
       "main": "main.js"
@@ -759,8 +764,8 @@
     {
       "id": "youtube-player",
       "name": "YouTube Player",
-      "description": "Watch YouTube links and build your own playlists (play all, shuffle, repeat, auto-advance, recently played), and download what you play: pick a quality (up to 4K, or the audio as m4a or MP3) and it lands in Files (Object Storage by default) or on this computer, and plays from there next time. yt-dlp and ffmpeg run in the browser; a tiny relay you run on this computer (ytdl-proxy.mjs, offered in the app) passes the requests to YouTube, and only to YouTube. Downloading needs Chrome or Edge 137+. Download only videos you have the right to keep.",
-      "version": "3.2.0",
+      "description": "Watch YouTube links and build your own playlists (play all, shuffle, repeat, auto-advance, recently played, or imported from a YouTube playlist link), and download what you play, or a whole playlist at once: pick a quality (up to 4K, or the audio as m4a or MP3) and it lands in Files (Object Storage by default) or on this computer, and plays from there next time. yt-dlp and ffmpeg run in the browser; a tiny relay you run on this computer (ytdl-proxy.mjs, offered in the app) passes the requests to YouTube, and only to YouTube. Downloading needs Chrome or Edge 137+. Download only videos you have the right to keep.",
+      "version": "3.3.0",
       "icon": "smart_display",
       "category": "Media",
       "author": "bootstrapper-js",
@@ -774,12 +779,12 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/youtube-player/main.html",
-          "sha256": "524b0f7cba9e25e6c387d370cfb92d3655f2affe1f00fc92ccfdf5592f09873a"
+          "sha256": "c8576f9c41699a97a8de622c563b81a292c5ced05ce63fb3289ffeb2e34c5ecf"
         },
         {
           "dest": "downloads.js",
           "src": "/public/mount/opt/apps/youtube-player/downloads.js",
-          "sha256": "148df7e8d68cf29de31bc6f450f2e6220e97ce5c8705b10733acd9407b2957e8"
+          "sha256": "4b95b970967819e83d1a5de157c5027dead2985351a2da36817b795f36f313f9"
         },
         {
           "dest": "sandbox.js",
@@ -1088,7 +1093,7 @@
       "id": "audio-player",
       "name": "Audio Player",
       "description": "Music player for audio files stored in the VFS. Supports MP3, WAV, OGG, FLAC, M4A, AAC, and Opus. Playlist, shuffle, repeat, and seek controls.",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "icon": "music_note",
       "category": "Media",
       "author": "bootstrapper-js",
@@ -1097,7 +1102,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/audio-player/main.js",
-          "sha256": "7bf60344507613e8395fbf86f287b8b8f3b886a97ae5729bad265c3062f391ec"
+          "sha256": "0537e7b514b403443a98c58eff5f47a22f6ea75afafbed20894f5dae202ba499"
         },
         {
           "dest": "player.html",
@@ -1157,7 +1162,7 @@
       "id": "claude",
       "name": "Claude",
       "description": "Chat with Claude using your own API key from the Claude Console (kept encrypted on this computer), or through a bridge, where an AI agent on your computer such as Claude Code answers instead. With Screen on, it can also see this tab, click things after you approve, and show you guiding overlays. Claude can read your files and folders, see the desktop and search the web; it writes files or opens apps only after you approve, and never changes system folders. Replies stream in with Markdown, code and citations.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "icon": "auto_awesome",
       "category": "AI",
       "author": "bootstrapper-js",
@@ -1166,12 +1171,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/claude/main.js",
-          "sha256": "715cefaefc549fb1fb9b4e7e594bc1da6b14e06ea9be1f684cf9706ffa94342c"
+          "sha256": "c7a70c6b9e4a8299ee4d7d38c172693f442e8c807366ac374cfaa728bfaf7bea"
         },
         {
           "dest": "agent.js",
           "src": "/public/mount/opt/apps/claude/agent.js",
-          "sha256": "460d0d0c148bde49080641aa1fc6a9ea9074792cb3e937c412b2beb9ee7bacb2"
+          "sha256": "1d0d6c66d72365a49642d8c658c73f958b571660dac2d0166f855cf08255c16b"
         },
         {
           "dest": "screen.js",
@@ -1208,7 +1213,7 @@
       "id": "esp-workbench",
       "name": "ESP Workbench",
       "description": "ESP32 boards over USB, from the browser, several at once in side-by-side panes: flash MicroPython in one click or your own firmware (.bin, an ESP-IDF build, an ESP Web Tools manifest), a serial console, and the board's MicroPython files beside a project folder. Radio: a spectrum and waterfall from an ESP32 running ESP-SDR or an RTL-SDR dongle, with Bluetooth LE, ADS-B and remote-control decoders and a Wireshark-style packet view (pcapng). Devices: what the air carries, as devices (phones, watches, headphones, thermometers, beacons, Wi-Fi networks), with makers, decoded readings and a warning for trackers that follow you; a board running MicroPython scans with its own radio. MicroPython examples to run as they are or start from: LEDs, buttons, sensors, Wi-Fi, a web server, a web file manager with a Python terminal for updates without USB, ESP-NOW, Bluetooth beacons, a Bluetooth keyboard and mouse on an OLED, a Mini OS with apps, deep sleep. MicroPython boards also connect over Wi-Fi (WebREPL): sync, run and the console without a cable. Needs Chrome or Edge on a computer (Web Serial, WebUSB).",
-      "version": "1.4.4",
+      "version": "1.5.0",
       "icon": "developer_board",
       "category": "Dev",
       "author": "bootstrapper-js",
@@ -1217,7 +1222,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/esp-workbench/main.js",
-          "sha256": "840bae2d1b2126ef17191d34b8d87aebd67a6386ae9a518d199e0d569dc1a907"
+          "sha256": "0c24e8202289f81781a21f27c58f01140d4579965f821d5007cad055899283a3"
         },
         {
           "dest": "ui-flash.js",
@@ -1332,12 +1337,12 @@
         {
           "dest": "webrepl.js",
           "src": "/public/mount/opt/apps/esp-workbench/webrepl.js",
-          "sha256": "fe7cfafe08082f0fe775400b5f9ef4a9f12d9e1bfac25ba20cb7cfc93a44d952"
+          "sha256": "5d978be36f2d113916df193f87c9661942257648cc7cbc32b6e573ab905587d5"
         },
         {
           "dest": "ui-webrepl.js",
           "src": "/public/mount/opt/apps/esp-workbench/ui-webrepl.js",
-          "sha256": "31a3f3c1ebb6b13ce36dd60b0bd090a38188b929b9210d3f38ff2e1ffb3b8387"
+          "sha256": "e5243a0d771669f50d06f4114cb750a2655169742f9710b6fc4362cdeb978d87"
         },
         {
           "dest": "examples/index.json",

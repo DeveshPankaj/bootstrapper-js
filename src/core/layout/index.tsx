@@ -1,7 +1,7 @@
 import { BehaviorSubject, debounceTime, filter } from 'rxjs'
 import { Command, FileDialogOptions, Platform } from '@shared/index'
 import { readJsonFile, writeJsonFile, ensureDir } from '@shared/fs-utils'
-import { LAYOUTS_PATH, LAYOUT_CONFIG_PATH, WM_CURRENT_PATH, WM_THEMES_DIR, WM_DEFAULT_THEME_PATH, WM_DIR, WIDGET_POSITIONS_PATH, WIDGETS_CONFIG_PATH } from '@shared/constants'
+import { WM_CURRENT_PATH, WM_THEMES_DIR, WM_DEFAULT_THEME_PATH, WM_DIR, WIDGET_POSITIONS_PATH, WIDGETS_CONFIG_PATH } from '@shared/constants'
 import { createRoot } from 'react-dom/client'
 import React from 'react'
 import { Taskbar } from './commands'
@@ -11,7 +11,6 @@ import { DESKTOP_CONTAINER_CLASS, WINDOWS_CONTAINER_CLASS, WindowManager, window
 import { getSystemModule, loadSystemModule } from '../../system/static-code'
 import { registerWindowIpcHandlers } from '../ipc'
 import type { IpcFramePolicy } from '../../kernel/ipc-bus'
-import { LayoutManager } from '../../system/layout-manager'
 import { DesktopManager } from '../../system/desktop-manager'
 import { FileType } from '../../shared/types'
 import { ListDirComponent } from './desktop-fallback'
@@ -38,63 +37,24 @@ const styles = platform.host.createCSSStyleSheet()
 // location: /etc/wm) so they can be edited either through Settings or by
 // directly editing the JSON files.
 
+// The desktop grid: the floating dock (the `.toolbar`) over the content area. It is the only
+// layout. The others (top header, left bar, bottom taskbar) and /etc/wm/layouts.json,
+// /etc/wm/config.json and `set-layout` were retired; the dock's own settings are Settings › Dock.
 type LayoutDef = {
-    id: string
-    name: string
     grid: {
         areas: string
         columns: string
         rows: string
     }
-    commands: {
-        slot: 'header' | 'left-nav' | 'right-nav' | 'footer' | 'toolbar'
-        vertical?: boolean
-        align?: 'start' | 'center' | 'end'
-    }
 }
 
-const DEFAULT_LAYOUTS: Array<LayoutDef> = [
-    {
-        id: 'default',
-        name: 'Floating Dock',
-        grid: {
-            areas: `"header header header" "left-nav content-area right-nav" "footer footer footer"`,
-            columns: 'auto 1fr auto',
-            rows: 'auto 1fr auto'
-        },
-        commands: { slot: 'toolbar', vertical: false, align: 'center' }
-    },
-    {
-        id: 'linux-top-header',
-        name: 'Linux Top Header',
-        grid: {
-            areas: `"header header header" "content-area content-area content-area"`,
-            columns: '1fr',
-            rows: 'auto 1fr'
-        },
-        commands: { slot: 'header', vertical: false, align: 'start' }
-    },
-    {
-        id: 'ubuntu-left-bar',
-        name: 'Ubuntu Left Bar',
-        grid: {
-            areas: `"left-nav content-area"`,
-            columns: 'auto 1fr',
-            rows: '1fr'
-        },
-        commands: { slot: 'left-nav', vertical: true, align: 'start' }
-    },
-    {
-        id: 'windows-bottom-bar',
-        name: 'Windows Bottom Taskbar',
-        grid: {
-            areas: `"content-area" "footer"`,
-            columns: '1fr',
-            rows: '1fr auto'
-        },
-        commands: { slot: 'footer', vertical: false, align: 'start' }
+const DESKTOP_LAYOUT: LayoutDef = {
+    grid: {
+        areas: `"header header header" "left-nav content-area right-nav" "footer footer footer"`,
+        columns: 'auto 1fr auto',
+        rows: 'auto 1fr auto'
     }
-]
+}
 
 type WmSettings = {
     appearance: {
@@ -244,27 +204,7 @@ const RETIRED_CONTEXT_MENU_ENTRIES: Array<{ title: string, cmd: string }> = [
     { title: 'VsCode (password:demo)', cmd: "service('root', 'exec') ('/home/user1/projects/VSCode.html');" },
 ]
 
-const readLayouts = (): Array<LayoutDef> => {
-    const parsed = readJsonFileLocal(LAYOUTS_PATH)
-    if (parsed && Array.isArray(parsed.layouts) && parsed.layouts.length) return parsed.layouts
-    return DEFAULT_LAYOUTS
-}
-
-const readCurrentLayoutId = (): string => {
-    const parsed = readJsonFileLocal(LAYOUT_CONFIG_PATH)
-    return parsed?.layout || 'default'
-}
-
-const writeCurrentLayoutId = (layoutId: string) => {
-    writeJsonFile(platform.host.getFS(), LAYOUT_CONFIG_PATH, { layout: layoutId }, true)
-}
-
-const layoutSubject = new BehaviorSubject<string>(readCurrentLayoutId())
-
-const getCurrentLayout = (): LayoutDef => {
-    const layouts = readLayouts()
-    return layouts.find(l => l.id === layoutSubject.getValue()) || layouts[0] || DEFAULT_LAYOUTS[0]
-}
+const getCurrentLayout = (): LayoutDef => DESKTOP_LAYOUT
 
 const wallpaperImageMimeTypes: Record<string, string> = {
     '.png': 'image/png',
@@ -525,7 +465,6 @@ preloadWindowManagerCode()
 
 // Init Ring 2 managers so they mirror the current system state
 try {
-    LayoutManager.getInstance().init(platform.host.getFS())
     if (userPrefWallpaper) DesktopManager.getInstance().setWallpaper(userPrefWallpaper)
 } catch (_) {}
 
@@ -581,21 +520,9 @@ platform.host.registerCommand('set-wallpapers-dir', (dir: string) => {
     platform.userPref.setWallpapersDir(dir);
 })
 
-const applyLayout = (layoutId: string) => {
-    writeCurrentLayoutId(layoutId)
-    layoutSubject.next(layoutId)
-    applyCss({wallpaper: platform.userPref.getWallpaper() || '/public/wp-11.jpg', grid: getCurrentLayout().grid})
-    // Sync Ring 2 LayoutManager
-    LayoutManager.getInstance().setLayout(layoutId, platform.host.getFS())
-}
-
-platform.register('set-layout', applyLayout)
-platform.host.registerCommand('set-layout', applyLayout)
-
 type DesktopEnvDef = {
     id: string
     name: string
-    layoutId: string
     themeId: string
     cssClass: string
     description: string
@@ -605,7 +532,6 @@ const DESKTOP_ENVS: DesktopEnvDef[] = [
     {
         id: 'macos',
         name: 'macOS',
-        layoutId: 'default',
         themeId: 'ocean',
         cssClass: 'de-macos',
         description: 'Floating dock, traffic light buttons, glassmorphism',
@@ -613,7 +539,6 @@ const DESKTOP_ENVS: DesktopEnvDef[] = [
     {
         id: 'windows',
         name: 'Windows 11',
-        layoutId: 'windows-bottom-bar',
         themeId: 'windows',
         cssClass: 'de-windows',
         description: 'Bottom taskbar, Fluent-style controls, Mica materials',
@@ -621,7 +546,6 @@ const DESKTOP_ENVS: DesktopEnvDef[] = [
     {
         id: 'linux',
         name: 'Linux (GNOME)',
-        layoutId: 'linux-top-header',
         themeId: 'linux',
         cssClass: 'de-linux',
         description: 'Top header bar, GNOME-style controls, dark theme',
@@ -689,7 +613,6 @@ const applyDesktopEnv = (envId: string) => {
     root.classList.add(de.cssClass)
 
     applyTheme(de.themeId)
-    applyLayout(de.layoutId)
 
     try {
         const fs = platform.host.getFS()
@@ -1223,37 +1146,13 @@ const LayoutShell = (props: {
     showFileActionsHandler: (file: FileType, event: React.MouseEvent<HTMLDivElement, MouseEvent>) => void
     contextMenuComponentRef: { current: any }
 }) => {
-    const [layoutId, setLayoutId] = React.useState(layoutSubject.getValue())
-
-    React.useEffect(() => {
-        const subscription = layoutSubject.subscribe(setLayoutId)
-        return () => subscription.unsubscribe()
-    }, [])
-
-    const layouts = readLayouts()
-    const currentLayout = layouts.find(l => l.id === layoutId) || layouts[0] || DEFAULT_LAYOUTS[0]
-    const { slot, vertical, align } = currentLayout.commands
-
-    // Only render slot containers that the active layout actually places in its
-    // grid-template-areas. Rendering an unused .header/.left-nav/.right-nav/.footer
-    // div would make it an unassigned grid item, which the browser auto-places into
+    // The grid's edge areas stay empty; the dock floats in the `.toolbar`. Keep a div for every
+    // area named in DESKTOP_LAYOUT and no other: an unassigned grid item is auto-placed into
     // extra implicit rows/columns and pushes the real content off-screen.
-    const usedAreas = new Set(currentLayout.grid.areas.match(/[\w-]+/g) ?? [])
-
-    const commands = <Taskbar onCommandClick={props.onCommandClick} vertical={vertical} align={align} />
-
     return (
         <>
-            {usedAreas.has('header') ? (
-                <div className="header">
-                    {slot === 'header' ? commands : null}
-                </div>
-            ) : null}
-            {usedAreas.has('left-nav') ? (
-                <div className="left-nav">
-                    {slot === 'left-nav' ? commands : null}
-                </div>
-            ) : null}
+            <div className="header"></div>
+            <div className="left-nav"></div>
             <div className="content-area" ref={props.contentRef} onContextMenu={props.onContextMenu}>
                 <div className={DESKTOP_CONTAINER_CLASS}>
                     <DesktopMount openFile={props.openFile} showFileActionsHandler={props.showFileActionsHandler} />
@@ -1261,21 +1160,11 @@ const LayoutShell = (props: {
                 <WidgetsPanel />
                 <div className={WINDOWS_CONTAINER_CLASS}></div>
             </div>
-            {usedAreas.has('right-nav') ? (
-                <div className="right-nav">
-                    {slot === 'right-nav' ? commands : null}
-                </div>
-            ) : null}
-            {usedAreas.has('footer') ? (
-                <div className="footer">
-                    {slot === 'footer' ? commands : null}
-                </div>
-            ) : null}
-            {slot === 'toolbar' ? (
-                <div className='toolbar'>
-                    {commands}
-                </div>
-            ) : null}
+            <div className="right-nav"></div>
+            <div className="footer"></div>
+            <div className='toolbar'>
+                <Taskbar onCommandClick={props.onCommandClick} vertical={false} align="center" />
+            </div>
             <div className='contextmenu' ref={props.contextMenuRef}>
                 <ContextMenu componentRef={obj => props.contextMenuComponentRef.current = obj} />
             </div>

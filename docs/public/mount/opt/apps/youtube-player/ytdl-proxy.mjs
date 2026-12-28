@@ -24,14 +24,14 @@ import net from 'node:net';
 import zlib from 'node:zlib';
 import { pipeline } from 'node:stream';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { readFileSync, writeFileSync, chmodSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '1.0.0';
+export const VERSION = '1.0.0';
 const PROTOCOL = 1;
-const DEFAULT_PORT = 7824;
+export const DEFAULT_PORT = 7824;
 const MAX_BODY = 2 * 1024 * 1024;   // request bodies (YouTube's API calls are a few KB)
 const MAX_INFLIGHT = 24;
 const TIMEOUT = 30e3;               // no answer, or no data, for this long ends a request
@@ -58,7 +58,7 @@ const DROP_RESPONSE = new Set(['connection', 'keep-alive', 'transfer-encoding', 
   'cross-origin-embedder-policy', 'origin-trial', 'alt-svc', 'accept-ch', 'strict-transport-security', 'p3p']);
 
 // ── Options ──────────────────────────────────────────────────────────────────
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -92,7 +92,7 @@ function fail(message, code = 1) {
   process.exit(code);
 }
 
-const HELP = `ytdl-proxy.mjs ${VERSION}: lets the web OS's YouTube Player download from YouTube.
+export const HELP = `ytdl-proxy.mjs ${VERSION}: lets the web OS's YouTube Player download from YouTube.
 
   node ytdl-proxy.mjs [options]     run it, then paste the pairing line it prints into the app
 
@@ -171,12 +171,14 @@ export function decodeHeaders(text) {
 }
 
 // ── Serve ────────────────────────────────────────────────────────────────────
-export function serve(opts, { onListening } = {}) {
-  const state = ensureState(opts);
+// The request handler, for serve() and for wos-proxy.mjs (which mounts it under /ytdl on its own
+// port, with its own pairing code). state: { port, token }: the port the Host header must name, and
+// the code the app must send.
+export function createHandler(opts, state) {
   const expected = Buffer.from(`Bearer ${state.token}`);
   let inflight = 0;
 
-  const server = http.createServer((req, res) => {
+  return (req, res) => {
     const origin = req.headers.origin;
     const cors = origin ? {
       'access-control-allow-origin': origin, vary: 'Origin',
@@ -289,21 +291,38 @@ export function serve(opts, { onListening } = {}) {
       up.end(body || undefined);
     });
     req.on('error', () => res.destroy());
+  };
+}
+
+// onError(error, state): the server couldn't start (e.g. the port is taken); without it, the process
+// ends. quiet: print no banner and leave Ctrl-C to the caller.
+export function serve(opts, { onListening, onError, quiet = false } = {}) {
+  const state = ensureState(opts);
+  const server = http.createServer(createHandler(opts, state));
+  server.on('error', (e) => {
+    if (onError) return onError(e, state);
+    return fail(e.code === 'EADDRINUSE' ? `Port ${state.port} is taken (the proxy is already running?). Try --port.` : e.message);
   });
-  server.on('error', (e) => fail(e.code === 'EADDRINUSE' ? `Port ${state.port} is taken (the proxy is already running?). Try --port.` : e.message));
   server.listen(state.port, '127.0.0.1', () => {
-    process.stdout.write(`ytdl-proxy ${VERSION} on 127.0.0.1:${state.port}\n`);
-    process.stdout.write('It reaches only YouTube\'s servers. yt-dlp and ffmpeg run in the browser.\n');
-    process.stdout.write(`\nPaste this line into the app:\n\n  http://127.0.0.1:${state.port}#${state.token}\n\n`);
+    if (!quiet) {
+      process.stdout.write(`ytdl-proxy ${VERSION} on 127.0.0.1:${state.port}\n`);
+      process.stdout.write('It reaches only YouTube\'s servers. yt-dlp and ffmpeg run in the browser.\n');
+      process.stdout.write(`\nPaste this line into the app:\n\n  http://127.0.0.1:${state.port}#${state.token}\n\n`);
+    }
     if (onListening) onListening(server, state);
   });
-  const stop = () => process.exit(0);
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  if (!quiet) {
+    const stop = () => process.exit(0);
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+  }
   return server;
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// Run as a script, not as part of wos-proxy.mjs (the one helper for every app, built from this file).
+const isMain = !globalThis.__WOS_PROXY__ && !!process.argv[1] && (() => {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch (_) { return false; }
+})();
 if (isMain) {
   const opts = parseArgs(process.argv.slice(2));
   if (opts._[0] === 'help') process.stdout.write(HELP);

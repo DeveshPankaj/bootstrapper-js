@@ -4,7 +4,7 @@ import * as constants from './constants'
 describe('constants', () => {
     it('all path constants are non-empty strings starting with /', () => {
         const pathConstants = [
-            'LAYOUTS_PATH', 'LAYOUT_CONFIG_PATH', 'WM_CURRENT_PATH',
+            'WM_CURRENT_PATH',
             'WM_THEMES_DIR', 'WM_DEFAULT_THEME_PATH', 'WM_DIR',
             'PROC_DIR', 'WINDOW_MANAGER_MODULE_PATH',
             'KEYBINDINGS_FILE', 'WIDGETS_DIR', 'WIDGET_POSITIONS_PATH',

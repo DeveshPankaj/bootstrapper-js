@@ -4,36 +4,20 @@
 
 ## Overview
 
-The layout system is a CSS Grid–based desktop shell. It supports multiple named layout presets (stored in the VFS) and switches between them reactively without remounting any components.
+The layout system is a CSS Grid–based desktop shell with one layout: the floating dock over the content area (`DESKTOP_LAYOUT` in `layout/index.tsx`). The dock itself is a sandboxed frame the layout puts over the desktop; its style, look and items are in Settings › Dock (see [dock](../features/dock.md)).
+
+There used to be four layouts (Floating Dock, a top header, a left bar and a bottom taskbar), chosen in Settings › Layout and stored in `/etc/wm/layouts.json` and `/etc/wm/config.json`, with a `set-layout` command. They were retired: the page, the two files and the command are gone, and copies of the files left in an older profile are not read.
 
 ## Grid areas
 
-Each layout defines a `grid-template-areas` string with up to five named areas:
+The grid's `grid-template-areas` names five areas:
 
 | Area | Role |
 |---|---|
-| `header` | Top taskbar |
-| `left-nav` | Left sidebar |
-| `right-nav` | Right sidebar |
-| `footer` | Bottom bar |
-| `content-area` | Window canvas — where app windows live |
+| `header`, `left-nav`, `right-nav`, `footer` | Empty edges of the grid |
+| `content-area` | Desktop icons, widgets and app windows |
 
-`LayoutShell` renders only the `<div>` elements for areas that actually appear in the active layout's `areas` string (computed via `usedAreas`). Rendering unused grid-area divs creates implicit tracks that overflow the grid — this is why `usedAreas` is always computed from the actual template string.
-
-## Layout config files
-
-All layout config is stored in the VFS under `/etc/wm/`:
-
-```
-/etc/wm/layouts.json    Array of LayoutDef objects — all available layout presets
-/etc/wm/config.json     { "layout": "<id>" } — which preset is currently active
-```
-
-If either file is missing or invalid, the code falls back to `DEFAULT_LAYOUTS` (defined inline in `layout/index.tsx`).
-
-## Switching layouts
-
-`layoutSubject` is an RxJS `BehaviorSubject<string>` that holds the active layout ID. Subscribing to it re-renders `LayoutShell` without unmounting. The `set-layout` command (registered as both a platform service and a host command) writes the new ID to `config.json` and pushes to the subject.
+`LayoutShell` renders a `<div>` for each of these and no others. A div for an area the template doesn't name would be an unassigned grid item, which the browser places in extra implicit tracks that overflow the grid.
 
 ## CSS Grid gotcha
 
@@ -53,8 +37,3 @@ Grid items default to `min-height: auto`, which lets content dictate track size 
 ## Wallpaper
 
 The wallpaper is a CSS `background-image` on `.layout-default`. Because the constructable stylesheet's `url()` requests are not intercepted by the service worker, wallpaper files are read directly from the VFS and converted to blob URLs rather than using `/(sw)/...` URLs.
-
-## Adding a layout preset
-
-1. Add an entry to `docs/public/mount/etc/wm/layouts.json` with `id`, `name`, and a valid `grid` object (`areas`, `columns`, `rows`).
-2. Reload — the Settings → Layout page lists all presets from that file.

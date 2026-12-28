@@ -47,7 +47,12 @@ function checkTarget(t) {
 
 // An HTTPS page can reach ws:// on this computer only; anything else needs the relay.
 const relayNeeded = (pageProtocol, host) => pageProtocol === 'https:' && !isLoopback(host);
-const urlFor = ({ host, port, relay }) => (relay ? `ws://127.0.0.1:${relay}/${host}:${port}` : `ws://${host}:${port}/`);
+// relay: webrepl-relay.mjs's port, or wos-proxy ({ port, key }: its relay is under /relay and wants its
+// pairing code as ?key=…, since a browser WebSocket can't send headers).
+const WOS_KEY = /^wos_[A-Za-z0-9_-]{20,64}$/;
+const urlFor = ({ host, port, relay }) => (relay && typeof relay === 'object'
+  ? `ws://127.0.0.1:${relay.port}/relay/${host}:${port}?key=${encodeURIComponent(relay.key)}`
+  : relay ? `ws://127.0.0.1:${relay}/${host}:${port}` : `ws://${host}:${port}/`);
 
 // WebREPL keeps at most 9 password characters (webrepl_setup asks for 4 to 9).
 function checkPassword(p) {
@@ -116,8 +121,10 @@ class WebReplPort {
     const t = checkTarget({ host, port });
     this.host = t.host; this.portNo = t.port;
     this.password = checkPassword(password);
-    this.relay = relay ? Number(relay) : 0;
-    if (this.relay && (!Number.isInteger(this.relay) || this.relay < 1 || this.relay > 65535)) throw new Error("The relay's port is a whole number from 1 to 65535.");
+    this.relay = relay && typeof relay === 'object' ? { port: Number(relay.port), key: String(relay.key || '') } : relay ? Number(relay) : 0;
+    const relayPort = typeof this.relay === 'object' ? this.relay.port : this.relay;
+    if (this.relay && (!Number.isInteger(relayPort) || relayPort < 1 || relayPort > 65535)) throw new Error("The relay's port is a whole number from 1 to 65535.");
+    if (typeof this.relay === 'object' && !WOS_KEY.test(this.relay.key)) throw new Error("wos-proxy's pairing code doesn't look right: paste the line it prints again.");
     if (this.relay && !isPrivate(this.host)) throw new Error('Through the relay, the address must be an IP address on your local network (192.168.…, 10.…, 172.16–31.…).');
     this.timeout = timeout;
     this.WS = WebSocketImpl;
@@ -157,6 +164,7 @@ class WebReplPort {
       };
       ws.onerror = () => {}; // close follows with the reason
       ws.onclose = () => finish(Object.assign(new Error(asked ? 'WebREPL closed the connection.'
+        : typeof this.relay === 'object' ? `wos-proxy on port ${this.relay.port} didn't connect to ${this.webrepl}. Is it running (with this pairing code), and is the board on?`
         : this.relay ? `The relay on port ${this.relay} didn't connect to ${this.webrepl}. Is webrepl-relay.mjs running, and is the board on?`
           : `No WebREPL at ${this.webrepl}: the board is off, on another network, busy, or someone else is connected (WebREPL takes one at a time).`), { code: asked ? 'closed' : 'unreachable' }));
     });

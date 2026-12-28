@@ -10,6 +10,7 @@
 // Spotlight's not-installed entry, pkg-manager "Open".
 //
 // Run: node testing/scripts/security/verify-files-dsl.mjs   (dev server on :8080)
+import { waitForFileDialog, cancelFileDialog } from '../lib/file-dialog.mjs';
 import {
   launch, installApp, bootReady, writeVfs, makeReporter, sleep, pollFor, installSpies, resetSpies, getSpies,
   installDialogs, findFrame, fileItem, clickMenu, menuTitles, closeMenu, closeAllWindows, vfs,
@@ -39,6 +40,7 @@ await context.route('**/registry.json', async (route) => {
 const page = await bootReady(context);
 // Markdown is a registry app now (the compiled viewer is gone): it's what "Open with › Markdown" checks.
 await installApp(page, 'markdown-reader');
+await installApp(page, 'dev-utils'); // Compare with… is Dev Utils' Diff
 const dialogs = installDialogs(page);
 const pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(String(e.stack || e.message).split('\n').slice(0, 4).join(' ⟵ ')));
@@ -102,7 +104,9 @@ try {
   let r = await menuAction('explorer', H1, 'Edit');
   check('explorer Edit: openWindow(ui.notepad, exact path)', same(r.open, ['ui.notepad', `${DIR}/${H1}`]), JSON.stringify(r.open));
   r = await menuAction('explorer', H2, 'Compare with…');
-  check('explorer Compare with…: openWindow(ui.diff, path, "")', same(r.open, ['ui.diff', `${DIR}/${H2}`, '']), JSON.stringify(r.open));
+  check("explorer Compare with…: openWindow(ui.dev-utils, 'diff', path)", same(r.open, ['ui.dev-utils', 'diff', `${DIR}/${H2}`]), JSON.stringify(r.open));
+  // Dev Utils asks for the other file in the system file dialog: cancel it, or it covers the next clicks.
+  if (await waitForFileDialog(page, 10000).catch(() => null)) await cancelFileDialog(page);
   r = await menuAction('explorer', HMD, 'Markdown');
   // markdown-reader then opens md-renderer.html itself, so the menu's call is the first one.
   check('explorer Open with › Markdown (group child): openWindow(ui.markdown, path)', same(r.first, ['ui.markdown', `${DIR}/${HMD}`]), JSON.stringify(r));

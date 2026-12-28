@@ -36,14 +36,35 @@ node bridge.mjs                                                  # http://localh
 node bridge.mjs --host 0.0.0.0 --origin https://you.github.io    # a bridge on another machine (prints a token)
 ```
 
-**Getting it:** the app offers it for download — on the first screen while no bridge answers, and in
+**Getting it:** the bridge is also in [wos-proxy](../features/wos-proxy.md), the helper for every app
+(127.0.0.1:7820, path `/ssh`, the same protocol). Its token is wos-proxy's pairing code. The app finds it
+through `~/.config/wos-proxy/pairing.json` when another app was paired (it tries `/ssh/health` first),
+or the user pastes the line wos-proxy prints (`http://127.0.0.1:7820#wos_…`) on the first screen
+(`data-field="wos-line"`) or as the address in *Bridge* settings. Pasting is the user choosing that
+bridge, so its origin counts as approved (NET-7); the line is shared with the other apps. A bridge found
+only through the shared file is confirmed once (the NET-7 question) at the first sign-in. A saved wos code
+follows the shared file's for the same address, so a new code pasted into another app reaches this one. Without
+`--origin`, wos-proxy's bridge takes localhost pages only. On macOS and Linux, the one-liner on the first screen,
+`curl -fsSL <site>/public/run.sh | bash -s -- <site> wos-proxy`, fetches it and runs it with
+`--origin <site>` (see [run.sh](../features/run-tools.md)); or download `wos-proxy.mjs` (its
+`manifest.json` gives version, size and SHA-256) and run `node wos-proxy.mjs [--origin <site>]`. Without
+`/public/downloads/wos-proxy/manifest.json` on the site, the box offers the bridge alone, as before
+(one-liner tool `ssh-bridge`). The app also offers the bridge alone for download (*Only the SSH bridge*,
+also what runs on another machine) — on the first screen while no bridge answers, and in
 *Bridge* settings: `bridge.mjs` (one self-contained file, Node.js 20+, `node bridge.mjs`) or
 `workspace-ssh-bridge.zip` (the same file with `start.sh` / `start.cmd` and a README), with the version
 and SHA-256 (click to copy). They are served with the site from `docs/public/downloads/remote-machines/`
 (not part of the VFS / `meta.json`, so they aren't fetched at boot), described by its `manifest.json`;
 when the running bridge is older than that version, the app marks it *update*. They are copies of
 ts-playground's build — to refresh: `node scripts/build-downloads.ts` there, then copy `bridge.mjs` (out
-of the zip) and the zip here and update the sizes and SHA-256 in the manifest.
+of the zip) and the zip here and update the sizes and SHA-256 in the manifest. The next build (or
+`node scripts/build-wos-proxy.mjs`) puts the new bridge into wos-proxy; it cuts `bridge.mjs` at
+`//#region bridge/main.ts` and stops with an error if that marker or `createSshBridge` is gone.
+
+**For the Web Browser:** the page registers `remote-machines.web` (`callable: false`), through which the
+[Web Browser](web-browser.md) lists the machines and opens a site through one (the bridge's `preview.open`, fetched over that
+machine's SSH connection, served at `http://<id>.localhost:<bridge port>`). It connects the machine if needed, with the usual
+sign-in, host-key and NET-7 rules; sign-ins stay here. It works while this window is open; the newest window serves it.
 
 *Bridge* (top left) sets its address and token, and **Test** shows whether it runs and whether it
 allows this site (`/health` → `originAllowed`). From an https site the bridge must be https too

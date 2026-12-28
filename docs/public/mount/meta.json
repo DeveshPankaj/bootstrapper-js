@@ -487,20 +487,6 @@
     "when": "boot"
   },
   {
-    "path": "/etc/wm/layouts.json",
-    "file": "/etc/wm/layouts.json",
-    "force_reload": false,
-    "sha256": "340e477f2316582f4a8096eb53b141f9d562bdf6f6bdcbb4843a391ce941c9be",
-    "when": "boot"
-  },
-  {
-    "path": "/etc/wm/config.json",
-    "file": "/etc/wm/config.json",
-    "force_reload": false,
-    "sha256": "1694c057b1570f2bc1802c7f6f24ab9b430fc88e5d6844a29345aec524ee6cfc",
-    "when": "boot"
-  },
-  {
     "path": "/etc/wm/themes/default.json",
     "file": "/etc/wm/themes/default.json",
     "force_reload": false,
@@ -598,13 +584,6 @@
     "when": "background"
   },
   {
-    "path": "/etc/settings/02-projects.js",
-    "file": "/etc/settings/02-projects.js",
-    "force_reload": true,
-    "sha256": "72500adda0a2db2871619913a619277ec7578fe4c8cccdc601d06b00b3815333",
-    "when": "background"
-  },
-  {
     "path": "/etc/settings/03-contact.js",
     "file": "/etc/settings/03-contact.js",
     "force_reload": true,
@@ -616,13 +595,6 @@
     "file": "/etc/settings/04-wallpapers.js",
     "force_reload": true,
     "sha256": "d724995068c227b48c2796f0086eac7715ac036c6833e3a5370ea64b1b556c4f",
-    "when": "background"
-  },
-  {
-    "path": "/etc/settings/05-layout.js",
-    "file": "/etc/settings/05-layout.js",
-    "force_reload": true,
-    "sha256": "43eadb29d3e4ccf7fe6cce971d01ae442f8dbc5c7bd783f3ce3fd8438d21652d",
     "when": "background"
   },
   {
@@ -643,7 +615,7 @@
     "path": "/etc/settings/08-storage.js",
     "file": "/etc/settings/08-storage.js",
     "force_reload": true,
-    "sha256": "aa32a0e2ab65853978fbbd790670a36c359958d4d8e6b81e42429877894cbcb1",
+    "sha256": "8244ec2d00b5efe15422be57342fe202c7337eb1185a146dd1ed095797a01465",
     "when": "background"
   },
   {
@@ -895,7 +867,7 @@
     "path": "/opt/apps/pkg-manager/main.js",
     "file": "/opt/apps/pkg-manager/main.js",
     "force_reload": true,
-    "sha256": "0140d130e4b89abbfcdaaa95cb6f6ffaf8684e59f75cc8d7003bb18958cca960",
+    "sha256": "515922ca8e6bad96f0782587494bfb98ba5cea535456da9daf82f5a12c5b1b92",
     "when": "boot"
   },
   {
@@ -930,7 +902,7 @@
     "path": "/opt/apps/terminal/main.html",
     "file": "/opt/apps/terminal/main.html",
     "force_reload": true,
-    "sha256": "f232cfbc1c63924dde8b90073ead3856083234be8a3866b17389cc9519ceacfa",
+    "sha256": "c43f157e30205a800e677201e732f149fa68298acbe2410d41a7ed0cdf3e0071",
     "when": "boot"
   },
   {
@@ -944,7 +916,7 @@
     "path": "/opt/apps/settings/main.html",
     "file": "/opt/apps/settings/main.html",
     "force_reload": true,
-    "sha256": "bb5faaaf5a3e666ca998ea1629026be2675174dd430dbf91fd3e7a46296db758",
+    "sha256": "4b933dddfe444dfa2063d7ba9885d9fb1421ebbd6456cad39ef5cb91d53c95fa",
     "when": "boot"
   },
   {
@@ -958,7 +930,7 @@
     "path": "/opt/apps/file-explorer/main.js",
     "file": "/opt/apps/file-explorer/main.js",
     "force_reload": true,
-    "sha256": "7641f3adb1a5f72109b8e43fe37bb06e2abb515d5b97084513e5637a507f4543",
+    "sha256": "ab169685ed2d751b8b2c9675eb9c49684c0847fe1d65831e9972a992a4af3011",
     "when": "boot"
   },
   {
@@ -972,7 +944,7 @@
     "path": "/opt/apps/image-viewer/main.js",
     "file": "/opt/apps/image-viewer/main.js",
     "force_reload": true,
-    "sha256": "030caeb1553ced1a69fd232b2e6ff814691381b47e389e57685ac32a3e32d8b2",
+    "sha256": "f44d051b21502712f7fc4c7decfa189f2a1314a3e9aa26268c22066f9cbf3d3f",
     "when": "boot"
   },
   {
@@ -1044,7 +1016,7 @@
     "path": "/opt/apps/audio-player/main.js",
     "file": "/opt/apps/audio-player/main.js",
     "force_reload": true,
-    "sha256": "7bf60344507613e8395fbf86f287b8b8f3b886a97ae5729bad265c3062f391ec",
+    "sha256": "0537e7b514b403443a98c58eff5f47a22f6ea75afafbed20894f5dae202ba499",
     "when": "background",
     "app": "audio-player"
   },
@@ -1052,7 +1024,7 @@
     "path": "/opt/apps/audio-player/app.json",
     "file": "/opt/apps/audio-player/app.json",
     "force_reload": true,
-    "sha256": "acecf64deb0c9972ace3f6e9af2849b877a958f4c8ac149e9fd2230dbe62c413",
+    "sha256": "ec8b8d3d08eb5afcf1870e480e459eef8a62f426e8173c439ebb244a8ca9890b",
     "when": "background",
     "app": "audio-player"
   },
@@ -1180,7 +1152,7 @@
     "path": "/etc/settings/21-architecture.js",
     "file": "/etc/settings/21-architecture.js",
     "force_reload": true,
-    "sha256": "1b9041c0362e4d00468929a84fd00ce163a0f5d66767ea02fc63cbeb33e1a7f8",
+    "sha256": "06f0bb3a6a21e09404908fc82a1bcd66a479760f2b4b3757a9ecda54035dfa5a",
     "when": "background"
   },
   {

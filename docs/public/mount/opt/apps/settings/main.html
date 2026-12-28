@@ -382,15 +382,17 @@
   // On every Settings open, scan the folder (sorted) and load any script
   // whose section isn't registered yet, so reopening Settings doesn't
   // re-run scripts loaded on a previous open. A script registers under its
-  // file name without `.js` (e.g. '05-layout'); that is how this check knows
+  // file name without `.js` (e.g. '06-window-manager'); that is how this check knows
   // it's loaded. (Registering a name again replaces the section, so a
   // mismatched name costs a re-run, never a duplicate entry.)
   const SETTINGS_SECTIONS_DIR = '/etc/settings'
   // Sections that were removed or merged into others. Their files are no longer
   // shipped, but a vfs from an older version may still hold them, so skip them:
   // 04b-desktop-env / 12-workspaces (empty stubs), 14-theme-builder (merged into
-  // 06-window-manager), 99-example (developer sample).
-  const RETIRED_SECTIONS = new Set(['04b-desktop-env', '12-workspaces', '14-theme-builder', '19-apps', '99-example'])
+  // 06-window-manager), 99-example (developer sample), 02-projects (a list of
+  // ~/projects), 05-layout (the desktop has one layout, the floating dock; the
+  // dock's own page is Dock).
+  const RETIRED_SECTIONS = new Set(['02-projects', '04b-desktop-env', '05-layout', '12-workspaces', '14-theme-builder', '19-apps', '99-example'])
 
   const getRegisteredSectionNames = () => {
     let names = []

@@ -41,8 +41,7 @@ const run = (...args) => {
   body.ownerDocument.defaultView.addEventListener('pagehide', () => appearanceSub?.unsubscribe());
 
   props.setWindowView(true);
-  const r = props.getBoundingClientRect();
-  props.setBoundingClientRect({ ...r, right: r.left + 620, bottom: r.top + 400 });
+  sizeWindow(props, 760, 480);
 
   // Wire drop at the app-shell level (body of this iframe, one level deep from the
   // explorer iframe). getData() works here; it fails inside player.html which is
@@ -93,3 +92,13 @@ platform.host.registerCommand('ui.audioplayer', run, {
   callable: true,
   fileExtensions: ['.mp3', '.wav', '.ogg', '.flac', '.m4a', '.aac', '.opus', '.mp4', '.mkv', '.webm'],
 });
+
+// The size this app opens at (the window manager's default, 700×420, is too small for it), kept on screen.
+function sizeWindow(props, width, height) {
+  try {
+    const r = props.getBoundingClientRect();
+    const vw = platform.window.innerWidth, vh = platform.window.innerHeight;
+    const w = Math.min(width, vw - 16), h = Math.min(height, vh - 16);
+    props.setBoundingClientRect({ left: Math.max(8, Math.min(r.left, vw - w - 8)), top: Math.max(8, Math.min(r.top, vh - h - 8)), width: w, height: h });
+  } catch (_) { /* keep the default size */ }
+}

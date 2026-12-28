@@ -436,7 +436,8 @@ const CSS = `
   --vs-on-strong: #1c1c1e;
   --vs-scroll: rgba(255, 255, 255, 0.22);
   --vs-dialog-bg: rgba(54, 54, 60, 0.88);
-  --vs-danger: #ff7a70;
+  --vs-danger: #ffaba4;
+  --vs-danger-fill: rgba(255, 69, 58, 0.22);
   --vs-success: #5ee28a;
   --vs-warning: #ffcc66;
   --vs-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -458,6 +459,7 @@ const CSS = `
   --vs-scroll: rgba(0, 0, 0, 0.22);
   --vs-dialog-bg: rgba(246, 246, 249, 0.92);
   --vs-danger: #d70015;
+  --vs-danger-fill: rgba(215, 0, 21, 0.08);
   --vs-success: #1f8a3b;
   --vs-warning: #a35200;
 }
@@ -658,7 +660,8 @@ html, body { background: transparent; }
   font-weight: 600;
 }
 .pkg-btn.primary:hover { filter: brightness(1.08); }
-.pkg-btn.danger { color: var(--vs-danger); }
+.pkg-btn.danger { color: var(--vs-danger); background: var(--vs-danger-fill); }
+.pkg-btn.danger:hover { background: var(--vs-danger-fill); filter: brightness(1.12); }
 
 /* Scroll content area */
 .pkg-scroll {
@@ -1529,6 +1532,13 @@ const run = (...args) => {
   const appearanceSub = platform.host.appearance$?.subscribe(a => docEl.setAttribute('data-appearance', a));
   win.addEventListener('pagehide', () => appearanceSub?.unsubscribe());
   props.setWindowView(true);
+  // A size for browsing (the window manager's default fits about one card), kept on screen.
+  try {
+    const r = props.getBoundingClientRect();
+    const vw = platform.window.innerWidth, vh = platform.window.innerHeight;
+    const width = Math.min(1040, vw - 16), height = Math.min(720, vh - 16);
+    props.setBoundingClientRect({ left: Math.max(8, Math.min(r.left, vw - width - 8)), top: Math.max(8, Math.min(r.top, vh - height - 8)), width, height });
+  } catch (_) { /* keep the default size */ }
   props.onDestroy(() => setTimeout(() => root.unmount(), 0));
 };
 

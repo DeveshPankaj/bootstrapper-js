@@ -104,16 +104,6 @@ const snakeSDK = await page.evaluate(async () => {
 });
 console.log('snake-lstm AppSDK:', JSON.stringify(snakeSDK));
 
-// ── 6. LayoutManager singleton initialised ────────────────────────────────────
-// We can only check via host since LayoutManager isn't exposed on window.
-// But we can call set-layout and see it doesn't throw.
-const layoutSwitchOk = await page.evaluate(() => {
-  try {
-    window.platform.host.callCommand('set-layout', 'linux-top-header');
-    window.platform.host.callCommand('set-layout', 'default');
-    return true;
-  } catch (_) { return false; }
-});
-console.log('Layout switch via Ring 2:', layoutSwitchOk ? 'OK' : 'ERROR');
+// ── 6. (LayoutManager and set-layout were retired: the desktop has one layout, the floating dock.)
 
 await browser.close();

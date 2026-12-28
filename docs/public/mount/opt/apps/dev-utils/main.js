@@ -1,10 +1,11 @@
-// Dev Utils: everyday developer tools in one window (JSON, Base64, URL, JWT, hashes, UUIDs,
+// Dev Utils: everyday developer tools in one window (JSON, Diff, Base64, URL, JWT, hashes, UUIDs,
 // timestamps, colors, and image / PDF helpers). A React app rendered into its window's
 // document. The text tools use CodeMirror 5, loaded into that document (see loadCodeMirror).
 const platform = window.platform;
 const React = platform.getService('React');
 const { createRoot } = platform.getService('ReactDOM');
 const { useState, useEffect, useRef, useMemo, useContext, createContext } = React;
+const APP_DIR = platform._appDir || '/opt/apps/dev-utils';
 
 // ── CodeMirror ───────────────────────────────────────────────────────────────
 // Exact versions with SRI (audit APP-11), the same build the Notebook uses. They're loaded
@@ -1027,9 +1028,209 @@ const JoinPdfTool = () => {
   );
 };
 
+// ── Diff ─────────────────────────────────────────────────────────────────────
+// The comparison is diff.js (Myers' line diff, word changes, unified patches), loaded once from this app's folder.
+let diffLib = null;
+const diffEngine = () => diffLib || (diffLib = platform.host.execString(platform.host.getFS().readFileSync(`${APP_DIR}/diff.js`, 'utf8'), `/(sw)${APP_DIR}/diff.js`, platform));
+const DIFF_FILE_MAX = 5e6;
+const DIFF_CONTEXT = 3;        // unchanged lines kept around a change when only changes are shown
+const DIFF_ROW_PAGE = 3000;    // rows drawn at a time
+const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+/** A vfs text file for the Diff tool: { text, name, path }. Async, so a file in Object Storage loads first. */
+async function readTextFile(path) {
+  const fsys = platform.host.getFS();
+  const st = await new Promise((ok, no) => fsys.stat(path, (e, s) => (e ? no(e) : ok(s))));
+  if (!st.isFile()) throw new Error(`${baseName(path)} is a folder.`);
+  if (st.size > DIFF_FILE_MAX) throw new Error(`${baseName(path)} is ${fmtBytes(st.size)}: Diff compares files up to 5 MB.`);
+  const text = await new Promise((ok, no) => fsys.readFile(path, 'utf8', (e, d) => (e ? no(e) : ok(d))));
+  if (text.includes('\u0000')) throw new Error(`${baseName(path)} looks like a binary file.`);
+  return { text, name: baseName(path), path };
+}
+const DIFF_SAMPLE_A = `function greet(name) {
+  const message = "Hello, " + name + "!";
+  console.log(message);
+  return message;
+}
+
+const users = ["Ada", "Linus", "Grace"];
+users.forEach(greet);
+`;
+const DIFF_SAMPLE_B = `function greet(name, greeting = "Hello") {
+  const message = \`\${greeting}, \${name}!\`;
+  console.log(message);
+  return message;
+}
+
+const users = ["Ada", "Linus", "Grace", "Margaret"];
+for (const user of users) greet(user, "Hi");
+`;
+/** A line's text, with the words that changed marked. */
+const DiffCode = ({ text, parts }) => (parts ? parts.map(([t, changed], k) => (changed ? <mark key={k}>{t}</mark> : t)) : text);
+
+const DiffTool = ({ init }) => {
+  const notify = useContext(ToastCtx);
+  const doc = useContext(DocCtx);
+  const scrollRef = useRef(null);
+  const rootRef = useRef(null);
+  const [left, setLeft] = useState({ text: '', name: '', path: '' });
+  const [right, setRight] = useState({ text: '', name: '', path: '' });
+  const [view, setView] = useState('split');
+  const [ignoreWs, setIgnoreWs] = useState(false);
+  const [ignoreCase, setIgnoreCase] = useState(false);
+  const [onlyChanges, setOnlyChanges] = useState(true);
+  const [showInputs, setShowInputs] = useState(true);
+  const [unfolded, setUnfolded] = useState(() => new Set());
+  const [limit, setLimit] = useState(DIFF_ROW_PAGE);
+  const [current, setCurrent] = useState(-1);
+  const a = useDebounced(left.text, 200), b = useDebounced(right.text, 200);
+  const res = useMemo(() => {
+    if (!a && !b) return null;
+    try { return diffEngine().compare(a, b, { ignoreWhitespace: ignoreWs, ignoreCase }); } catch (e) { console.warn('[dev-utils] diff:', e); return { error: String(e.message || e) }; }
+  }, [a, b, ignoreWs, ignoreCase]);
+  useEffect(() => { setUnfolded(new Set()); setLimit(DIFF_ROW_PAGE); setCurrent(-1); }, [res, view]);
+  const rows = useMemo(() => (!res || res.error ? [] : view === 'split' ? res.rows : diffEngine().unifiedRows(res.rows)), [res, view]);
+  // Where each change starts (row indexes), for Previous / Next.
+  const starts = useMemo(() => rows.reduce((acc, r, i) => { if (r.kind !== 'same' && (i === 0 || rows[i - 1].kind === 'same')) acc.push(i); return acc; }, []), [rows]);
+  // What's drawn: rows, with long unchanged runs folded into "N unchanged lines" (unless opened).
+  const items = useMemo(() => {
+    const out = [];
+    let i = 0;
+    while (i < rows.length) {
+      if (rows[i].kind !== 'same') { out.push(i++); continue; }
+      let e = i;
+      while (e < rows.length && rows[e].kind === 'same') e++;
+      const keepStart = i === 0 ? 0 : DIFF_CONTEXT, keepEnd = e === rows.length ? 0 : DIFF_CONTEXT;
+      if (onlyChanges && e - i > keepStart + keepEnd + 2 && !unfolded.has(i)) {
+        for (let k = i; k < i + keepStart; k++) out.push(k);
+        out.push({ fold: i, from: i + keepStart, count: e - i - keepStart - keepEnd });
+        for (let k = e - keepEnd; k < e; k++) out.push(k);
+      } else for (let k = i; k < e; k++) out.push(k);
+      i = e;
+    }
+    return out;
+  }, [rows, onlyChanges, unfolded]);
+  const patchText = useMemo(() => (res && !res.error ? diffEngine().patch(res, left.name || 'original', right.name || 'changed') : ''), [res, left.name, right.name]);
+  const digits = String(Math.max(res && res.linesA ? res.linesA.length : 0, res && res.linesB ? res.linesB.length : 0, 9)).length;
+
+  const open = async (side) => {
+    let p;
+    try { p = await platform.host.showFileDialog({ mode: 'open', title: side === 'a' ? 'Open the Original' : 'Open the Changed File', anchor: rootRef.current || undefined, confirmLabel: 'Compare' }); } catch (_) { p = null; }
+    if (!p) return false;
+    try { const f = await readTextFile(p); (side === 'a' ? setLeft : setRight)(f); return true; } catch (e) { notify(String(e.message || e)); return false; }
+  };
+  // Opened with files (Files › Compare with…): the original, then a pick of the other unless it came too.
+  useEffect(() => {
+    if (!init || !init.a) return;
+    (async () => {
+      try { setLeft(await readTextFile(init.a)); } catch (e) { notify(String(e.message || e)); return; }
+      if (init.b) { try { setRight(await readTextFile(init.b)); } catch (e) { notify(String(e.message || e)); } }
+      else await open('b');
+    })();
+  }, []);
+  // Previous / Next change, round the ends.
+  const go = (delta) => {
+    if (!starts.length) return;
+    let k = -1;
+    if (delta > 0) k = starts.findIndex((s) => s > current);
+    else for (let j = starts.length - 1; j >= 0 && k < 0; j--) if (starts[j] < current) k = j;
+    if (k < 0) k = delta > 0 ? 0 : starts.length - 1;
+    const row = starts[k];
+    setCurrent(row);
+    const at = items.indexOf(row);
+    if (at >= limit) setLimit(at + 200);
+    setTimeout(() => scrollRef.current?.querySelector(`[data-row="${row}"]`)?.scrollIntoView({ block: 'center' }), 0);
+  };
+  const swap = () => { const l = left; setLeft(right); setRight(l); };
+  const changeNo = current >= 0 ? starts.indexOf(current) + 1 : 0;
+
+  const side = (which) => {
+    const f = which === 'a' ? left : right, set = which === 'a' ? setLeft : setRight;
+    return (
+      <Pane title={which === 'a' ? 'Original' : 'Changed'}
+        badge={f.name ? <span className="dd-file" title={f.path}><Icon name="description" />{f.name}</span> : null}
+        actions={<>
+          <IconBtn icon="folder_open" title="Open a file…" data-action={`open-${which}`} onClick={() => open(which)} />
+          <IconBtn icon="backspace" title="Clear" disabled={!f.text} onClick={() => set({ text: '', name: '', path: '' })} />
+        </>}>
+        <CodeEditor value={f.text} onChange={(text) => set((x) => ({ ...x, text }))} lineNumbers wrap={false} label={which === 'a' ? 'Original text' : 'Changed text'}
+          placeholder={which === 'a' ? 'Paste the original text, or open a file' : 'Paste the changed text, or open a file'} />
+      </Pane>
+    );
+  };
+
+  const drawn = items.slice(0, limit);
+  const rowEl = (i) => {
+    const r = rows[i];
+    const cur = i === current ? ' current' : '';
+    if (view === 'split') {
+      return (
+        <div key={i} className={`dd-row ${r.kind}${cur}`} data-row={i}>
+          <span className="dd-num">{r.a >= 0 ? r.a + 1 : ''}</span>
+          <span className={cls('dd-code', r.a < 0 ? 'empty' : r.kind !== 'same' && 'del')}>{r.a >= 0 && <DiffCode text={res.linesA[r.a]} parts={r.partsA} />}</span>
+          <span className="dd-num b">{r.b >= 0 ? r.b + 1 : ''}</span>
+          <span className={cls('dd-code', r.b < 0 ? 'empty' : r.kind !== 'same' && 'add')}>{r.b >= 0 && <DiffCode text={res.linesB[r.b]} parts={r.partsB} />}</span>
+        </div>
+      );
+    }
+    return (
+      <div key={i} className={`dd-row u ${r.kind}${cur}`} data-row={i}>
+        <span className="dd-num">{r.a >= 0 ? r.a + 1 : ''}</span>
+        <span className="dd-num">{r.b >= 0 ? r.b + 1 : ''}</span>
+        <span className="dd-sign">{r.kind === 'del' ? '−' : r.kind === 'add' ? '+' : ''}</span>
+        <span className={cls('dd-code', r.kind === 'del' && 'del', r.kind === 'add' && 'add')}><DiffCode text={r.a >= 0 ? res.linesA[r.a] : res.linesB[r.b]} parts={r.parts} /></span>
+      </div>
+    );
+  };
+  const st = res && res.stats;
+  const badge = !res || res.error ? null : st.identical ? <Badge kind="ok">Same</Badge>
+    : <span className="dd-stat" data-status="diff-stats"><b className="add">+{st.added}</b><b className="del">−{st.removed}</b></span>;
+  const ignored = [ignoreWs && 'whitespace', ignoreCase && 'case'].filter(Boolean).join(' and ');
+  const foot = !res ? 'Paste or open two texts. They are compared as you type.'
+    : res.error ? <span className="du-err-text">{res.error}</span>
+    : <>
+      {st.identical ? `The texts are the same${ignored ? ` (ignoring ${ignored})` : ''}.` : `${plural(st.changes, 'change')} · ${plural(st.added, 'line')} added · ${plural(st.removed, 'line')} removed`}
+      {` · ${plural(res.linesA.length, 'line')} → ${plural(res.linesB.length, 'line')}`}
+      {res.eol.differs && ` · ${res.eol.a ? 'The changed text' : 'The original'} has no line break at the end`}
+      {res.approx && <span className="du-err-text"> · Too many differences to line up: the middle is shown as replaced.</span>}
+    </>;
+
+  return (
+    <div className="du-tool" ref={rootRef}>
+      <div className="du-bar">
+        <Seg value={view} onChange={setView} options={[['split', 'Side by Side'], ['unified', 'Unified']]} label="View" />
+        <Toggle checked={ignoreWs} onChange={setIgnoreWs}>Ignore whitespace</Toggle>
+        <Toggle checked={ignoreCase} onChange={setIgnoreCase}>Ignore case</Toggle>
+        <Toggle checked={onlyChanges} onChange={setOnlyChanges}>Only changes</Toggle>
+        <span className="du-spacer" />
+        {!left.text && !right.text && <Btn icon="auto_awesome" onClick={() => { setLeft({ text: DIFF_SAMPLE_A, name: '', path: '' }); setRight({ text: DIFF_SAMPLE_B, name: '', path: '' }); }}>Try a Sample</Btn>}
+        <IconBtn icon="swap_horiz" title="Swap sides" data-action="swap" disabled={!left.text && !right.text} onClick={swap} />
+        <Btn icon={showInputs ? 'unfold_less' : 'edit'} data-action="toggle-inputs" onClick={() => setShowInputs((v) => !v)}>{showInputs ? 'Hide Texts' : 'Edit Texts'}</Btn>
+      </div>
+      {showInputs && <div className="du-split h dd-inputs">{side('a')}{side('b')}</div>}
+      <Pane title="Differences" className="dd-result" badge={badge} foot={foot}
+        actions={<>
+          {starts.length > 0 && <span className="dd-pos">{changeNo ? `${changeNo} of ${starts.length}` : plural(starts.length, 'change')}</span>}
+          <IconBtn icon="keyboard_arrow_up" title="Previous change" data-action="prev-change" disabled={!starts.length} onClick={() => go(-1)} />
+          <IconBtn icon="keyboard_arrow_down" title="Next change" data-action="next-change" disabled={!starts.length} onClick={() => go(1)} />
+          <IconBtn icon="download" title="Download as a .patch" disabled={!patchText} onClick={() => download(doc, new Blob([patchText], { type: 'text/x-diff' }), `${(right.name || 'changes').replace(/\.[^.]*$/, '')}.patch`)} />
+          <CopyBtn text={patchText} title="Copy as a unified diff" />
+        </>}>
+        <div className={cls('dd-scroll', view === 'unified' && 'u')} ref={scrollRef} style={{ '--dd-num': `${digits + 2}ch` }} data-role="diff">
+          {!res && <div className="dd-empty"><Icon name="difference" size={34} /><b>Compare two texts</b><span>Paste them above, or open files from this computer's folders.</span></div>}
+          {res && !res.error && st.identical && onlyChanges && <div className="dd-empty"><Icon name="check_circle" size={34} /><b>No differences</b><span>Turn off Only changes to see the text.</span></div>}
+          {res && !res.error && !(st.identical && onlyChanges) && drawn.map((it) => (typeof it === 'number' ? rowEl(it)
+            : <button key={`f${it.fold}`} type="button" className="dd-fold" data-action="unfold" onClick={() => setUnfolded((s) => new Set(s).add(it.fold))}><Icon name="unfold_more" />{plural(it.count, 'unchanged line')}</button>))}
+          {items.length > limit && <button type="button" className="dd-fold" onClick={() => setLimit((l) => l + DIFF_ROW_PAGE)}><Icon name="expand_more" />Show {plural(Math.min(DIFF_ROW_PAGE, items.length - limit), 'more row')}</button>}
+        </div>
+      </Pane>
+    </div>
+  );
+};
+
 // ── App ──────────────────────────────────────────────────────────────────────
 const TOOLS = [
   { id: 'json', name: 'JSON', icon: 'data_object', group: 'Text', hue: 210, desc: 'Check, format, minify and sort JSON.', C: JsonTool },
+  { id: 'diff', name: 'Diff', icon: 'difference', group: 'Text', hue: 25, desc: 'Compare two texts or files line by line, with the words that changed.', C: DiffTool },
   { id: 'base64', name: 'Base64', icon: 'code', group: 'Text', hue: 265, desc: 'Encode text or a file as Base64, or decode it back.', C: Base64Tool },
   { id: 'url', name: 'URL Encode', icon: 'link', group: 'Text', hue: 190, desc: "Percent-encode or decode text, and see a URL's parts.", C: UrlTool },
   { id: 'jwt', name: 'JWT Decode', icon: 'token', group: 'Text', hue: 320, desc: "Read a JSON Web Token's header, payload and dates.", C: JwtTool },
@@ -1043,7 +1244,8 @@ const TOOLS = [
 ];
 let lastTool = 'json';
 
-const App = ({ doc }) => {
+const App = ({ doc, initial }) => {
+  if (initial) lastTool = initial.tool;
   const [active, setActive] = useState(lastTool);
   const [visited, setVisited] = useState(() => [lastTool]);
   const [query, setQuery] = useState('');
@@ -1086,7 +1288,7 @@ const App = ({ doc }) => {
               <div><h1>{tool.name}</h1><p>{tool.desc}</p></div>
             </header>
             {TOOLS.filter((t) => visited.includes(t.id)).map((t) => (
-              <div key={t.id} className="du-body" hidden={t.id !== active}><t.C /></div>
+              <div key={t.id} className="du-body" hidden={t.id !== active}><t.C init={initial && initial.tool === t.id ? initial : null} /></div>
             ))}
           </main>
           <div className={cls('du-toast', toast.show && 'show')} role="status" aria-live="polite">{toast.m}</div>
@@ -1434,12 +1636,56 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
   transition: opacity 0.2s var(--vs-ease), transform 0.2s var(--vs-ease), visibility 0s linear 0.2s;
 }
 .du-toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 0.2s var(--vs-ease), transform 0.2s var(--vs-ease); }
+/* Diff */
+.dd-inputs { flex: 0 0 36%; min-height: 170px; }
+.dd-inputs > .du-pane.grow { min-height: 0; }
+.dd-result { flex: 1 1 0; min-height: 190px; }
+.dd-file { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 220px; overflow: hidden; color: var(--vs-text-2); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.dd-file .ms { font-size: 15px; color: var(--vs-text-3); }
+.dd-stat { display: inline-flex; gap: 8px; font: 600 12px/1 var(--mono); }
+.dd-stat .add { color: var(--green); }
+.dd-stat .del { color: var(--red); }
+.dd-pos { color: var(--vs-text-3); font-size: 11.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dd-scroll { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; font: 12.5px/1.6 var(--mono); color: var(--vs-text); }
+.dd-row { display: grid; grid-template-columns: var(--dd-num) minmax(0, 1fr) var(--dd-num) minmax(0, 1fr); }
+.dd-row.u { grid-template-columns: var(--dd-num) var(--dd-num) 18px minmax(0, 1fr); }
+.dd-num { padding: 0 8px 0 4px; text-align: right; color: var(--vs-text-3); font-size: 11px; user-select: none; }
+.dd-num.b { border-left: 1px solid var(--vs-separator); }
+.dd-sign { text-align: center; color: var(--vs-text-3); user-select: none; }
+.dd-code { min-height: 1.6em; padding: 0 12px 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.dd-code.del, .dd-row.u.del > * { background: var(--dd-del); }
+.dd-code.add, .dd-row.u.add > * { background: var(--dd-add); }
+.dd-row.del .dd-sign { color: var(--red); }
+.dd-row.add .dd-sign { color: var(--green); }
+.dd-code.empty { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--vs-fill) 5px 6px); }
+.dd-code mark { border-radius: 3px; color: inherit; background: var(--dd-del-strong); }
+.dd-code.add mark, .dd-row.u.add mark { background: var(--dd-add-strong); }
+.dd-row.current > .dd-num { color: var(--vs-text); font-weight: 700; }
+.dd-row.current > .dd-num:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.dd-fold {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; height: 26px; margin: 2px 0; border: 0;
+  background: var(--vs-fill); color: var(--vs-text-3); font: 500 11.5px var(--vs-font); cursor: pointer;
+}
+.dd-fold .ms { font-size: 16px; }
+.dd-fold:hover { background: var(--vs-fill-2); color: var(--vs-text); }
+.dd-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 100%; min-height: 140px; color: var(--vs-text-3); font: 13px var(--vs-font); text-align: center; }
+.dd-empty b { color: var(--vs-text-2); font-weight: 600; }
+:root { --dd-del: rgba(255, 69, 58, 0.2); --dd-del-strong: rgba(255, 69, 58, 0.48); --dd-add: rgba(48, 209, 88, 0.18); --dd-add-strong: rgba(48, 209, 88, 0.45); }
+:root[data-appearance="light"] { --dd-del: rgba(215, 0, 21, 0.08); --dd-del-strong: rgba(215, 0, 21, 0.22); --dd-add: rgba(36, 138, 61, 0.09); --dd-add-strong: rgba(36, 138, 61, 0.26); }
 `;
 
 // ── Window ───────────────────────────────────────────────────────────────────
-const run = (body, props) => {
+// Arguments: ('diff', pathA, pathB?) opens the Diff tool on those files (Files › Compare with…; without
+// pathB it asks for the other file). Paths are values, read only as text.
+const initialOf = (tool, a, b) => {
+  if (tool !== 'diff' || typeof a !== 'string' || !a) return null;
+  const norm = (p) => { try { return typeof p === 'string' && p ? platform.host.pathPolicy.normalizePath(p) : ''; } catch (_) { return ''; } };
+  return norm(a) ? { tool: 'diff', a: norm(a), b: norm(b) } : null;
+};
+
+const run = (body, props, ...args) => {
   if (!body) {
-    platform.host.openWindow('ui.dev-utils');
+    platform.host.openWindow('ui.dev-utils', ...args);
     return;
   }
   const doc = body.ownerDocument;
@@ -1458,7 +1704,7 @@ const run = (body, props) => {
   container.style.cssText = 'height:100%;';
   body.appendChild(container);
   const root = createRoot(container);
-  root.render(<App doc={doc} />);
+  root.render(<App doc={doc} initial={initialOf(...args)} />);
   props.setWindowView(true);
   // Room for side-by-side editors.
   try {

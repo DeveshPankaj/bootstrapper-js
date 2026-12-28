@@ -4,15 +4,16 @@ const { execFileSync } = require("child_process");
 
 // Keeps the hashes in docs/public/mount/meta.json (boot-time vfs sync) and
 // docs/registry.json (App Manager install integrity) in step with the files they
-// describe, so a build can never ship stale ones. Runs before a build and before the
-// dev server's first compile.
+// describe, so a build can never ship stale ones. First it rebuilds the one helper script,
+// docs/public/downloads/wos-proxy/wos-proxy.mjs, from the apps' own (scripts/build-wos-proxy.mjs).
+// Runs before a build and before the dev server's first compile.
 class ManifestHashesPlugin {
   apply(compiler) {
     let done = false;
     const run = () => {
       if (done) return;
       done = true;
-      for (const script of ["scripts/gen-meta-manifest.mjs", "scripts/gen-registry-integrity.mjs"]) {
+      for (const script of ["scripts/build-wos-proxy.mjs", "scripts/gen-meta-manifest.mjs", "scripts/gen-registry-integrity.mjs"]) {
         execFileSync(process.execPath, [path.join(__dirname, script)], { stdio: "inherit" });
       }
     };

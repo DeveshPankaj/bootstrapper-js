@@ -1198,6 +1198,7 @@ const run = (...args) => {
 
   move({ right: 100, left: 100, top: 100, bottom: 100 })();
   props.setWindowView(true);
+  sizeWindow(props, 920, 580);
 };
 
 // Recursively searches for files/dirs whose name contains `query` (case-insensitive). It doesn't
@@ -2584,7 +2585,8 @@ const App = (props) => {
       actions.push({ id: 'download_file', title: 'Download', run: call('download-file', path) });
       actions.push({ id: 'delete_file', title: 'Delete', run: fsService('rm', path) });
       actions.push({ id: 'rename_file', title: 'Rename', run: call('rename', path) });
-      actions.push({ id: 'diff_file', title: 'Compare with…', run: openIn('ui.diff', path, '') });
+      // Compare with…: Dev Utils' Diff, which asks for the other file.
+      if (platform.host.getCommand('ui.dev-utils')) actions.push({ id: 'diff_file', title: 'Compare with…', run: openIn('ui.dev-utils', 'diff', path) });
       if (ctxExt === 'zip') actions.push({ id: 'zip_extract', title: 'Extract here', run: call('zip-extract', path) });
       actions.push({ id: 'zip_compress_file', title: 'Compress to ZIP', run: call('zip-compress', path) });
       actions.push({ id: 'div_clip', divider: true });
@@ -3327,3 +3329,13 @@ const { remove } = platform.host.registerCommand("explorer", run, {
 });
 
 // setTimeout(remove, 6000)
+
+// The size this app opens at (the window manager's default, 700×420, is too small for it), kept on screen.
+function sizeWindow(props, width, height) {
+  try {
+    const r = props.getBoundingClientRect();
+    const vw = platform.window.innerWidth, vh = platform.window.innerHeight;
+    const w = Math.min(width, vw - 16), h = Math.min(height, vh - 16);
+    props.setBoundingClientRect({ left: Math.max(8, Math.min(r.left, vw - w - 8)), top: Math.max(8, Math.min(r.top, vh - h - 8)), width: w, height: h });
+  } catch (_) { /* keep the default size */ }
+}

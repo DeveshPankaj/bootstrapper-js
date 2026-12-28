@@ -3,7 +3,7 @@ import { launch, bootReady, sleep, openApp, findFrame } from './verify-viewers-l
 const browser = await launch();
 const page = await bootReady(await browser.newContext());
 await openApp(page, 'ui.settings');
-const f = await findFrame(page, { selector: '.settings-nav-item', text: 'Projects', timeout: 30000 });
+const f = await findFrame(page, { selector: '.settings-nav-item', text: 'Managers', timeout: 30000 });
 console.log('nav:', JSON.stringify(await f.evaluate(() => [...document.querySelectorAll('.settings-nav-item')].map((e) => e.textContent))));
 await f.locator('.settings-nav-item', { hasText: 'Managers' }).first().click({ force: true });
 await sleep(1500);

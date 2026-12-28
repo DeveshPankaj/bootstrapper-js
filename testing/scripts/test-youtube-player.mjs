@@ -9,7 +9,8 @@
 //   - titles come from oEmbed and from the player.
 // YouTube itself is never contacted: the embed, oEmbed and thumbnails are routed to fakes.
 // The fake player speaks the embed API's postMessage protocol (listening → onReady,
-// infoDelivery; commands are recorded).
+// infoDelivery; commands are recorded). For an imported playlist (list=PLimp…) the fake lists its videos the way
+// YouTube's player does (initialDelivery's info.playlist); list=PLgone… answers error 150 as for a missing one.
 // Screenshots: testing/screenshots/glass-ui/youtube-player-{dark,light}.png
 // Usage: BASE_URL=http://localhost:8090 node testing/scripts/test-youtube-player.mjs
 //        (a static server of docs/: node testing/scripts/perf/static-server.mjs 8090)
@@ -43,11 +44,20 @@ const [A, B, C] = ['M7lc1UVf-VE', 'jNQXAC9IVRw', 'kJQP7kiw5Fk'];
 const FAKE_PLAYER = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;height:100vh;display:grid;place-items:center;background:linear-gradient(135deg,#1d1d28,#3a1f2b);color:#fff;font:600 18px system-ui">
 <div id="t"></div><script>
 const id = location.pathname.split('/').pop();
+const list = new URLSearchParams(location.search).get('list') || '';
 document.getElementById('t').textContent = '▶ ' + id;
 window.__cmds = [];
 addEventListener('message', (e) => {
   let m; try { m = JSON.parse(e.data); } catch (_) { return; }
-  if (m.event === 'listening' && !window.__ready) {
+  if (m.event === 'listening' && !window.__ready && list.startsWith('PLgone')) {
+    window.__ready = true;
+    parent.postMessage(JSON.stringify({ event: 'initialDelivery', info: { playerState: -1, playlist: null } }), '*');
+    parent.postMessage(JSON.stringify({ event: 'onError', info: 150 }), '*');
+  } else if (m.event === 'listening' && !window.__ready && list.startsWith('PLimp')) {
+    window.__ready = true;
+    parent.postMessage(JSON.stringify({ event: 'initialDelivery', info: { playerState: -1, playlistId: list, playlistIndex: 0, playlist: /*IDS*/[] } }), '*');
+    parent.postMessage(JSON.stringify({ event: 'onReady', info: null }), '*');
+  } else if (m.event === 'listening' && !window.__ready) {
     window.__ready = true;
     parent.postMessage(JSON.stringify({ event: 'onReady', info: null }), '*');
     parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { playerState: 1, videoData: { video_id: id, title: 'Title ' + id, author: 'Channel' } } }), '*');
@@ -58,9 +68,21 @@ const THUMB = (id) => `<svg xmlns="http://www.w3.org/2000/svg" width="320" heigh
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
-await context.route('https://www.youtube-nocookie.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: FAKE_PLAYER }));
+let importIds = [];   // what the fake player lists for a PLimp… playlist
+const readerLoads = [];
+await context.route('https://www.youtube-nocookie.com/**', (route) => {
+    const u = new URL(route.request().url());
+    if (u.pathname === '/embed/videoseries' && /^PLimp/.test(u.searchParams.get('list') || '')) readerLoads.push({ autoplay: u.searchParams.get('autoplay'), mute: u.searchParams.get('mute'), api: u.searchParams.get('enablejsapi'), from: u.searchParams.get('origin') });
+    route.fulfill({ status: 200, contentType: 'text/html', body: FAKE_PLAYER.replace('/*IDS*/[]', JSON.stringify(importIds)) });
+});
 await context.route('https://www.youtube.com/oembed**', (route) => {
-    const id = new URL(new URL(route.request().url()).searchParams.get('url')).searchParams.get('v');
+    const target = new URL(new URL(route.request().url()).searchParams.get('url'));
+    const list = target.searchParams.get('list');
+    if (list && target.pathname === '/playlist') {
+        if (!list.startsWith('PLimp')) return route.fulfill({ status: 404, body: 'Not Found' });
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ title: 'Imported mix', author_name: 'Channel' }) });
+    }
+    const id = target.searchParams.get('v');
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ title: `Title ${id}`, author_name: 'Channel' }) });
 });
 await context.route('https://noembed.com/**', (route) => route.fulfill({ status: 404, body: '' }));
@@ -245,6 +267,53 @@ try {
     lib = await vfsJSON(`${DATA}/playlists.json`);
     const mine = lib.playlists.find(p => p.name === 'My playlist').videos.map(v => v.id);
     check('dragging a recent video onto a playlist adds it', mine.includes(VIDEO_ID) && mine.length === 3, mine);
+
+    // ── Importing a YouTube playlist ──
+    {
+        const D = 'aqz-KE-bpKQ';
+        importIds = [A, B, A, 'not an id', C];
+        const playingBefore = await app().evaluate(() => document.getElementById('video-frame').src);
+        await app().click('#import-list', { force: true });
+        check('the link button opens a field for a playlist link', await app().locator('input[name="import-link"]').count() === 1);
+        await app().fill('input[name="import-link"]', 'https://www.youtube.com/playlist?list=PLimport0001');
+        await app().press('input[name="import-link"]', 'Enter');
+        const imported = await until(async () => { const l = await vfsJSON(`${DATA}/playlists.json`); return l && l.playlists.find(p => p.source === 'PLimport0001'); }, 15000);
+        const st = await app().evaluate(() => ({ msg: document.getElementById('msg-row').textContent, active: document.querySelector('.nav.active .name')?.textContent, readers: document.querySelectorAll('.list-reader').length, frame: document.getElementById('video-frame').src }));
+        check('Import: a new playlist named after the YouTube playlist, its videos in order, deduped', imported && imported.name === 'Imported mix' && JSON.stringify(imported.videos.map(v => v.id)) === JSON.stringify([A, B, C]) && st.active === 'Imported mix', { imported, st });
+        check('…says what it added', /Added 3 videos from “Imported mix” to “Imported mix”/.test(st.msg), st.msg);
+        check('…read through the nocookie player, off screen, never played, then removed', readerLoads.length === 1 && readerLoads[0].autoplay === '0' && readerLoads[0].mute === '1' && readerLoads[0].api === '1' && readerLoads[0].from === new URL(BASE).origin && st.readers === 0 && st.frame === playingBefore, { readerLoads, st });
+        check('…with the videos\' titles', !!await until(async () => { const l = await vfsJSON(`${DATA}/playlists.json`); const p = l.playlists.find(x => x.source === 'PLimport0001'); return p.videos.every(v => v.title === `Title ${v.id}`); }, 8000));
+
+        importIds = [A, B, C, D];
+        await app().click('[data-action="update-from-youtube"]', { force: true });
+        const updated = await until(async () => { const l = await vfsJSON(`${DATA}/playlists.json`); const p = l.playlists.find(x => x.source === 'PLimport0001'); return p.videos.length === 4 ? p : null; }, 15000);
+        const msg2 = await app().evaluate(() => document.getElementById('msg-row').textContent);
+        check('Update from YouTube adds the new videos only', !!updated && updated.videos[3].id === D && /Added 1 video .*\(3 already there\)/.test(msg2), { updated: updated && updated.videos.map(v => v.id), msg2 });
+
+        await app().evaluate((link) => window.__youtubePlayerApp.importFromLink(link), `https://www.youtube.com/watch?v=${A}&list=PLimport0001`);
+        let l = await vfsJSON(`${DATA}/playlists.json`);
+        check('importing it again (a watch link with list=) goes into the same playlist', l.playlists.filter(p => p.source === 'PLimport0001').length === 1 && l.playlists.filter(p => p.name.startsWith('Imported mix')).length === 1);
+
+        const focusId = l.playlists.find(p => p.name === 'Focus').id;
+        const focusBefore = l.playlists.find(p => p.id === focusId).videos.map(v => v.id);
+        await app().evaluate((id) => window.__youtubePlayerApp.select(id), focusId);
+        await app().evaluate(() => window.__youtubePlayerApp.addFromInput('https://www.youtube.com/playlist?list=PLimport0002'));
+        l = await vfsJSON(`${DATA}/playlists.json`);
+        const focusIds = l.playlists.find(p => p.id === focusId).videos.map(v => v.id);
+        const head = await app().evaluate(() => ({ text: document.getElementById('head-actions')?.textContent ?? null, update: !!document.querySelector('[data-action="update-from-youtube"]'), all: !!document.querySelector('[data-action="download-all"]') }));
+        check('a playlist of your own: Download all, no Update from YouTube, nothing stray in the header', head.all && !head.update && head.text !== null && !/null|undefined/.test(head.text), head);
+        check('Add with a playlist link adds its videos to the playlist on screen', JSON.stringify(focusIds) === JSON.stringify([...focusBefore, D]) && !l.playlists.some(p => p.source === 'PLimport0002'), focusIds);
+
+        const count = l.playlists.length;
+        await app().evaluate(() => window.__youtubePlayerApp.importFromLink('https://www.youtube.com/playlist?list=PLgone00001'));
+        const err = await app().evaluate(() => document.getElementById('error-row').textContent);
+        check('a playlist that isn\'t there: says so, adds nothing', /private, empty or doesn't exist/.test(err) && (await vfsJSON(`${DATA}/playlists.json`)).playlists.length === count, err);
+        await app().evaluate((link) => window.__youtubePlayerApp.importFromLink(link), `https://youtu.be/${A}`);
+        const err2 = await app().evaluate(() => document.getElementById('error-row').textContent);
+        check('a link without a playlist: says so', /no playlist in it/.test(err2), err2);
+        // Put Focus back as the later checks expect it.
+        await app().evaluate(({ id, keep }) => { const p = window.__youtubePlayerApp.getPlaylists().find(x => x.id === id); p.videos = p.videos.filter(v => keep.includes(v.id)); }, { id: focusId, keep: [A, B, C] });
+    }
 
     await app().evaluate((id) => window.__youtubePlayerApp.select(id), lib.playlists.find(p => p.name === 'Focus').id);
     await setMode('light');

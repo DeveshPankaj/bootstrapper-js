@@ -37,10 +37,39 @@ const CHATS_DIR = `${DATA_DIR}/chats`;
 const INDEX_PATH = `${CHATS_DIR}/index.json`;
 const SETTINGS_PATH = `${DATA_DIR}/settings.json`;
 const BRIDGE_PATH = `${DATA_DIR}/bridge.json`;
+// wos-proxy's pairing, shared by the apps that use it (YouTube Player, Claude, ESP Workbench, Remote
+// Machines; each has a copy of these lines): the line http://127.0.0.1:7820#wos_… pasted into one is
+// saved here, and the others use it from there. Only this computer, only a wos_ code.
+const WOS_PAIRING_PATH = '/home/user1/.config/wos-proxy/pairing.json';
+function parseWosLine(text) {
+  const m = /^\s*http:\/\/(?:127\.0\.0\.1|localhost):(\d{1,5})\/?#(wos_[A-Za-z0-9_-]{20,64})\s*$/.exec(String(text || ''));
+  const port = m ? Number(m[1]) : 0;
+  return port >= 1 && port <= 65535 ? { url: `http://127.0.0.1:${port}`, token: m[2] } : null;
+}
+function readWosPairing(fsys) {
+  try { const j = JSON.parse(fsys.readFileSync(WOS_PAIRING_PATH, 'utf8')); return j && parseWosLine(`${j.url}#${j.token}`); } catch (_) { return null; }
+}
+function saveWosPairing(fsys, p) {
+  try {
+    let dir = '';
+    for (const part of ['home', 'user1', '.config', 'wos-proxy']) { dir += `/${part}`; if (!fsys.existsSync(dir)) fsys.mkdirSync(dir); }
+    fsys.writeFileSync(WOS_PAIRING_PATH, JSON.stringify({ url: p.url, token: p.token }, null, 2));
+  } catch (_) { /* best effort: this app is paired either way */ }
+}
 const CONSOLE_KEYS_URL = 'https://console.anthropic.com/settings/keys';
-// The bridge script people download, from the deployed static copy (D1), never the vfs copy.
+// The scripts people download, from the deployed static copies (D1), never the vfs copy: wos-proxy is
+// the helper for every app (Node 20+; its `claude` commands are this bridge's), claude-bridge.mjs this
+// app's bridge alone (Node 18+). Both serve the same bridge on the same port.
+const HELPER_SCRIPT_URL = '/public/downloads/wos-proxy/wos-proxy.mjs';
 const BRIDGE_SCRIPT_URL = '/public/mount/opt/apps/claude/claude-bridge.mjs';
-const AGENT_PROMPT = 'Run `node claude-bridge.mjs next` and follow what it prints.';
+// The user runs the bridge in a terminal of their own (it stays there until Ctrl+C; the scripts
+// never start anything in the background), and their agent talks to it with `claude next`.
+const AGENT_PROMPT = 'Run `node wos-proxy.mjs claude next` and follow what it prints.';
+const SINGLE_PROMPT = 'Run `node claude-bridge.mjs next` and follow what it prints.';
+// The same without saving the script first (macOS, Linux): the site's run.sh fetches it to
+// ~/.cache/wos-tools and runs it, and what it prints names that copy.
+const serverOneLiner = (origin) => `curl -fsSL ${origin}/public/run.sh | bash -s -- ${origin} wos-proxy`;
+const agentOneLiner = (origin) => `Run \`curl -fsSL ${origin}/public/run.sh | bash -s -- ${origin} wos-proxy claude next\` and follow what it prints.`;
 
 // The Anthropic TypeScript SDK 1.23.0, vendored: docs/public/vendor/anthropic-sdk/1.23.0/ is
 // built from the npm package by scripts/vendor-anthropic-sdk.mjs (MIT, LICENSE alongside). It's
@@ -133,7 +162,18 @@ async function connect(apiKey) {
   return session.client;
 }
 const lock = () => { session.apiKey = null; session.client = null; };
-const readBridge = () => { try { return agent.checkBridge(JSON.parse(fs.readFileSync(BRIDGE_PATH, 'utf8'))) || null; } catch (_) { return null; } };
+// bridge.json, else (only when there's none) wos-proxy's shared pairing, whose bridge is under /claude.
+// A saved wos-proxy pairing follows the shared one: every app writes it when a line is pasted, so after
+// --new-code the line pasted into any app reaches this one too.
+const readBridge = () => {
+  const w = readWosPairing(fs);
+  const shared = w ? { url: `${w.url}/claude`, token: w.token, wos: true } : null;
+  if (!fs.existsSync(BRIDGE_PATH)) return shared;
+  try {
+    const b = agent.checkBridge(JSON.parse(fs.readFileSync(BRIDGE_PATH, 'utf8'))) || null;
+    return b && shared && /^wos_/.test(b.token) ? shared : b;
+  } catch (_) { return null; }
+};
 const connected = () => (session.mode === 'bridge' ? !!session.bridge : !!session.client);
 // The screen a window opens on, from the saved connection.
 function startPhase() {
@@ -155,7 +195,7 @@ async function bridgeFetch(b, path, init = {}) {
     res = await fetch(b.url + path, { ...init, headers: { authorization: `Bearer ${b.token}`, 'content-type': 'application/json' } });
   } catch (e) {
     if (e && e.name === 'AbortError') throw e;
-    throw bridgeError(`Nothing answers at ${b.url}. Is the bridge running? (node claude-bridge.mjs start)`);
+    throw bridgeError(`Nothing answers at ${b.url}. Is wos-proxy running? Start it in a terminal: node wos-proxy.mjs`);
   }
   let data = null;
   try { data = await res.json(); } catch (_) { /* not JSON */ }
@@ -163,13 +203,15 @@ async function bridgeFetch(b, path, init = {}) {
   if (!res.ok) throw bridgeError((data && data.error) || `The bridge answered ${res.status}.`);
   return data;
 }
-async function downloadBridgeScript(win) {
-  const res = await fetch(BRIDGE_SCRIPT_URL, { cache: 'no-cache' });
+// which: 'wos-proxy' (the helper for every app) or 'claude-bridge' (this app's bridge alone).
+async function downloadBridgeScript(win, which = 'wos-proxy') {
+  const single = which === 'claude-bridge';
+  const res = await fetch(single ? BRIDGE_SCRIPT_URL : HELPER_SCRIPT_URL, { cache: 'no-cache' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const url = URL.createObjectURL(new Blob([await res.text()], { type: 'text/javascript' }));
   const a = win.document.createElement('a');
   a.href = url;
-  a.download = 'claude-bridge.mjs';
+  a.download = single ? 'claude-bridge.mjs' : 'wos-proxy.mjs';
   win.document.body.appendChild(a);
   a.click();
   a.remove();
@@ -597,10 +639,16 @@ const ModeSwitch = ({ mode, onChange }) => (
 );
 
 function BridgeSetup({ switcher, replacing, onDone, onCancel, win }) {
-  const [line, setLine] = useState(() => { const b = readBridge(); return b ? `${b.url}#${b.token}` : ''; });
+  const [line, setLine] = useState(() => { const b = readBridge(); return b ? `${b.url.replace(/\/claude$/, '')}#${b.token}` : ''; });
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const oneLiner = agentOneLiner(platform.window.location.origin);
+  const serverLine = serverOneLiner(platform.window.location.origin);
+  const copyButton = (text, key, action) => (
+    <button type="button" className="cl-icon-btn small" aria-label="Copy" title="Copy" data-action={action}
+      onClick={async () => { setCopied(await copyText(win, text) ? key : false); setTimeout(() => setCopied(false), 1500); }}><Icon name={copied === key ? 'check' : 'content_copy'} /></button>
+  );
   const submit = async (e) => {
     e.preventDefault();
     setError('');
@@ -611,15 +659,16 @@ function BridgeSetup({ switcher, replacing, onDone, onCancel, win }) {
       const st = await bridgeFetch(b, '/v1/status');
       if (!st || st.name !== 'wos-claude-bridge') throw new Error('Something answered there, but it isn\'t the bridge.');
       if (st.protocol !== agent.BRIDGE_PROTOCOL) throw new Error(`That bridge is a different version (protocol ${st.protocol}). Download the script again.`);
-      writeJSON(BRIDGE_PATH, b);
+      writeJSON(BRIDGE_PATH, { url: b.url, token: b.token });
+      if (b.wos) saveWosPairing(fs, { url: b.url.replace(/\/claude$/, ''), token: b.token });
       session.bridge = b;
       session.mode = 'bridge';
       onDone();
     } catch (err) { setError(errMsg(err)); } finally { setBusy(''); }
   };
-  const download = async () => {
+  const download = async (which) => {
     setError('');
-    try { await downloadBridgeScript(win); } catch (err) { setError(`The script couldn't be downloaded: ${errMsg(err)}`); }
+    try { await downloadBridgeScript(win, which); } catch (err) { setError(`The script couldn't be downloaded: ${errMsg(err)}`); }
   };
   return (
     <div className="cl-gate">
@@ -630,20 +679,32 @@ function BridgeSetup({ switcher, replacing, onDone, onCancel, win }) {
         <p>No API credit needed: an AI agent on this computer (Claude Code, or any LLM that can run commands) answers your messages, through a small script.</p>
         <ol className="cl-steps">
           <li>
-            <span>Download the script. It needs Node.js 18 or newer.</span>
-            <button type="button" className="cl-btn" data-action="download-bridge" onClick={download}><Icon name="download" />claude-bridge.mjs</button>
+            <span>Start wos-proxy in a terminal (macOS, Linux; it needs Node.js 20 or newer). It runs there until you press Ctrl+C:</span>
+            <div className="cl-copy" data-command="server-one-liner">
+              <code>{serverLine}</code>
+              {copyButton(serverLine, 'srv', 'copy-server-one-liner')}
+            </div>
+            <span>Or download the script</span>
+            <button type="button" className="cl-btn" data-action="download-bridge" onClick={() => download('wos-proxy')}><Icon name="download" />wos-proxy.mjs</button>
+            <span>and run <code>node wos-proxy.mjs</code> in the folder you saved it to.</span>
+            <span className="cl-note-inline cl-helper-note" data-role="single-script">wos-proxy is the helper for every app that needs one (YouTube Player, ESP Workbench, Remote Machines too). Only this app's bridge, on Node.js 18:{' '}
+              <button type="button" className="cl-link" data-action="download-bridge-single" onClick={() => download('claude-bridge')}>claude-bridge.mjs</button>, run with <code>node claude-bridge.mjs serve</code>; then ask your agent: <code>{SINGLE_PROMPT}</code></span>
           </li>
           <li>
-            <span>In the folder you saved it to, ask your agent:</span>
+            <span>Paste the pairing line it prints:</span>
+            <input type="text" name="bridge-line" autoComplete="off" spellCheck={false} placeholder="http://127.0.0.1:7820#wos_…" value={line} onChange={(e) => setLine(e.target.value)} />
+          </li>
+          <li>
+            <span>Ask your agent:</span>
+            <div className="cl-copy" data-command="one-liner">
+              <code>{oneLiner}</code>
+              {copyButton(oneLiner, 'one', 'copy-agent-one-liner')}
+            </div>
+            <span>or, if you downloaded the script, in its folder:</span>
             <div className="cl-copy">
               <code>{AGENT_PROMPT}</code>
-              <button type="button" className="cl-icon-btn small" aria-label="Copy" title="Copy" data-action="copy-agent-prompt"
-                onClick={async () => { setCopied(await copyText(win, AGENT_PROMPT)); setTimeout(() => setCopied(false), 1500); }}><Icon name={copied ? 'check' : 'content_copy'} /></button>
+              {copyButton(AGENT_PROMPT, 'node', 'copy-agent-prompt')}
             </div>
-          </li>
-          <li>
-            <span>Paste the pairing line it gives you:</span>
-            <input type="text" name="bridge-line" autoComplete="off" spellCheck={false} placeholder="http://127.0.0.1:7823#wcb_…" value={line} onChange={(e) => setLine(e.target.value)} />
           </li>
         </ol>
         {error && <div className="cl-error" role="alert">{error}</div>}
@@ -803,7 +864,7 @@ function SettingsDialog({ settings, bridge, onChange, onClose, onLock, onReplace
       </>}
       <div className="cl-section-title">About</div>
       {viaBridge
-        ? <p className="cl-about">Messages go to the bridge on this computer (<code>claude-bridge.mjs</code>), where your agent picks them up with <code>node claude-bridge.mjs next</code> and answers; nothing goes to the Claude API. The agent sees the chat and what its tools read. It changes files and opens windows only after you approve, and never writes system folders. Chats are saved in <code>~/.local/share/claude</code>.</p>
+        ? <p className="cl-about">Messages go to the bridge running in a terminal on this computer (<code>wos-proxy.mjs</code> or <code>claude-bridge.mjs</code>), where your agent picks them up with <code>node wos-proxy.mjs claude next</code> and answers; nothing goes to the Claude API. The agent sees the chat and what its tools read. It changes files and opens windows only after you approve, and never writes system folders. Chats are saved in <code>~/.local/share/claude</code>.</p>
         : <p className="cl-about">Requests go straight from this browser to api.anthropic.com, billed to your key's Console account; costs shown are estimates at list prices. If a model declines a request for safety reasons, Anthropic retries it on another model. Claude can read your files; it changes files and opens windows only after you approve, and never writes system folders. Chats are saved in <code>~/.local/share/claude</code>.</p>}
     </Dialog>
   );
@@ -1527,6 +1588,9 @@ button, input, select, textarea { font-family: inherit; font-size: 13px; color: 
 .cl-assistant-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .cl-superseded { opacity: 0.45; }
 .cl-note-inline { color: var(--vs-text-3); font-size: 12px; }
+.cl-helper-note { display: block; margin-top: 4px; line-height: 1.5; }
+.cl-helper-note code { font-size: 11px; overflow-wrap: anywhere; }
+.cl-link { border: 0; padding: 0; background: none; color: var(--vs-accent, #4aa3ff); font: inherit; text-decoration: underline; cursor: pointer; }
 .cl-waiting, .cl-working { display: flex; align-items: center; gap: 5px; padding: 10px 0; }
 .cl-waiting-text { margin-left: 6px; color: var(--vs-text-3); font-size: 12.5px; }
 .cl-working { padding-left: 40px; }
@@ -1709,6 +1773,8 @@ button.cl-att { cursor: pointer; }
 .cl-steps li::marker { color: var(--vs-text-3); font-weight: 600; }
 .cl-steps li > span { display: block; margin-bottom: 6px; line-height: 1.45; }
 .cl-steps .cl-btn { align-self: flex-start; }
+.cl-steps li > .cl-copy + span { margin-top: 10px; }
+.cl-steps li > .cl-btn + span { margin-top: 6px; }
 .cl-steps input { width: 100%; height: 34px; padding: 0 12px; border: 0; border-radius: 10px; outline: 0; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .cl-steps input:focus { box-shadow: inset 0 0 0 2px var(--accent); }
 .cl-copy { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; border-radius: 10px; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); }

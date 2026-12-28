@@ -7,7 +7,6 @@ import { BehaviorSubject, Subject } from "rxjs";
 import { ProcessManager } from "../platform/process-manager";
 import { ProxyFS } from "../platform/proxy-fs";
 import { WindowManager as Wm2 } from "../system/window-manager";
-import { LayoutManager } from "../system/layout-manager";
 import { getSystemModule, preloadSystemModule } from "../system/static-code";
 const platform = Platform.getInstance();
 

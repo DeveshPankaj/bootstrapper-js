@@ -188,5 +188,6 @@ Drags carry `application/x-wos-objects`, a JSON array of `objects://` URIs, whic
 - **Not in backups:** Settings › VFS Snapshot leaves `/mnt/objects` out, and restoring one doesn't write into it.
 - **Not searched:** Spotlight doesn't look in `/mnt`, and Files' search of a vfs folder doesn't go into the mount (listing a folder there opens its files on disk). Searching a storage location searches its keys.
 - **Memory:** an app that reads a whole file holds all of it while the file is open, as it would for any vfs file.
-- **Best-effort storage:** the OS doesn't ask the browser for persistent storage, so when the disk is nearly full the browser may clear the site's data. That would take the vfs and Object Storage together.
+- **Best-effort storage:** the OS doesn't ask the browser for persistent storage by itself, so when the disk is nearly full the browser may clear the site's data. That would take the vfs and Object Storage together. Settings › Storage has "Ask to keep" (`navigator.storage.persist()`); the browser decides.
+- **Settings › Storage** shows the buckets, objects and size (`usage()`), what the site uses of the browser's quota, and whether storage is persistent.
 - **Browser support:** it needs OPFS with `createWritable`. Without it `isSupported()` is false, and Files and the widget hide it. Only Chromium has been tested.

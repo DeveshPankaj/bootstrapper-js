@@ -1,5 +1,5 @@
 // verify-layout-smoke.mjs — smoke test of the layout after TODO 1C: every dock,
-// desktop environments, layouts, and the Settings UI paths that drive the
+// desktop environments, the floating dock layout, and the Settings UI paths that drive the
 // layout (Window Manager themes, Managers → dock / window-manager style).
 //
 //   node testing/scripts/security/verify-layout-smoke.mjs
@@ -45,14 +45,17 @@ try {
   await page.evaluate(() => window.platform.host.callCommand('open-vfs-dock', 'default'));
   await page.waitForTimeout(800);
 
-  // ── Layouts and desktop environments
-  const layouts = await page.evaluate(() => JSON.parse(window.fs.readFileSync('/etc/wm/layouts.json', 'utf8')).layouts.map((l) => l.id));
-  for (const id of layouts) {
-    await page.evaluate((id) => window.platform.host.callCommand('set-layout', id), id);
-    await page.waitForTimeout(600);
-    const ok = await page.evaluate(() => !!document.querySelector('.content-area') && document.querySelector('.content-area').getBoundingClientRect().height > 100);
-    check(`layout ${id}`, ok);
-  }
+  // ── The one layout (the floating dock) and desktop environments
+  const shell = await page.evaluate(() => {
+    const area = document.querySelector('.content-area');
+    return {
+      area: !!area && area.getBoundingClientRect().height > 100,
+      dock: !!document.querySelector('.toolbar') && !!document.getElementById('vfs-dock-iframe'),
+      setLayout: !!window.platform.host.getCommand('set-layout'),
+    };
+  });
+  check('the floating dock layout: content area fills the screen, the dock is there', shell.area && shell.dock, JSON.stringify(shell));
+  check('set-layout is retired', !shell.setLayout);
   for (const env of ['windows', 'linux', 'macos']) {
     await page.evaluate((env) => window.platform.host.callCommand('set-desktop-env', env), env);
     await page.waitForTimeout(800);

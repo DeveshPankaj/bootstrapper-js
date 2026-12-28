@@ -191,6 +191,17 @@ html,body{margin:0;padding:0;height:100%;width:100%;overflow:hidden;background:t
 
   root.render(React.createElement(ImageViewer, { filePath }));
   props.setWindowView(true);
+  sizeWindow(props, 900, 640);
 };
 
 platform.host.registerCommand('ui.imageviewer', run, { icon: 'image', title: 'Image Viewer', fileExtensions: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.avif', '.svg', '.ico'] });
+
+// The size this app opens at (the window manager's default, 700×420, is too small for it), kept on screen.
+function sizeWindow(props, width, height) {
+  try {
+    const r = props.getBoundingClientRect();
+    const vw = platform.window.innerWidth, vh = platform.window.innerHeight;
+    const w = Math.min(width, vw - 16), h = Math.min(height, vh - 16);
+    props.setBoundingClientRect({ left: Math.max(8, Math.min(r.left, vw - w - 8)), top: Math.max(8, Math.min(r.top, vh - h - 8)), width: w, height: h });
+  } catch (_) { /* keep the default size */ }
+}

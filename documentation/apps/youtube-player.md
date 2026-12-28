@@ -1,8 +1,9 @@
 # YouTube Player
 
-Watches YouTube links in the privacy-enhanced embed, keeps your own playlists, and downloads the
-video that's playing (or just its audio) into Files or onto the computer. A video that was downloaded
-plays from its file. Command `ui.youtube-player`, registry id `youtube-player` (3.2), category Media.
+Watches YouTube links in the privacy-enhanced embed, keeps your own playlists (or ones imported from
+YouTube), and downloads the video that's playing (or just its audio), or a whole playlist, into Files or
+onto the computer. A video that was downloaded plays from its file. Command `ui.youtube-player`,
+registry id `youtube-player` (3.3), category Media.
 It isn't a default app; install it from App Manager.
 
 ## Watching
@@ -19,6 +20,21 @@ It isn't a default app; install it from App Manager.
   shuffle, repeat, reorder, drag and drop, remove with Undo) in
   `~/.local/share/youtube-player/history.json` and `playlists.json`. Titles come from oEmbed and from
   the player. Both files are checked when read, since other apps can write them.
+
+- **Importing a YouTube playlist** (3.3): the link button next to + in the sidebar takes a playlist link
+  (`list=…`, also a watch link with one, or a bare `PL…` id). Add with a playlist link puts its videos
+  into the playlist on screen.
+  - **How:** a page can't read YouTube's playlist pages (no CORS), but YouTube's player tells the page
+    that embeds it which videos a playlist has (`info.playlist` in its `initialDelivery` message,
+    measured with `testing/scripts/probe-yt-embed-playlist.mjs`). `readYouTubePlaylist` loads the nocookie
+    embed of the list off screen (`.list-reader`, `autoplay=0`, `mute=1`), says "listening", takes the
+    ids and removes the frame. Nothing plays. The playlist's name comes from oEmbed.
+  - **Limits:** the player lists at most the first 200 videos, and the message says so. A private or
+    missing playlist gives error 150 and no list: "Couldn't read that playlist: it's private, empty or
+    doesn't exist."
+  - **The new playlist** is named after the YouTube one and remembers it (`source` in `playlists.json`).
+    Importing it again, or the header's Update from YouTube (refresh), adds only the videos it doesn't
+    have yet; nothing is removed.
 
 - **Downloaded videos play from their file** (3.2). `load()` asks `downloads.js` for the video's copy
   (`localCopy(videoId, { skip, canPlay })`):
@@ -84,8 +100,8 @@ joining) happens in the browser.
     downloads.js ──messages──▶ engine worker: Pyodide + yt-dlp + engine.py, ffmpeg.wasm
       ▲                              │ every HTTP request (wosFetch, Bearer code)
       │ 'jsc': YouTube's player code ▼
-sandbox.js frame             ytdl-proxy.mjs on 127.0.0.1:7824 ──HTTPS──▶ YouTube's hosts only
-(opaque, no network)
+sandbox.js frame             wos-proxy 127.0.0.1:7820/ytdl ──HTTPS──▶ YouTube's hosts only
+(opaque, no network)         (or ytdl-proxy.mjs on 127.0.0.1:7824)
 ```
 
 ### The Download panel
@@ -97,11 +113,21 @@ player while it's open: another video plays, and its options come up. Esc or a c
 window closes it.
 
 **Not paired yet: setup.**
-1. **Run the relay:** download `ytdl-proxy.mjs`, then run the command the panel shows,
-   `node ytdl-proxy.mjs --origin <this site>`, so it accepts only this site.
-2. **Paste the line it prints** (`http://127.0.0.1:7824#ytp_…`) and press Connect. The app checks it
-   against `/v1/status` (name `wos-ytdl-proxy`, protocol 1) before saving it to
-   `~/.local/share/youtube-player/relay.json`.
+1. **Run the relay:** it's in [wos-proxy](../features/wos-proxy.md), the helper for every app (Node.js 20).
+   On macOS or Linux, the one-liner the panel shows,
+   `curl -fsSL <site>/public/run.sh | bash -s -- <site> wos-proxy`, fetches it and runs it (see
+   [run.sh](../features/run-tools.md)). Or download `wos-proxy.mjs` and run
+   `node wos-proxy.mjs --origin <this site>`. A note under it offers the relay alone, `ytdl-proxy.mjs`
+   (Node.js 18, `node ytdl-proxy.mjs --origin <this site>`, port 7824). Either way it accepts only this site.
+2. **Paste the line it prints** and press Connect: wos-proxy's `http://127.0.0.1:7820#wos_…` (the app uses
+   its `/ytdl` path), or the relay's own `http://127.0.0.1:7824#ytp_…`. The app checks it against
+   `/v1/status` (name `wos-ytdl-proxy`, protocol 1) before saving it to
+   `~/.local/share/youtube-player/relay.json`. A wos line also goes to the shared
+   `~/.config/wos-proxy/pairing.json`, so the other apps are paired too.
+
+**Already paired elsewhere:** with no `relay.json` at all, the app uses that shared line (pasted into Claude,
+ESP Workbench or Remote Machines) without asking. Disconnect writes `relay.json` as `{off: true}`, so it doesn't
+come back by itself.
 
 The browser needs WebAssembly JSPI (Chrome or Edge 137+). Without it the panel says so
 (`data-status="no-jspi"`). From a public site such as GitHub Pages, Chrome may ask once whether the
@@ -129,6 +155,24 @@ Network Access preflight.
   answering), the engine's state, All downloads, and Disconnect (forgets the pairing and stops the
   engine). A 401 (the relay was started with `--new-code`) forgets it too and goes back to setup.
 
+### Download all (a whole playlist)
+
+A playlist's header has Download all. It opens the same panel in playlist mode (`data-view="batch"`):
+- **Quality:** one choice for every video, Up to 1080p / 720p / 480p, Audio or MP3. Each video gets
+  the nearest it offers (`pickChoice` in `downloads.js`): the tallest video at or under that height,
+  else its smallest one.
+- **Save to:** the same Files folder or This computer as single downloads. A folder outside Object
+  Storage gets a warning instead of the per-video question (a playlist fills memory fast; videos over
+  1 GB aren't saved there). This computer means one browser download per video.
+- **Skip videos already downloaded** (on by default): a finished copy of the same kind (video, or
+  audio for Audio and MP3) whose file is still there. The panel counts them.
+- **How it runs** (`startMany`): every video gets a row at once ("Waiting…"). Then one at a time:
+  "Looking up the qualities…", the pick, the download, the save. A video that can't be read fails on
+  its own row and the next goes on. Cancel on a row that hasn't reached the engine just marks it
+  cancelled. The panel shows how many of the playlist's videos are on their way, with Cancel.
+- The Downloads view has **Cancel all** while anything runs or waits. Finished rows are kept up to 500,
+  so a downloaded playlist's videos still play from their files.
+
 ### The Downloads view
 
 Downloads in the sidebar (with "N downloading" while any run) lists every download, newest first,
@@ -141,7 +185,7 @@ with the video's thumbnail.
 - Done on this computer: the browser's own download. The row keeps it in memory to save again until
   removed or the page reloads.
 - Clear finished. Finished rows are kept in `~/.local/share/youtube-player/downloads.json` (the last
-  100), checked when read.
+  500, 100 before 3.3), checked when read.
 
 **Saving:** into Object Storage with `putObject` (written straight to disk; the bucket is made if it
 isn't there; `ifNoneMatch: '*'`, so a name taken meanwhile gets the next "(2)"), anywhere else with
@@ -251,8 +295,11 @@ The setup panel and the relay's `help` both carry one line: download only videos
 ## Tests and tools
 
 - **Player:** `testing/scripts/test-youtube-player.mjs` (link parsing, the embed, history, playlists,
-  auto-advance, drag and drop, light/dark). YouTube is never contacted: the embed, oEmbed and
-  thumbnails are routed to fakes.
+  auto-advance, drag and drop, importing a YouTube playlist, light/dark). YouTube is never contacted:
+  the embed, oEmbed and thumbnails are routed to fakes. The fake embed lists videos for `list=PLimp…`
+  and answers error 150 for `list=PLgone…`.
+- **Playlist probe:** `testing/scripts/probe-yt-embed-playlist.mjs [listId] [--headed]` asks the real
+  embed what it reports for a playlist, and oEmbed for its name (contacts YouTube; not in the suite).
 - **Downloads:** `testing/scripts/test-youtube-player-downloads.mjs [base-url]` runs the real relay and
   engine against `testing/scripts/lib/fake-video-site.mjs`, through the player with a fake embed.
   - The site is a DASH manifest with separate H.264 video (360p, 180p) and AAC audio, made once with
@@ -264,6 +311,8 @@ The setup panel and the relay's `help` both carry one line: download only videos
     folder's rules, downloads into Object Storage checked with ffprobe, MP3 into a home folder, This
     computer, the panel following the player, cancel, a YouTube playlist, the Downloads view, the
     sandbox's isolation, the list after a reload and the relay going away.
+  - Download all: the nearest quality, the skip count, one job at a time (counted on every downloads
+    event), a failing video not stopping the rest, and Cancel all on rows still waiting.
   - Playing downloads: the copy plays in the window, with Play/Pause, the Downloaded button both ways
     and the end of the video (alone, and in a playlist). A broken copy falls back to YouTube with the
     message, and a missing one isn't offered. A second context without OPFS gets `~/YouTube/Videos`.

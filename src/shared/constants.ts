@@ -1,6 +1,4 @@
 // Window manager configuration
-export const LAYOUTS_PATH = '/etc/wm/layouts.json'
-export const LAYOUT_CONFIG_PATH = '/etc/wm/config.json'
 export const WM_CURRENT_PATH = '/etc/wm/current.json'
 export const WM_THEMES_DIR = '/etc/wm/themes'
 export const WM_DEFAULT_THEME_PATH = `${WM_THEMES_DIR}/dark.json`

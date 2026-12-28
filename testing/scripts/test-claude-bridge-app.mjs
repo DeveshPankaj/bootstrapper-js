@@ -8,7 +8,7 @@
 //     once and its result reaches the next `next` (new messages only); a write waits for Allow;
 //     the final text renders as Markdown;
 //   - Stop cancels the request, and a late reply is refused;
-//   - with the bridge down, a message gets a notice that says how to start it;
+//   - with the bridge down, a message gets a notice that says how to start it (in a terminal);
 //   - after a reload the app is still in bridge mode, with no key screen;
 //   - Settings › Connection shows the bridge, and "Use an API key instead" goes back to the key screen.
 // Screenshots: testing/screenshots/glass-ui/claude-bridge-*.png
@@ -53,13 +53,25 @@ const next = (timeout = 40) => new Promise((ok) => {
     child.stderr.on('data', (d) => { out += d; });
     child.on('close', (code) => ok({ code, out }));
 });
+// The bridge in the foreground, as the user runs it in a terminal (nothing starts it in the background).
+let server = null;
+const serve = async () => {
+    const child = spawn(process.execPath, [SCRIPT, 'serve', ...common]);
+    const s = { child, out: '', exited: new Promise((ok) => child.on('exit', (code) => ok(code))) };
+    child.stdout.on('data', (d) => { s.out += d; });
+    child.stderr.on('data', (d) => { s.out += d; });
+    for (const end = Date.now() + 10000; Date.now() < end && !/#wcb_/.test(s.out); ) await sleep(50);
+    server = s;
+    return s;
+};
+const stopServe = async () => { if (server && server.child.exitCode === null) { server.child.kill('SIGINT'); await server.exited; } server = null; };
 const requestId = (out) => (out.match(/━━━ Request (r\d+)/) || [])[1];
 
 const browser = await chromium.launch();
 try {
-    const started = run(['start']);
-    const pairing = (started.stdout.match(/http:\/\/127\.0\.0\.1:\d+#wcb_[\w-]+/) || [])[0];
-    check('the bridge starts and prints a pairing line', started.status === 0 && !!pairing, started.stdout.slice(0, 200));
+    const started = await serve();
+    const pairing = (started.out.match(/http:\/\/127\.0\.0\.1:\d+#wcb_[\w-]+/) || [])[0];
+    check('the bridge (run in the foreground) prints a pairing line', !!pairing, started.out.slice(0, 200));
 
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
     const apiCalls = [];
@@ -95,9 +107,15 @@ try {
     await f.click('[data-mode="bridge"]', { force: true });
     f = await findFrame('.claude [data-screen="bridge-setup"]');
     check('the Bridge tab shows the bridge steps', !!f && await f.locator('[data-action="download-bridge"]').count() === 1);
-    const prompt = await f.locator('.cl-copy code').textContent();
-    check('it gives the agent prompt to copy', /node claude-bridge\.mjs next/.test(prompt || ''), prompt);
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), f.click('[data-action="download-bridge"]', { force: true })]);
+    const prompt = await f.locator('.cl-copy:not([data-command]) code').textContent();
+    check('it gives the agent prompt to copy', /node wos-proxy\.mjs claude next/.test(prompt || ''), prompt);
+    const serverLine = await f.locator('.cl-copy[data-command="server-one-liner"] code').textContent();
+    check('step 1: the one-liner that runs wos-proxy in a terminal (run.sh)', /^curl -fsSL \S+\/public\/run\.sh \| bash -s -- \S+ wos-proxy$/.test(serverLine || ''), serverLine);
+    const oneLiner = await f.locator('.cl-copy[data-command="one-liner"] code').textContent();
+    check('…and the one-liner that fetches and runs the script (run.sh)', /curl -fsSL \S+\/public\/run\.sh \| bash -s -- \S+ wos-proxy claude next/.test(oneLiner || ''), oneLiner);
+    const [helper] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), f.click('[data-action="download-bridge"]', { force: true })]);
+    check('the main download is wos-proxy.mjs, the same bytes as the shipped copy', helper.suggestedFilename() === 'wos-proxy.mjs' && readFileSync(await helper.path(), 'utf8') === readFileSync('docs/public/downloads/wos-proxy/wos-proxy.mjs', 'utf8'), helper.suggestedFilename());
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), f.click('[data-action="download-bridge-single"]', { force: true })]);
     const downloaded = readFileSync(await download.path(), 'utf8');
     check('the script downloads as claude-bridge.mjs, the same bytes as the shipped copy', download.suggestedFilename() === 'claude-bridge.mjs' && downloaded === readFileSync(SCRIPT, 'utf8'), download.suggestedFilename());
     await shot('setup-dark');
@@ -177,17 +195,18 @@ try {
 
     // ── The bridge down ──────────────────────────────────────────────────────
     const stopped = run(['stop']);
-    check('`stop` shuts the bridge down', stopped.status === 0, stopped.stdout.trim());
+    check('`stop` shuts the bridge down', stopped.status === 0 && (await Promise.race([server.exited, sleep(3000).then(() => 'running')])) === 0, stopped.stdout.trim());
+    server = null;
     await sleep(300);
     await send('Anyone there?');
     await idle();
     const down = await f.evaluate(() => { const n = [...document.querySelectorAll('[data-notice="error"]')].pop(); return n?.textContent || ''; });
-    check('with the bridge down, a message says how to start it', /Nothing answers at http:\/\/127\.0\.0\.1:\d+.*claude-bridge\.mjs start/.test(down), down);
+    check('with the bridge down, a message says how to start it', /Nothing answers at http:\/\/127\.0\.0\.1:\d+.*Start it in a terminal: node wos-proxy\.mjs/.test(down), down);
     const offline = await until(async () => /Bridge offline/.test(await pill()), 12000);
     check('the pill says the bridge is offline', !!offline, await pill());
 
     // ── After a reload ───────────────────────────────────────────────────────
-    run(['start']);
+    await serve();
     await page.reload();
     await boot();
     await page.evaluate(() => window.platform.host.openWindow('ui.claude'));
@@ -213,7 +232,7 @@ try {
     failed++;
     console.log(`FAIL  ${e.stack || e}`);
 } finally {
-    run(['stop']);
+    await stopServe();
     await browser.close();
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

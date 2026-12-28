@@ -126,7 +126,7 @@ Call a command by name with arguments. Logs a warning and returns if the command
 
 ```javascript
 platform.host.callCommand('notify', { title: 'Hello', body: 'World' });
-platform.host.callCommand('set-layout', 'classic');
+platform.host.callCommand('set-appearance-mode', 'dark');
 platform.host.callCommand('process.kill', 42);
 ```
 

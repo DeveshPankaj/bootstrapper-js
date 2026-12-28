@@ -29,11 +29,6 @@ console.log('settings frame found:', !!settingsFrame);
 
 await page.screenshot({ path: 'testing/screenshots/settings-about.png' });
 
-// Projects
-await settingsFrame.getByText('Projects', { exact: true }).click({ force: true });
-await page.waitForTimeout(500);
-await page.screenshot({ path: 'testing/screenshots/settings-projects.png' });
-
 // Contact
 await settingsFrame.getByText('Contact', { exact: true }).click({ force: true });
 await page.waitForTimeout(500);
@@ -62,11 +57,7 @@ await page.screenshot({ path: 'testing/screenshots/settings-filepicker-projects.
 await page.locator('.wos-file-dialog [data-action="cancel"]').click().catch(() => {});
 await page.waitForTimeout(300);
 
-// Layout & WM pages still work
-await settingsFrame.getByText('Layout', { exact: true }).click({ force: true });
-await page.waitForTimeout(500);
-await page.screenshot({ path: 'testing/screenshots/settings-layout.png' });
-
+// WM page still works
 await settingsFrame.getByText('Window Manager', { exact: true }).click({ force: true });
 await page.waitForTimeout(500);
 await page.screenshot({ path: 'testing/screenshots/settings-wm.png' });

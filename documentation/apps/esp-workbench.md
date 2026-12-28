@@ -130,15 +130,22 @@ they're hidden or say so.
 
 A page on HTTPS (GitHub Pages) may not open `ws://` to the local network (mixed content), only to
 this computer. When the page is on HTTPS and the address isn't this computer, the form explains the
-relay and connects through it: `ws://127.0.0.1:<relay port>/<board ip>:<port>`. It shows the
-command (`node webrepl-relay.mjs <this page's origin> [--port N]`), a Copy button and a download of
-the script. The download comes from the deployed static copy (`/public/mount/...`), never the vfs
+relay and connects through it. The relay is in [wos-proxy](../features/wos-proxy.md), the helper for
+every app (Node.js 20): `ws://127.0.0.1:7820/relay/<board ip>:<port>?key=wos_…`. The form shows the
+one-liner for macOS and Linux (`curl -fsSL <site>/public/run.sh | bash -s -- <site> wos-proxy`, see
+[run.sh](../features/run-tools.md)), then the command for the downloaded script
+(`node wos-proxy.mjs --origin <this page's origin>`), Copy buttons, a download of the script, and a field
+for the line it prints (`data-field="wos-line"`). The field comes filled when another app was paired with
+wos-proxy (`~/.config/wos-proxy/pairing.json`), and a line that connects is shared the same way. A note
+under it offers the relay alone (`webrepl-relay.mjs`, Node.js 18: `node webrepl-relay.mjs <origin>
+[--port N]`): leave the line empty and give its port (`ws://127.0.0.1:<port>/<board ip>:<port>`, no key). The download comes from the deployed static copy (`/public/mount/...`), never the vfs
 (D1). Through the relay the address must be an IPv4 address on a local network.
 
 **The relay** (`webrepl-relay.mjs`, Node, no dependencies):
 - It listens on 127.0.0.1 only. A plain GET gets a short "running" note.
 - An upgrade request needs an `Origin` on the list given on the command line (403 otherwise, and
-  without an Origin), and a path `/<ipv4>:<port>` whose address is on a local network: 10/8,
+  without an Origin). Inside wos-proxy it needs `?key=` with the pairing code instead (401), and the
+  origin list only when `--origin` was given; and a path `/<ipv4>:<port>` whose address is on a local network: 10/8,
   172.16/12, 192.168/16, 169.254/16 (403 for others, 400 for host names or extra path). Loopback
   targets need `--allow-loopback`, which is for tests.
 - It checks the key and version, connects to the board with a 6 s timeout, writes the handshake again

@@ -14,11 +14,12 @@ isolated iframes/windows.
 - **Virtual filesystem** – BrowserFS-backed `/`, `/tmp` and `/mnt`, persisted in the
   browser. Choose between an **IndexedDB** backend (default, GB-scale) or a
   **LocalStorage** backend (for older saved data) from Settings → Storage.
-- **Desktop shell & window manager** – draggable/resizable app windows, a Windows-11
-  style taskbar with pinned launchers and live window previews, desktop icons, and a
-  right-click context menu.
-- **Configurable layouts** – switch the desktop's grid arrangement (header/nav/taskbar
-  placement) from Settings → Layout, defined declaratively in `/etc/wm/layouts.json`.
+- **Object Storage** – an S3-style store for big files in the browser's origin private
+  file system (OPFS), read from disk as it's used. Every bucket is also a folder,
+  `/mnt/objects/<bucket>`; Settings → Storage shows its size and the browser's quota.
+- **Desktop shell & window manager** – draggable/resizable app windows, a floating dock
+  (several styles, set up in Settings → Dock) with pinned launchers and the open windows,
+  desktop icons, and a right-click context menu.
 - **Theming** – multiple window manager themes (Default, Dark, Light, Ocean, Sunset)
   plus fine-grained controls for title bar colors, window background, accent color,
   corner radius, blur and shadow.
@@ -30,8 +31,14 @@ isolated iframes/windows.
 - **Task manager** – the open windows and the systemd services, with a details pane
   (show, end or force quit a window; start, stop or restart a service and read its log)
   and a live Performance view.
-- **Settings app** – About, Projects, Contact, Wallpaper, Layout, Window Manager and
-  Storage pages.
+- **Settings app** – pages for the wallpaper, window manager, dock, widgets, storage,
+  keyboard shortcuts, services, startup apps, the context menu and more.
+- **One helper script for every app** – `wos-proxy.mjs` (Node.js 20) does on your computer what
+  the apps can't do from a web page: YouTube downloads, the Claude bridge, ESP Workbench's Wi-Fi
+  relay, the SSH bridge and the Web Browser's proxy, on one port with one pairing code: paste its line into one app and the
+  others are paired too. Download it, or run it with one command on macOS and Linux:
+  `curl -fsSL https://SITE/public/run.sh | bash -s -- https://SITE wos-proxy`.
+  Each app's own script is still offered.
 - **Desktop widgets** – a widgets panel (clock, public IP, etc.) defined in
   `/etc/widgets/`.
 
@@ -50,6 +57,9 @@ isolated iframes/windows.
   connections, terminals on the machine or inside its LXD containers, and a file browser that copies
   to and from the virtual FS (see `documentation/apps/remote-machines.md`). It offers the bridge
   (`bridge.mjs`, one file for Node.js 20+) for download on first use.
+- **Web Browser** – any web site in a window, with tabs: fetched by wos-proxy on your computer or by one
+  of your machines in Remote Machines (so sites that refuse to be framed work too), each at an address of its
+  own so it can't reach the OS (see `documentation/apps/web-browser.md`).
 - **TOTP Authenticator** – two-factor codes, kept in a passphrase-encrypted vault that locks itself when idle.
 - **Neural Network Builder** – build a network on a canvas from neurons, conv neurons and formulas, give
   each edge its own learnable function, train it, and plot what any node outputs. Networks can loop
@@ -77,7 +87,8 @@ isolated iframes/windows.
   charts, assumption checks, post hoc tests, every formula with your numbers, and a citation of the
   data with its SHA-256. Save it as HTML or Markdown, or print it to PDF. Results match R's (install it
   from App Manager; see `documentation/apps/anova.md`).
-- **YouTube Player** – watch YouTube links and build your own playlists, and download what's playing:
+- **YouTube Player** – watch YouTube links and build your own playlists (or import one from a YouTube
+  playlist link), and download what's playing, or a whole playlist at once:
   Download under the video offers its qualities (up to 4K, audio only, or MP3), and the file lands in
   Object Storage (`/mnt/objects/youtube/videos`; `~/YouTube/Videos` in a browser without it) or on your
   computer. A downloaded video then plays from its file, and from YouTube if the file won't play.

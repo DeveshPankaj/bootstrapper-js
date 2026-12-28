@@ -346,9 +346,14 @@
   .dl { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 12px 14px; border-radius: 14px; background: var(--vs-fill); box-shadow: inset 0 0 0 1px var(--vs-stroke); text-align: left; }
   .dl b { color: var(--vs-text); font-size: 13px; }
   .dl .row { justify-content: flex-start; }
+  .dl .cmd { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); }
+  .dl .cmd code { flex: 1; min-width: 0; padding: 0; background: none; font-size: 11.5px; overflow-wrap: anywhere; user-select: all; }
   .dl a.btn.primary { color: #fff; }
   .dl .sha { padding: 0; border: 0; background: none; color: var(--vs-text-3); font-family: var(--mono); font-size: 10.5px; text-align: left; overflow-wrap: anywhere; cursor: copy; }
   .dl .sha:hover { color: var(--vs-text-2); }
+  .wos-line { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 8px; }
+  .wos-line .row { justify-content: flex-start; flex-wrap: nowrap; }
+  .wos-line input { flex: 1; min-width: 0; }
 
   /* Dialogs, menus, toasts */
   .overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.22); animation: fade 0.12s ease-out; }
@@ -651,8 +656,42 @@ async function secretOf(key) {
 // ════════════════════════════════════════════════════════════════════════════
 // 2. The bridge
 // ════════════════════════════════════════════════════════════════════════════
+// wos-proxy's pairing, shared by the apps that use it (YouTube Player, Claude, ESP Workbench, Remote
+// Machines; each has a copy of these lines): the line http://127.0.0.1:7820#wos_… pasted into one is
+// saved here, and the others use it from there. Only this computer, only a wos_ code.
+const WOS_PAIRING_PATH = '/home/user1/.config/wos-proxy/pairing.json';
+function parseWosLine(text) {
+  const m = /^\s*http:\/\/(?:127\.0\.0\.1|localhost):(\d{1,5})\/?#(wos_[A-Za-z0-9_-]{20,64})\s*$/.exec(String(text || ''));
+  const port = m ? Number(m[1]) : 0;
+  return port >= 1 && port <= 65535 ? { url: `http://127.0.0.1:${port}`, token: m[2] } : null;
+}
+function readWosPairing(fsys) {
+  try { const j = JSON.parse(fsys.readFileSync(WOS_PAIRING_PATH, 'utf8')); return j && parseWosLine(`${j.url}#${j.token}`); } catch (_) { return null; }
+}
+function saveWosPairing(fsys, p) {
+  try {
+    let dir = '';
+    for (const part of ['home', 'user1', '.config', 'wos-proxy']) { dir += `/${part}`; if (!fsys.existsSync(dir)) fsys.mkdirSync(dir); }
+    fsys.writeFileSync(WOS_PAIRING_PATH, JSON.stringify({ url: p.url, token: p.token }, null, 2));
+  } catch (_) { /* best effort: this app is paired either way */ }
+}
 let bridge = { state: 'checking', info: null, error: '' };
-const bridgeBase = () => { const u = (settings.bridgeUrl || DEFAULT_BRIDGE).trim().replace(/\/+$/, ''); return u + '/'; };
+// wos-proxy's shared pairing, when the bridge address is still the default and wos-proxy answers:
+// its SSH bridge is under /ssh, and its pairing code is the bridge token (checkBridge sets this).
+let viaWos = null;
+const bridgeBase = () => { if (viaWos) return `${viaWos.url}/ssh/`; const u = (settings.bridgeUrl || DEFAULT_BRIDGE).trim().replace(/\/+$/, ''); return u + '/'; };
+const bridgeShown = () => bridgeBase().replace(/\/$/, '');
+// The person pasted wos-proxy's line (here or in Bridge settings): that's choosing this bridge, so its
+// address is saved and approved and the code sealed with it, as Save in Bridge settings does. The line
+// is also shared with the other apps.
+async function pairWithWos(w) {
+  settings.bridgeUrl = `${w.url}/ssh`;
+  saveSettings();
+  const origin = new URL(w.url).origin;
+  await keepSecret('bridge', { token: w.token, origin }, true);
+  await approveBridge(origin);
+  if (FS) saveWosPairing(FS, w);
+}
 const bridgeOrigin = () => { try { return new URL(bridgeBase()).origin; } catch (_) { return null; } };
 
 // ── The bridge sees every sign-in (audit NET-7) ──
@@ -695,10 +734,18 @@ async function ensureBridgeApproved(c) {
 async function checkBridge() {
   bridge = { state: 'checking', info: null, error: '' };
   renderBridge();
+  viaWos = null;
+  const shared = FS && (settings.bridgeUrl || DEFAULT_BRIDGE).replace(/\/+$/, '') === DEFAULT_BRIDGE ? readWosPairing(FS) : null;
+  if (shared) {
+    try {
+      const r = await fetch(`${shared.url}/ssh/health`, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+      if (r.ok && (await r.json()).bridge === 'workspace-ssh') viaWos = shared;
+    } catch (_) { /* not running: the default bridge, below */ }
+  }
   try {
     const res = await fetch(new URL('health', bridgeBase()), { cache: 'no-store', signal: AbortSignal.timeout(6000) });
     const body = await res.json();
-    if (!res.ok || body.bridge !== 'workspace-ssh') throw new Error(`${settings.bridgeUrl} doesn't look like the SSH bridge`);
+    if (!res.ok || body.bridge !== 'workspace-ssh') throw new Error(`${bridgeShown()} doesn't look like the SSH bridge`);
     bridge = { state: body.originAllowed === false ? 'forbidden' : 'ok', info: body, error: '' };
   } catch (e) {
     bridge = { state: 'down', info: null, error: errText(e) };
@@ -709,11 +756,13 @@ async function checkBridge() {
 // The bridge to download: copies of ts-playground's build, served with the site (docs/public/downloads).
 const DOWNLOADS = '/public/downloads/remote-machines/';
 let bridgeDownload = null;   // its manifest.json: { version, node, mjs: { file, size, sha256 }, zip: {…} }
+// wos-proxy: the helper for every app that needs one, with this same bridge in it (same port, same
+// protocol). Built by the site (scripts/build-wos-proxy.mjs); its manifest: { version, node, size, sha256 }.
+const HELPER = '/public/downloads/wos-proxy/';
+let helperDownload = null;
 async function loadBridgeDownload() {
-  try {
-    const r = await fetch(DOWNLOADS + 'manifest.json', { cache: 'no-cache' });
-    if (r.ok) bridgeDownload = await r.json();
-  } catch (_) { bridgeDownload = null; }
+  const get = async (url) => { try { const r = await fetch(url, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch (_) { return null; } };
+  [bridgeDownload, helperDownload] = await Promise.all([get(DOWNLOADS + 'manifest.json'), get(HELPER + 'manifest.json')]);
 }
 /** -1, 0, 1 for dotted versions ("1.2.0" < "1.3.0"). */
 const compareVersions = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0 ? -1 : 1; } return 0; };
@@ -723,18 +772,42 @@ function downloadBox() {
   if (!d) return h('div', { class: 'dl' }, h('b', {}, 'Get the SSH bridge'), h('div', { class: 'hint' }, "The download isn't available on this site. Build it from ts-playground: node scripts/build-downloads.ts (public/downloads/workspace-ssh-bridge.zip)."));
   const running = bridge.state === 'ok' && bridge.info?.version;
   const older = running && compareVersions(bridge.info.version, d.version) < 0;
-  const copySha = async () => { try { await navigator.clipboard.writeText(d.mjs.sha256); toast('SHA-256 copied', 'ok'); } catch (_) { toast(d.mjs.sha256); } };
-  return h('div', { class: 'dl' },
-    h('b', {}, older ? `A newer bridge is available: ${d.version} (yours is ${bridge.info.version})` : running ? `SSH bridge ${d.version}` : 'Get the SSH bridge'),
-    h('div', { class: 'hint' }, `One file, nothing to install: it needs Node.js ${String(d.node || '>=20').replace('>=', '')} or newer. Save it in a folder of its own, then run `, h('code', { class: 'mono' }, startHint()), ' there and leave it running. It writes nothing on your machines.'),
+  const w = helperDownload;
+  const copyHash = async (hash) => { try { await navigator.clipboard.writeText(hash); toast('SHA-256 copied', 'ok'); } catch (_) { toast(hash); } };
+  const single = [
+    h('a', { class: 'btn', href: DOWNLOADS + d.mjs.file, download: 'bridge.mjs', 'data-action': 'download-bridge-single' }, ic('download', 14), `bridge.mjs · ${fmtBytes(d.mjs.size)}`),
+    d.zip ? h('a', { class: 'btn', href: DOWNLOADS + d.zip.file, download: d.zip.file, title: 'bridge.mjs with start.sh / start.cmd and a README' }, ic('download', 14), `With start scripts (.zip) · ${fmtBytes(d.zip.size)}`) : null,
+  ];
+  const head = h('b', {}, older ? `A newer bridge is available: ${d.version} (yours is ${bridge.info.version})` : running ? `SSH bridge ${d.version}` : 'Get the SSH bridge');
+  if (!w) {
+    // No wos-proxy on this site: the bridge alone, as before.
+    return h('div', { class: 'dl' }, head,
+      h('div', { class: 'hint' }, `One file, nothing to install: it needs Node.js ${String(d.node || '>=20').replace('>=', '')} or newer. Leave it running; it writes nothing on your machines. In a terminal (macOS, Linux):`),
+      h('div', { class: 'cmd', 'data-command': 'one-liner' }, h('code', { class: 'mono' }, oneLiner('ssh-bridge')), copyBtn(oneLiner('ssh-bridge'))),
+      h('div', { class: 'hint' }, 'Or download it, save it in a folder of its own, and run ', h('code', { class: 'mono' }, startHint('bridge.mjs')), ' there:'),
+      h('div', { class: 'row' }, ...single),
+      h('button', { class: 'sha', title: 'Copy the SHA-256 of bridge.mjs (compare: shasum -a 256 bridge.mjs)', onclick: () => copyHash(d.mjs.sha256) }, `Version ${d.version} · SHA-256 ${d.mjs.sha256}`));
+  }
+  return h('div', { class: 'dl' }, head,
+    h('div', { class: 'hint' }, `One file, nothing to install: wos-proxy, the helper for every app that needs one (YouTube Player, Claude, ESP Workbench too), with the bridge in it. It needs Node.js ${String(w.node || '>=20').replace('>=', '')} or newer. Leave it running; it writes nothing on your machines. In a terminal (macOS, Linux):`),
+    h('div', { class: 'cmd', 'data-command': 'one-liner' }, h('code', { class: 'mono' }, oneLiner('wos-proxy')), copyBtn(oneLiner('wos-proxy'))),
+    h('div', { class: 'hint' }, 'Or download it, save it in a folder of its own, and run ', h('code', { class: 'mono', 'data-command': 'node' }, startHint('wos-proxy.mjs')), ' there:'),
     h('div', { class: 'row' },
-      h('a', { class: 'btn primary', href: DOWNLOADS + d.mjs.file, download: 'bridge.mjs' }, ic('download', 14), `Download bridge.mjs · ${fmtBytes(d.mjs.size)}`),
-      d.zip ? h('a', { class: 'btn', href: DOWNLOADS + d.zip.file, download: d.zip.file, title: 'bridge.mjs with start.sh / start.cmd and a README' }, ic('download', 14), `With start scripts (.zip) · ${fmtBytes(d.zip.size)}`) : null),
-    h('button', { class: 'sha', title: 'Copy the SHA-256 of bridge.mjs (compare: shasum -a 256 bridge.mjs)', onclick: copySha }, `Version ${d.version} · SHA-256 ${d.mjs.sha256}`));
+      h('a', { class: 'btn primary', href: HELPER + 'wos-proxy.mjs', download: 'wos-proxy.mjs', 'data-action': 'download-helper' }, ic('download', 14), `Download wos-proxy.mjs · ${fmtBytes(w.size)}`)),
+    h('button', { class: 'sha', title: 'Copy the SHA-256 of wos-proxy.mjs (compare: shasum -a 256 wos-proxy.mjs)', onclick: () => copyHash(w.sha256) }, `Version ${w.version} · SHA-256 ${w.sha256}`),
+    h('div', { class: 'hint' }, 'Only the SSH bridge (also for another machine: ', h('code', { class: 'mono' }, startHint('bridge.mjs')), '):'),
+    h('div', { class: 'row' }, ...single),
+    h('button', { class: 'sha', title: 'Copy the SHA-256 of bridge.mjs (compare: shasum -a 256 bridge.mjs)', onclick: () => copyHash(d.mjs.sha256) }, `bridge.mjs ${d.version} · SHA-256 ${d.mjs.sha256}`));
 }
-const startHint = () => {
+// The same without saving it first (macOS, Linux): the site's run.sh fetches the tool to
+// ~/.cache/wos-tools and runs it (with --origin; the bridge alone without it on this computer).
+const oneLiner = (tool) => `curl -fsSL ${location.origin}/public/run.sh | bash -s -- ${location.origin} ${tool}`;
+const copyBtn = (text) => h('button', { class: 'icon-btn sm flat', type: 'button', title: 'Copy', 'aria-label': 'Copy the command', onclick: async () => {
+  try { await navigator.clipboard.writeText(text); toast('Copied', 'ok'); } catch (_) { toast(text); }
+} }, ic('copy', 14));
+const startHint = (file = helperDownload ? 'wos-proxy.mjs' : 'bridge.mjs') => {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-  return local ? 'node bridge.mjs' : `node bridge.mjs --origin ${location.origin}`;
+  return local ? `node ${file}` : `node ${file} --origin ${location.origin}`;
 };
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -774,7 +847,13 @@ class Session {
     if (this.closed) return;
     // The token is sealed together with the origin it was saved for; it never goes anywhere else.
     const tokenBox = await secretOf('bridge');
-    const token = tokenBox && tokenBox.token && (!tokenBox.origin || tokenBox.origin === bridgeOrigin()) ? tokenBox.token : undefined;
+    let token = tokenBox && tokenBox.token && (!tokenBox.origin || tokenBox.origin === bridgeOrigin()) ? tokenBox.token : undefined;
+    if (!token && viaWos && new URL(viaWos.url).origin === bridgeOrigin()) token = viaWos.token;
+    // A sealed wos-proxy code follows the shared pairing for the same address (a new code pasted into another app).
+    if (token && /^wos_/.test(token) && FS) {
+      const w = readWosPairing(FS);
+      if (w && w.token !== token && new URL(w.url).origin === bridgeOrigin()) token = w.token;
+    }
     if (this.closed) return;
     let url;
     try { url = new URL('rpc', bridgeBase()); } catch (_) { return this.set('error', `The bridge address isn't valid: ${settings.bridgeUrl}`); }
@@ -819,7 +898,7 @@ class Session {
       for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('The connection closed')); }
       this.pending.clear();
       this.emit('closed', {});
-      if (!opened) return this.set('error', `Can't reach the SSH bridge at ${settings.bridgeUrl}. Start it on your computer: ${startHint()}`);
+      if (!opened) return this.set('error', `Can't reach the SSH bridge at ${bridgeShown()}. Start it on your computer: ${startHint()}`);
       if (hostKeyQuestion) {
         const key = hostKeyQuestion;
         this.set('connecting', 'Waiting for you to check the host key…');
@@ -979,7 +1058,7 @@ function renderBridge() {
   fill(el, h('div', { class: 'row1' }, dot, h('span', { style: { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, text),
     bridge.info?.token ? h('span', { class: 'chip', title: 'This bridge needs its access token' }, 'token') : null,
     older ? h('span', { class: 'chip accent', title: `Version ${bridgeDownload.version} is available` }, 'update') : null),
-  h('div', { class: 'addr' }, s === 'down' ? 'Not running · click to get it' : s === 'forbidden' ? `Start it with --origin ${location.origin}` : settings.bridgeUrl));
+  h('div', { class: 'addr' }, s === 'down' ? 'Not running · click to get it' : s === 'forbidden' ? `Start it with --origin ${location.origin}` : bridgeShown()));
 }
 
 let sideQuery = '';
@@ -1041,6 +1120,53 @@ function select(id) {
   renderMain();
 }
 
+// ── For the Web Browser: sites opened through a machine ──
+// The Web Browser (ui.web-browser) lists the machines here and asks for a site through one: the bridge's
+// preview.open, which fetches it over that machine's SSH connection and serves it at its own origin,
+// http://<id>.localhost:<bridge port>. Sign-ins stay in this page; the browser gets only that address.
+// It works while this window is open (the SSH connections live here).
+let webApiAlive = true;
+const webApi = {
+  alive: () => webApiAlive,
+  machines: () => (webApiAlive ? conns.map((c) => ({ id: c.id, name: c.name, address: addressOf(c), status: live.get(c.id)?.session.status || 'offline' })) : []),
+  async open(machineId, url, options) {
+    const c = conns.find((x) => x.id === machineId);
+    if (!webApiAlive || !c) throw new Error('That machine is gone from Remote Machines.');
+    const s = stateOf(c).session;
+    if (s.status !== 'online') {
+      if (bridge.state !== 'ok') throw new Error('The SSH bridge isn\'t running (see Remote Machines).');
+      if (s.status === 'offline' || s.status === 'error') s.connect();
+      for (const end = Date.now() + 30000; s.status !== 'online'; await new Promise((r) => setTimeout(r, 200))) {
+        if (s.status === 'needs-login') throw new Error(`Sign in to ${c.name} in Remote Machines first.`);
+        if (s.status === 'host-key-changed') throw new Error(`${c.name}'s host key changed: check it in Remote Machines.`);
+        if (s.status === 'error') throw new Error(s.error || `Couldn't connect to ${c.name}.`);
+        if (Date.now() > end) throw new Error(`${c.name} didn't connect in time.`);
+      }
+      renderSide();
+    }
+    return s.rpc('preview.open', { url, options }, 30000);
+  },
+  configure(machineId, id, options) {
+    const s = live.get(machineId)?.session;
+    if (!webApiAlive || !s) return Promise.reject(new Error('That machine isn\'t connected.'));
+    return s.rpc('preview.configure', { id, options });
+  },
+  close(machineId, id) {
+    const s = live.get(machineId)?.session;
+    if (webApiAlive && s && s.status === 'online') s.rpc('preview.close', { id }).catch(() => {});
+  },
+  /** Brings this window forward on a machine (to sign in, for example). */
+  show(machineId) {
+    if (!webApiAlive) return;
+    if (conns.some((c) => c.id === machineId)) select(machineId);
+    try {
+      const win = window.frameElement && window.frameElement.ownerDocument.defaultView.frameElement;
+      const pid = Number(win && win.closest('.window')?.dataset.pid);
+      if (pid) PLAT.host.callCommand('process.focus', pid);
+    } catch (_) { /* stays where it is */ }
+  },
+};
+
 let windowTitle = '';
 function setWindowTitle(c) {
   const t = c ? `${c.name} — Remote Machines` : 'Remote Machines';
@@ -1100,11 +1226,26 @@ function renderMain() {
 /** A narrow window shows the machine list as a drawer: the head keeps the button that opens it. */
 const narrowHead = (menuBtn) => (document.body.classList.contains('narrow') ? h('div', { class: 'head' }, menuBtn) : null);
 
+/** Where wos-proxy's line goes (Remote Machines then reaches its bridge under /ssh). */
+function wosLineRow() {
+  const input = h('input', { type: 'text', class: 'mono', 'data-field': 'wos-line', placeholder: 'http://127.0.0.1:7820#wos_…', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'The line wos-proxy prints' });
+  const use = async () => {
+    const w = parseWosLine(input.value);
+    if (!w) return toast("That isn't wos-proxy's line: paste it whole, like http://127.0.0.1:7820#wos_…", 'bad');
+    await pairWithWos(w);
+    checkBridge();
+  };
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && use());
+  return h('div', { class: 'wos-line' },
+    h('div', { class: 'hint' }, 'Then paste the line wos-proxy prints (one pairing for every app):'),
+    h('div', { class: 'row' }, input, h('button', { type: 'button', class: 'btn sm primary', 'data-action': 'use-wos-line', onclick: use }, 'Use')));
+}
+
 /** What to do first: start the bridge, then add a machine. */
 function welcomeScreen() {
   const b = bridge.state;
   const ok = b === 'ok';
-  const addr = h('code', {}, settings.bridgeUrl || DEFAULT_BRIDGE);
+  const addr = h('code', {}, bridgeShown());
   const step1 = h('div', { class: 'step' },
     h('span', { class: 'step-n' + (ok ? ' done' : '') }, ok ? ic('check', 13) : '1'),
     h('div', { class: 'step-body' },
@@ -1113,6 +1254,7 @@ function welcomeScreen() {
         : b === 'forbidden' ? ['It runs at ', addr, ' but only accepts other sites. Restart it with ', h('code', {}, `--origin ${location.origin}`), '.']
         : ['A browser can\'t open SSH connections itself, so a small bridge does it. This app looks for it at ', addr, '.']),
       b === 'down' ? downloadBox() : null,
+      b === 'down' ? wosLineRow() : null,
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'btn sm', onclick: () => openBridgeSettings() }, ic('link', 13), 'Bridge Settings…'),
         ok ? null : h('button', { type: 'button', class: 'btn sm ghost', onclick: () => checkBridge() }, ic('refresh', 13), 'Check Again'))));
@@ -1133,7 +1275,7 @@ function welcomeScreen() {
 function statusScreen(c, st) {
   const s = st.session;
   const wrap = (...kids) => h('div', { class: 'pane' }, h('div', { class: 'scroll' }, h('div', { class: 'empty' }, ...kids)));
-  if (s.status === 'connecting') return wrap(h('div', { class: 'big' }, ic('loader', 26, 'spin')), h('h3', {}, `Connecting to ${c.name}…`), h('p', {}, s.error || `${addressOf(c)} through the bridge at ${settings.bridgeUrl}`));
+  if (s.status === 'connecting') return wrap(h('div', { class: 'big' }, ic('loader', 26, 'spin')), h('h3', {}, `Connecting to ${c.name}…`), h('p', {}, s.error || `${addressOf(c)} through the bridge at ${bridgeShown()}`));
   if (s.status === 'needs-login') {
     // Kept while the state lasts, so a redraw doesn't drop what's typed.
     if (!st.signin || st.signin.why !== s.error) st.signin = { why: s.error, el: signInCard(c, st) };
@@ -2615,7 +2757,7 @@ function askPassword(title, hint) {
 }
 
 function openBridgeSettings() {
-  const url = h('input', { type: 'url', value: settings.bridgeUrl, spellcheck: 'false', placeholder: DEFAULT_BRIDGE });
+  const url = h('input', { type: 'url', 'data-field': 'bridge-url', value: settings.bridgeUrl, spellcheck: 'false', placeholder: `${DEFAULT_BRIDGE}, or the line wos-proxy prints` });
   const token = h('input', { type: 'password', placeholder: 'Only if the bridge printed one', autocomplete: 'off' });
   secretOf('bridge').then((s) => { if (s?.token) token.value = s.token; });
   const result = h('div', { class: 'hint', role: 'status' });
@@ -2623,7 +2765,8 @@ function openBridgeSettings() {
   const test = async () => {
     show('hint', 'loader', 'Checking…');
     try {
-      const res = await fetch(new URL('health', url.value.trim().replace(/\/+$/, '') + '/'), { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      const w = parseWosLine(url.value);
+      const res = await fetch(w ? `${w.url}/ssh/health` : new URL('health', url.value.trim().replace(/\/+$/, '') + '/'), { cache: 'no-store', signal: AbortSignal.timeout(6000) });
       const body = await res.json();
       if (body.bridge !== 'workspace-ssh') throw new Error("That isn't the SSH bridge");
       if (body.originAllowed === false) show('err', 'alert', `Bridge ${body.version} is running but refuses this site: start it with --origin ${location.origin}`);
@@ -2633,12 +2776,14 @@ function openBridgeSettings() {
   url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); test(); } });
   const m = openModal({ title: 'SSH Bridge', width: 560, render: () => [
     h('p', {}, 'A browser can’t open SSH connections itself, so a small bridge on your computer does it: the workspace-ssh bridge. It installs and writes nothing on your machines.'),
-    h('label', { class: 'field' }, 'Bridge address', url),
+    h('label', { class: 'field' }, 'Bridge address (or the line wos-proxy prints)', url),
     h('label', { class: 'field' }, 'Access token', token),
     result,
-    h('div', { class: 'hint' }, 'On this computer: ', h('code', {}, 'node bridge.mjs'), ' (localhost sites are allowed). On another machine: ', h('code', {}, `node bridge.mjs --host 0.0.0.0 --origin ${location.origin}`), ', which prints a token to paste above. From an https site, put the bridge behind https too.'),
+    h('div', { class: 'hint' }, 'On this computer: ', h('code', {}, 'node wos-proxy.mjs'), ' or ', h('code', {}, 'node bridge.mjs'), ' (localhost sites are allowed). On another machine: ', h('code', {}, `node bridge.mjs --host 0.0.0.0 --origin ${location.origin}`), ', which prints a token to paste above. From an https site, put the bridge behind https too.'),
     downloadBox(),
-    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', onclick: test }, 'Test'), h('button', { type: 'button', class: 'btn primary', onclick: async () => {
+    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', onclick: test }, 'Test'), h('button', { type: 'button', class: 'btn primary', 'data-action': 'save-bridge', onclick: async () => {
+      const w = parseWosLine(url.value);
+      if (w) { await pairWithWos(w); m.close(true); checkBridge(); return; }
       settings.bridgeUrl = (url.value.trim() || DEFAULT_BRIDGE).replace(/\/+$/, '');
       saveSettings();
       // Saving here is the person choosing this bridge: approve its origin and seal the token with it.
@@ -2792,6 +2937,9 @@ async function init() {
   const cleanup = () => { appearanceSub?.unsubscribe?.(); for (const st of live.values()) { for (const t of st.terms.list) if (t.id) st.session.rpc('term.close', { id: t.id }).catch(() => {}); st.mount?.unmount(); st.mount = null; st.session.close(); } };
   window.addEventListener('pagehide', cleanup);
   window.addEventListener('beforeunload', cleanup);
+  // The newest Remote Machines window serves the Web Browser (every window is the same owner, KRN-10).
+  try { PLAT.host.registerCommand('remote-machines.web', () => webApi, { callable: false, title: 'Remote Machines: sites through a machine', icon: 'lan' }); } catch (_) { /* older OS */ }
+  window.addEventListener('pagehide', () => { webApiAlive = false; });
   // For tests and the console.
   window.__remoteMachines = { RemoteMount, live, ensureBridgeApproved, get conns() { return conns; }, get settings() { return settings; }, get bridge() { return bridge; }, select, openTerminal, loadDir, loadContainers, stateOf, uploadVfsPaths, saveToVfs, get appearance() { return appearance; } };
 }

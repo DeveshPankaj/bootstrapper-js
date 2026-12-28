@@ -60,6 +60,8 @@ try {
         window.fs.writeFileSync('/etc/settings/14-theme-builder.js', stale);
         window.fs.writeFileSync('/etc/settings/99-example.js', stale.replace(/14-theme-builder/g, '99-example').replace('Theme Builder', 'Example'));
         window.fs.writeFileSync('/etc/settings/19-apps.js', stale.replace(/14-theme-builder/g, '19-apps').replace('Theme Builder', 'Apps'));
+        window.fs.writeFileSync('/etc/settings/02-projects.js', stale.replace(/14-theme-builder/g, '02-projects').replace('Theme Builder', 'Projects'));
+        window.fs.writeFileSync('/etc/settings/05-layout.js', stale.replace(/14-theme-builder/g, '05-layout').replace('Theme Builder', 'Layout'));
     });
 
     const rounds = [];
@@ -75,6 +77,7 @@ try {
     check('retired sections are gone (even with old files in the vfs)', !first.includes('Theme Builder') && !first.includes('Example'), first.join(', '));
     check('the usual sections are there', ['Wallpaper', 'Window Manager', 'Managers', 'Dock', 'Startup Apps'].every(l => first.includes(l)));
     check('the retired Apps page (default explorer) is gone', !first.includes('Apps'), first.join(', '));
+    check('the retired Projects and Layout pages are gone', !first.includes('Projects') && !first.includes('Layout'), first.join(', '));
 
     const managers = await show(f, 'Managers');
     check('Managers has a page title', /^Managers/.test(managers.trim()), managers.slice(0, 60));
@@ -108,6 +111,34 @@ try {
     await sleep(400);
     const escaped = await page.evaluate(() => ['/etc/evil.json', '/evil.json', '/etc/wm/evil.json'].filter(p => window.fs.existsSync(p)));
     check('a theme name cannot write outside /etc/wm/themes', escaped.length === 0, escaped.join(', '));
+
+    // Storage: Object Storage (OPFS) next to the vfs backend
+    await page.evaluate(async () => {
+        const o = window.platform.host.getObjectStorage();
+        if (!(await o.headBucket('settings-test').catch(() => null))) await o.createBucket('settings-test');
+        await o.putObject('settings-test', 'a.txt', 'hello world');
+    });
+    let storage = await show(f, 'Storage');
+    storage = (await until(async () => {
+        const t = await f.evaluate(() => document.querySelector('.settings-content').innerText);
+        return /Buckets\s*\n?\s*\d/.test(t) ? t : null;
+    }, 8000)) || storage;
+    check('Storage has an Object Storage (OPFS) group', /Object Storage \(OPFS\)/i.test(storage) && /\/mnt\/objects/.test(storage), storage.slice(0, 200));
+    const counts = await f.evaluate(() => ({
+        buckets: document.querySelector('[data-status=buckets]')?.textContent,
+        objects: document.querySelector('[data-status=objects]')?.textContent,
+        size: document.querySelector('[data-status=size]')?.textContent,
+    }));
+    check('Storage counts buckets, objects and size', Number(counts.buckets) >= 1 && Number(counts.objects) >= 1 && /B$/.test(counts.size || ''), JSON.stringify(counts));
+    check('Storage shows the quota and persistent storage', /This site uses/.test(storage) && /Persistent storage/.test(storage), storage.slice(-400));
+    await f.locator('[data-action=open-objects]').click({ force: true });
+    check('Open in Files opens Object Storage', !!(await until(() => page.evaluate(() => !!document.querySelector('.window[data-name="explorer"]')), 8000)));
+    await page.evaluate(() => document.querySelectorAll('.window[data-name="explorer"]').forEach(w => w.remove()));
+    await page.evaluate(() => window.platform.host.getObjectStorage().deleteBucket('settings-test', { force: true }));
+
+    const arch = await show(f, 'Architecture');
+    check('Architecture shows Object Storage and no layout presets', /Object Storage/.test(arch) || (await f.locator('text=Object Storage').count()) > 0, arch.slice(0, 120));
+    check('Architecture no longer mentions layouts.json / set-layout', !(await f.evaluate(() => /layouts\.json|set-layout/.test(document.querySelector('.settings-content').innerText))));
 
     const startup = await show(f, 'Startup Apps');
     check('Startup Apps lists installed apps only', /Audio Player/.test(startup) && !/Task Manager|Bookmarks/.test(startup), startup.slice(0, 200));

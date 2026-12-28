@@ -13,6 +13,8 @@ const HOME = '/home/user1';
 const STATIC = '/public/mount/opt/apps/youtube-player';   // trusted copies (D1): the engine always comes from here
 const ENGINE_URL = `${STATIC}/engine-worker.js`;
 const PROXY_SCRIPT_URL = `${STATIC}/ytdl-proxy.mjs`;
+// The one helper for every app (Node 20+): the same relay on the same port, plus the other apps' helpers.
+const HELPER_SCRIPT_URL = '/public/downloads/wos-proxy/wos-proxy.mjs';
 const ENGINE_PROTOCOL = 1;
 const PROXY_PROTOCOL = 1;
 const DATA_DIR = `${HOME}/.local/share/youtube-player`;
@@ -31,15 +33,38 @@ const FILES_MAX = 1024 * MB;   // into a vfs folder: refused, offered for this c
 const MAX = 2048 * MB;         // anything: the engine's WebAssembly memory can't hold more
 const IDLE_MS = 5 * 60 * 1000; // the engine (Python, ~100 MB) stops this long after its last job
 const INFO_TTL = 20 * 60 * 1000;
-const LIST_MAX = 100;
+const LIST_MAX = 500;          // finished downloads kept (a playlist's worth or two: localCopy finds copies here)
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
+// wos-proxy's pairing, shared by the apps that use it (YouTube Player, Claude, ESP Workbench, Remote
+// Machines; each has a copy of these lines): the line http://127.0.0.1:7820#wos_… pasted into one is
+// saved here, and the others use it from there. Only this computer, only a wos_ code.
+const WOS_PAIRING_PATH = '/home/user1/.config/wos-proxy/pairing.json';
+function parseWosLine(text) {
+  const m = /^\s*http:\/\/(?:127\.0\.0\.1|localhost):(\d{1,5})\/?#(wos_[A-Za-z0-9_-]{20,64})\s*$/.exec(String(text || ''));
+  const port = m ? Number(m[1]) : 0;
+  return port >= 1 && port <= 65535 ? { url: `http://127.0.0.1:${port}`, token: m[2] } : null;
+}
+function readWosPairing(fsys) {
+  try { const j = JSON.parse(fsys.readFileSync(WOS_PAIRING_PATH, 'utf8')); return j && parseWosLine(`${j.url}#${j.token}`); } catch (_) { return null; }
+}
+function saveWosPairing(fsys, p) {
+  try {
+    let dir = '';
+    for (const part of ['home', 'user1', '.config', 'wos-proxy']) { dir += `/${part}`; if (!fsys.existsSync(dir)) fsys.mkdirSync(dir); }
+    fsys.writeFileSync(WOS_PAIRING_PATH, JSON.stringify({ url: p.url, token: p.token }, null, 2));
+  } catch (_) { /* best effort: this app is paired either way */ }
+}
 const TOKEN = /^ytp_[A-Za-z0-9_-]{20,}$/;
-// The line the relay prints, `http://127.0.0.1:7824#ytp_…`, as { url, token }. Only this computer.
+// The line the relay prints, as { url, token }. Only this computer. wos-proxy's line
+// (`http://127.0.0.1:7820#wos_…`, saved with the /ytdl path) reaches the relay under /ytdl;
+// ytdl-proxy.mjs's (`http://127.0.0.1:7824#ytp_…`) is the relay itself.
 function parsePairing(text) {
+  const w = parseWosLine(String(text || '').replace(/\/ytdl(?=#)/, ''));
+  if (w) return { url: `${w.url}/ytdl`, token: w.token, wos: true };
   const m = /^\s*(http:\/\/(?:127\.0\.0\.1|localhost):(\d{1,5}))\/?#(\S+)\s*$/.exec(String(text || ''));
-  if (!m) throw new Error('Paste the whole line the relay printed, like http://127.0.0.1:7824#ytp_….');
+  if (!m) throw new Error('Paste the whole line wos-proxy printed, like http://127.0.0.1:7820#wos_….');
   if (!TOKEN.test(m[3])) throw new Error('The pairing code in that line isn\'t complete.');
   const port = Number(m[2]);
   if (!port || port > 65535) throw new Error('That port isn\'t right.');
@@ -95,7 +120,7 @@ const ACTIVE = new Set(['queued', 'downloading', 'processing']);
 const isActive = (d) => ACTIVE.has(d.status);
 // The status line of a download row.
 function describe(d) {
-  if (d.status === 'queued') return 'Waiting…';
+  if (d.status === 'queued') return d.step === 'lookup' ? 'Looking up the qualities…' : 'Waiting…';
   if (d.status === 'processing') {
     const pct = d.fraction ? ` ${Math.floor(d.fraction * 100)}%` : '';
     if (d.step === 'save') return `Saving…${pct}`;
@@ -134,6 +159,23 @@ function engineText(e) {
   if (e.stage === 'ffmpeg') return e.detail || 'Getting ffmpeg…';
   return `yt-dlp ${e.ytdlp} · Python ${e.python}`;
 }
+// What "Download all" asks for: one choice for every video, each video getting the nearest it offers.
+const BATCH_CHOICES = [
+  { id: 'v1080', label: 'Up to 1080p', kind: 'video' },
+  { id: 'v720', label: 'Up to 720p', kind: 'video' },
+  { id: 'v480', label: 'Up to 480p', kind: 'video' },
+  { id: 'audio', label: 'Audio', kind: 'audio' },
+  { id: 'mp3', label: 'MP3', kind: 'audio' },
+];
+// A video's choice for a batch choice: the tallest video at or under the height (else its smallest),
+// or the audio / MP3 choice itself. null when it offers nothing of that kind.
+function pickChoice(choices, wanted) {
+  const list = Array.isArray(choices) ? choices : [];
+  const height = (/^v(\d+)$/.exec(String(wanted || '')) || [])[1];
+  if (!height) return list.find((c) => c.id === wanted) || null;
+  const videos = list.filter((c) => c.kind === 'video' && Number.isFinite(c.height)).sort((a, b) => b.height - a.height);
+  return videos.find((c) => c.height <= Number(height)) || videos[videos.length - 1] || null;
+}
 const MIME = { mp4: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm', m4a: 'audio/mp4', mp3: 'audio/mpeg', opus: 'audio/ogg', ogg: 'audio/ogg' };
 const choiceHeight = (choice) => Number((/^v(\d+)$/.exec(String(choice || '')) || [])[1]) || 0;
 const hasJspi = () => typeof WebAssembly !== 'undefined' && (typeof WebAssembly.Suspending === 'function' || typeof WebAssembly.Function === 'function');
@@ -161,13 +203,24 @@ function create({ platform, appDir }) {
       fs().writeFileSync(path, JSON.stringify(value));
     } catch (_) { /* best effort */ }
   }
+  // relay.json, else (only when there's no relay.json at all) wos-proxy's shared pairing. Disconnect
+  // leaves { off: true }, so a shared pairing doesn't bring the relay back.
+  // relay.json, else (only when there's none) wos-proxy's shared pairing. A saved wos-proxy pairing follows
+  // the shared one (every app writes it when a line is pasted, so a new code pasted anywhere reaches here).
   function getProxy() {
     const p = readJson(RELAY_PATH, null);
-    try { return p && typeof p.url === 'string' && TOKEN.test(p.token || '') ? parsePairing(`${p.url}#${p.token}`) : null; } catch (_) { return null; }
+    const w = p && p.off ? null : readWosPairing(fs());
+    const shared = w ? { url: `${w.url}/ytdl`, token: w.token, wos: true } : null;
+    if (!p) return shared;
+    try {
+      const own = typeof p.url === 'string' && typeof p.token === 'string' ? parsePairing(`${p.url}#${p.token}`) : null;
+      return own && own.wos && shared ? shared : own;
+    } catch (_) { return null; }
   }
   function setProxy(p) {
-    if (!p) { try { fs().unlinkSync(RELAY_PATH); } catch (_) { /* not there */ } }
+    if (!p) writeJson(RELAY_PATH, { off: true });
     else writeJson(RELAY_PATH, { url: p.url, token: p.token });
+    if (p && p.wos) saveWosPairing(fs(), { url: p.url.replace(/\/ytdl$/, ''), token: p.token });
     if (engine.worker) engine.worker.postMessage({ t: 'proxy', proxy: p || null });
   }
   // Object Storage (platform.host.getObjectStorage()), when this browser has it: every bucket is a folder
@@ -210,7 +263,7 @@ function create({ platform, appDir }) {
     if (!p) return { ok: false, kind: 'pair', error: 'Not connected to the relay.' };
     let res;
     try { res = await fetch(`${p.url}/v1/status`, { headers: { authorization: `Bearer ${p.token}` }, cache: 'no-store' }); }
-    catch (_) { return { ok: false, kind: 'down', error: `Nothing answers at ${p.url}. Is the relay running? (node ytdl-proxy.mjs)` }; }
+    catch (_) { return { ok: false, kind: 'down', error: `Nothing answers at ${p.url}. Is the relay running? (node wos-proxy.mjs)` }; }
     let data = null;
     try { data = await res.json(); } catch (_) { /* not JSON */ }
     if (res.status === 401) return { ok: false, kind: 'pair', error: 'The pairing code doesn\'t match the relay. Paste the line it prints again.' };
@@ -502,6 +555,78 @@ function create({ platform, appDir }) {
     return id;
   }
 
+  // ── Several at once ("Download all" on a playlist) ─
+  // Every video gets a row at once; then one at a time: look it up, pick the nearest quality, download.
+  // A row that hasn't reached the engine yet is cancelled here (waiting).
+  const batchQueue = [];
+  const waiting = new Set();
+  let batchRunning = false;
+  // A finished copy of this kind that's still there.
+  function hasCopy(videoId, kind) {
+    const f = fs();
+    return getDownloads().some((d) => d.status === 'done' && d.path && d.videoId === videoId && d.kind === kind && !d.missing
+      && (() => { try { return f.statSync(d.path).isFile(); } catch (_) { return false; } })());
+  }
+  // items: [{ videoId, title, url? }] in playlist order. Returns { ids, skipped }.
+  function startMany(items, wanted, settings, { skipDone = true } = {}) {
+    const pref = BATCH_CHOICES.find((c) => c.id === wanted);
+    if (!pref) throw new Error('Pick a quality first.');
+    if (settings.dest === 'files') {
+      const problem = folderProblem(settings.folder);
+      if (problem) throw new Error(problem);
+    }
+    const seen = new Set();
+    const rows = [];
+    let skipped = 0;
+    for (const it of Array.isArray(items) ? items : []) {
+      const videoId = it && VIDEO_ID_RE.test(String(it.videoId)) ? String(it.videoId) : null;
+      if (!videoId || seen.has(videoId)) continue;
+      seen.add(videoId);
+      if (skipDone && hasCopy(videoId, pref.kind)) { skipped++; continue; }
+      const url = checkLink(it.url || `https://www.youtube.com/watch?v=${videoId}`);
+      if (url instanceof Error) continue;
+      rows.push({
+        id: `d${++engine.seq}-${Date.now().toString(36)}`, url, videoId, title: String(it.title || '').slice(0, 200) || `Video ${videoId}`,
+        label: pref.label, choice: pref.id, kind: pref.kind, status: 'queued', when: Date.now(), dest: settings.dest, folder: settings.folder,
+      });
+    }
+    if (!rows.length) return { ids: [], skipped };
+    downloads = [...rows, ...getDownloads()];
+    for (const row of rows) { waiting.add(row.id); batchQueue.push({ id: row.id, wanted: pref.id, settings: { dest: settings.dest, folder: settings.folder } }); }
+    emit({ type: 'downloads' });
+    pumpBatch();
+    return { ids: rows.map((r) => r.id), skipped };
+  }
+  async function pumpBatch() {
+    if (batchRunning) return;
+    batchRunning = true;
+    try {
+      for (let job; (job = batchQueue.shift());) {
+        const still = () => { const d = byId(job.id); return d && d.status === 'queued' ? d : null; };
+        if (!still()) { waiting.delete(job.id); continue; }
+        updateDownload(job.id, { step: 'lookup' });
+        const info = await lookUp(still() ? still().url : '').catch((e) => ({ ok: false, error: e.message }));
+        const row = still();
+        if (!row) { waiting.delete(job.id); continue; }
+        const fail = (error) => { waiting.delete(job.id); updateDownload(job.id, { status: 'failed', step: undefined, error }); saveList(); };
+        if (!info || !info.ok) { fail((info && info.error) || 'yt-dlp couldn\'t read that video.'); continue; }
+        const choice = pickChoice(info.choices, job.wanted);
+        if (!choice) { fail(job.wanted === 'audio' || job.wanted === 'mp3' ? 'No audio was offered for this video.' : 'No video was offered for this video.'); continue; }
+        const verdict = check(choice, job.settings);
+        if (verdict.error) { fail(verdict.error); continue; }   // a confirm was answered for the whole batch
+        const ready = { ...row, title: row.title.startsWith('Video ') && info.title ? info.title : row.title, url: info.url, label: choice.label, choice: choice.id, step: undefined };
+        updateDownload(job.id, ready);
+        waiting.delete(job.id);
+        await run(ready, info, choice, job.settings);
+      }
+    } finally {
+      batchRunning = false;
+    }
+  }
+  function cancelAll() {
+    for (const d of getDownloads()) if (isActive(d)) cancel(d.id);
+  }
+
   async function run(row, info, choice, settings) {
     const { id } = row;
     const r = await request('download', { url: info.url, video_id: info.video_id, choice: choice.id }, (p) => {
@@ -583,7 +708,14 @@ function create({ platform, appDir }) {
 
   const byId = (id) => getDownloads().find((d) => d.id === id) || null;
   function cancel(id) {
-    const writing = saving.get(String(id));
+    id = String(id);
+    if (waiting.has(id)) {   // not with the engine yet (a batch row)
+      waiting.delete(id);
+      const d = byId(id);
+      if (d && isActive(d)) { updateDownload(id, { status: 'cancelled', step: undefined }); saveList(); }
+      return;
+    }
+    const writing = saving.get(id);
     if (writing) writing.abort();
     else if (engine.worker) engine.worker.postMessage({ t: 'cancel', id: String(id) });
   }
@@ -636,11 +768,13 @@ function create({ platform, appDir }) {
     emit({ type: 'relay' });
   }
 
-  async function downloadRelayScript() {
-    const res = await fetch(PROXY_SCRIPT_URL, { cache: 'no-cache' });
+  // which: 'wos-proxy' (the helper for every app) or 'ytdl-proxy' (this app's relay alone).
+  async function downloadRelayScript(which = 'wos-proxy') {
+    const single = which === 'ytdl-proxy';
+    const res = await fetch(single ? PROXY_SCRIPT_URL : HELPER_SCRIPT_URL, { cache: 'no-cache' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const url = URL.createObjectURL(new Blob([await res.text()], { type: 'text/javascript' }));
-    saveBlob(url, 'ytdl-proxy.mjs');
+    saveBlob(url, single ? 'ytdl-proxy.mjs' : 'wos-proxy.mjs');
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
@@ -649,7 +783,9 @@ function create({ platform, appDir }) {
   return {
     hasJspi,
     relay: () => { const p = getProxy(); return p ? { url: p.url } : null; },
-    relayCommand: (origin) => `node ytdl-proxy.mjs --origin ${origin}`,
+    relayCommand: (origin) => `node wos-proxy.mjs --origin ${origin}`,
+    // The same without saving it first (macOS, Linux): the site's run.sh fetches and runs it.
+    relayOneLiner: (origin) => `curl -fsSL ${origin}/public/run.sh | bash -s -- ${origin} wos-proxy`,
     checkRelay: () => checkRelay(),
     pair,
     unpair,
@@ -664,7 +800,11 @@ function create({ platform, appDir }) {
     folderProblem,
     check,
     start,
+    batchChoices: () => BATCH_CHOICES.map((c) => ({ ...c })),
+    startMany,
+    hasCopy,
     cancel,
+    cancelAll,
     remove: removeDownload,
     clearFinished,
     open,
@@ -679,7 +819,7 @@ function create({ platform, appDir }) {
     tilde,
     // Tests (window.__youtubePlayerApp.downloads in a window).
     test: {
-      parsePairing, checkLink, describe, fmtBytes, fmtTime, safeName, uniquePath,
+      parsePairing, checkLink, describe, fmtBytes, fmtTime, safeName, uniquePath, pickChoice,
       allowTestOrigin(origin) {
         testOrigins = [String(new URL(origin).origin)];
         if (engine.worker) engine.worker.postMessage({ t: 'init', proxy: getProxy(), testOrigins });
@@ -702,4 +842,4 @@ function create({ platform, appDir }) {
   };
 }
 
-Object.assign(exports, { create, parsePairing, checkLink, describe, percent, fmtBytes, fmtTime, safeName, uniquePath, engineText });
+Object.assign(exports, { create, parsePairing, checkLink, describe, percent, fmtBytes, fmtTime, safeName, uniquePath, engineText, pickChoice, BATCH_CHOICES });

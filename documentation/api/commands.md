@@ -11,7 +11,7 @@ Commands are the primary IPC mechanism in bootstrapper-js. Any script with acces
 ```javascript
 // From any VFS script or compiled module:
 platform.host.callCommand('notify', { title: 'Hello', body: 'World' });
-platform.host.callCommand('set-layout', 'classic');
+platform.host.callCommand('set-appearance-mode', 'dark');
 platform.host.callCommand('process.kill', 42);
 
 // From a .run DSL file (command() is in scope):
@@ -98,15 +98,6 @@ platform.host.callCommand('add-desktop');
 ## Layout & window manager commands
 
 Registered by `src/core/layout/index.tsx`.
-
-### `set-layout(layoutId)`
-
-Switch to a named layout preset. Writes `{ "layout": layoutId }` to `/etc/wm/config.json` and pushes to `layoutSubject` (reactive — no page reload needed). Layout definitions come from `/etc/wm/layouts.json`.
-
-```javascript
-platform.host.callCommand('set-layout', 'classic');
-platform.host.callCommand('set-layout', 'fullscreen');
-```
 
 ### `set-window-manager-settings(settings)`
 
@@ -372,11 +363,28 @@ See `documentation/apps/remote-machines.md`.
 
 Source: registry app (`/opt/apps/remote-machines/main.js`)
 
-### `ui.diff(body, props)`
+### `remote-machines.web()`
 
-Diff viewer for comparing two files or text inputs.
+Registered by Remote Machines' page while its window is open (`callable: false`). Returns `{ alive, machines, open, configure,
+close, show }`, through which the Web Browser opens sites through a machine. See `documentation/apps/web-browser.md`.
 
-Source: VFS app (diff.js)
+Source: registry app (`/opt/apps/remote-machines/main.html`)
+
+### `ui.web-browser(body, props, url?)`
+
+Web Browser: any web site in a window, with tabs, fetched by wos-proxy on this computer (`/web`), by a machine in Remote
+Machines, or framed directly. Each proxied site runs at its own `http://<id>.localhost:<port>` origin. A `url` opens as a tab
+in the last used window (`reuseWindow`). See `documentation/apps/web-browser.md`.
+
+Source: registry app (`/opt/apps/web-browser/main.js`)
+
+### `ui.dev-utils(body, props, tool?, a?, b?)`
+
+Dev Utils: JSON, Diff, Base64, URL, JWT, hashes, UUIDs, timestamps, colors, images and PDFs. Only `'diff'` is accepted
+as `tool`: it opens the Diff tool on the vfs file `a` and compares it with `b`, or asks for the other file in the system
+file dialog. Files' "Compare with…" calls it this way.
+
+Source: registry app (`/opt/apps/dev-utils/main.js`)
 
 ### `ui.bookmarks(body, props)`
 

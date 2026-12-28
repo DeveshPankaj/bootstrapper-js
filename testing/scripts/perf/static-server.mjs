@@ -1,6 +1,7 @@
 // Serves docs/ the way GitHub Pages does, to test the production build as deployed:
 // static files only, Access-Control-Allow-Origin: *, Cache-Control: max-age=600,
-// directory → index.html, unknown path → 404.html with status 404.
+// directory → index.html, unknown path → 404.html with status 404, Last-Modified and a 304 for a
+// GET whose If-Modified-Since isn't older than the file.
 // Usage: node testing/scripts/perf/static-server.mjs [port=8090]
 import { createServer } from 'http';
 import { readFile, stat } from 'fs/promises';
@@ -13,12 +14,19 @@ const TYPES = {
     '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.map': 'application/json; charset=utf-8',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml',
     '.webp': 'image/webp', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.md': 'text/markdown; charset=utf-8',
-    '.txt': 'text/plain; charset=utf-8', '.run': 'application/octet-stream', '.zip': 'application/zip', '.mp3': 'audio/mpeg',
+    '.txt': 'text/plain; charset=utf-8', '.sh': 'application/x-sh', '.run': 'application/octet-stream', '.zip': 'application/zip', '.mp3': 'audio/mpeg',
 };
 
-const send = async (res, file, status = 200) => {
+const send = async (req, res, file, status = 200) => {
+    const modified = new Date(Math.floor((await stat(file)).mtimeMs / 1000) * 1000);
+    const since = Date.parse(req.headers['if-modified-since'] || '');
+    if (status === 200 && !Number.isNaN(since) && modified.getTime() <= since) {
+        res.writeHead(304, { 'Last-Modified': modified.toUTCString(), 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'max-age=600' });
+        return res.end();
+    }
     const body = await readFile(file);
     res.writeHead(status, {
+        'Last-Modified': modified.toUTCString(),
         'Content-Type': TYPES[extname(file).toLowerCase()] || 'application/octet-stream',
         'Content-Length': body.length,
         'Access-Control-Allow-Origin': '*',
@@ -34,8 +42,8 @@ createServer(async (req, res) => {
         if (!file.startsWith(ROOT)) throw new Error('outside root');
         const s = await stat(file).catch(() => null);
         if (s?.isDirectory()) file = join(file, 'index.html');
-        if (s || (await stat(file).catch(() => null))) return await send(res, file);
-        return await send(res, join(ROOT, '404.html'), 404);
+        if (s || (await stat(file).catch(() => null))) return await send(req, res, file);
+        return await send(req, res, join(ROOT, '404.html'), 404);
     } catch (_) {
         res.writeHead(404, { 'Access-Control-Allow-Origin': '*' }); res.end('Not found');
     }
