@@ -166,6 +166,10 @@ const target = await platform.host.showFileDialog({ mode: 'save', name: 'Untitle
 
 The dialog keeps its last folder, recent folders and the hidden-files toggle in `~/.local/share/file-dialog/state.json`. Tests drive it with `testing/scripts/lib/file-dialog.mjs`.
 
+#### `platform.host.registerAgentTool(tool)` → `{ remove }`
+
+Offers a tool to browser agents (WebMCP). Reference: [features/webmcp.md](../features/webmcp.md#tools-of-apps).
+
 ### Widget methods
 
 #### `platform.host.registerWidget(name, render, meta?)` → `{ remove() }`

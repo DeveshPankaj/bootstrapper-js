@@ -277,3 +277,18 @@ Each decision: the context that forced it, what we do, and what it costs. Findin
   - Bookmarks of vfs files follow D10: they open with the file's viewer or an app that declared
     its extension, and never run it.
 - **Tests**: `src/kernel/link-patterns.test.ts`; `testing/scripts/test-bookmarks.mjs`.
+
+## D19 — Browser agents get tools with limits, not the platform (2026-12-28)
+- **Decision**:
+  - The OS registers tools with the browser's agent (WebMCP, `src/system/webmcp.ts`). They are on by default where
+    the browser has WebMCP, and Settings › Browser Agents turns them off, one by one or all.
+  - An agent is not a trusted app: text it reads can steer it. It gets no command strings, no Run and no Terminal
+    (D9, D10), never writes a kernel-owned path (D6), and reads no hidden file unless the user allows it.
+  - Changes ask first by default, with the diff. Deleting can't be allowed ahead of time from the question, and web
+    addresses and files on other computers always ask, because they can carry data out.
+  - The settings are in `/etc/webmcp.json`, out of the tools' reach.
+  - Tools are never exposed to other origins.
+- **Consequence**: an app can offer tools too (`host.registerAgentTool`), and its own code decides what they do. That
+  fits the threat model (installed apps are trusted). An agent that can also click in the page can answer the question
+  itself, so the question guards against surprises, not against a hostile browser.
+- **Tests**: `src/system/agent-tools.test.ts`; `testing/scripts/test-webmcp.mjs`.

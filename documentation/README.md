@@ -35,6 +35,7 @@ The plan and progress live in the root [TODO.md](../TODO.md); regression tests i
 |---|---|
 | [features/widgets.md](features/widgets.md) | Desktop widgets — registration, visibility, cron scheduling |
 | [features/object-storage.md](features/object-storage.md) | Object Storage — S3-style store on disk for big files: API, limits, the /mnt/objects folder, Files view |
+| [features/webmcp.md](features/webmcp.md) | WebMCP — the tools browser agents get, what they're asked for, tools of apps |
 | [features/window-snap.md](features/window-snap.md) | Window snap — 4 quadrants + halves + maximize, snap zones, preview |
 
 ## API reference

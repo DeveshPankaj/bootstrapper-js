@@ -248,7 +248,8 @@ check('the board still has its copy', await fake(() => window.__fakeEsp.devices[
 
 // ── MicroPython examples ─────────────────────────────────────────────────────────────────────
 await click('[data-role=upy-view] [data-view=examples]');
-check('Examples lists all of them', await until(async () => (await app.locator('[data-role=example-list] [data-example]').count()) === 28, 5000));
+const EXAMPLES = (await (await fetch(`${BASE}/public/mount/opt/apps/esp-workbench/examples/index.json`)).json()).examples.length;
+check('Examples lists all of them', await until(async () => (await app.locator('[data-role=example-list] [data-example]').count()) === EXAMPLES, 5000));
 check('an example for other chips is dimmed (touch: not the C3)', (await app.locator('[data-example=touch].off').count()) === 1);
 await click('[data-role=example-list] [data-example=blink]');
 const pinField = () => $('[data-role=example-settings] [data-setting=LED_PIN] input');

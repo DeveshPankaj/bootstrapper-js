@@ -160,6 +160,8 @@ type ProcessEntry = {
   close: () => void;   // SIGTERM: runs callbacks then closes
   kill: () => void;    // SIGKILL: force-closes, no callbacks
   focus: () => void;   // restores the window if minimized and brings it to the front
+  minimize: () => void;
+  maximize: () => void;
   messages$: Subject<unknown>;
   servicePlatformName: string;
   startedAt: number;
@@ -220,6 +222,15 @@ const registerProcessCommands = () => {
   // the front, like clicking it in the dock. Used by Task Manager's "Show".
   platform.host.registerCommand("process.focus", (pid: number | string) => {
     processRegistry.get(Number(pid))?.focus();
+  });
+
+  // `process.minimize(pid)` / `process.maximize(pid)` - what the title bar buttons do, but
+  // never the reverse: a minimized or maximized window stays as it is.
+  platform.host.registerCommand("process.minimize", (pid: number | string) => {
+    processRegistry.get(Number(pid))?.minimize();
+  });
+  platform.host.registerCommand("process.maximize", (pid: number | string) => {
+    processRegistry.get(Number(pid))?.maximize();
   });
 
   // `process.send-message(pid, message)` - delivers `message` to the process
@@ -559,6 +570,11 @@ export class WindowManager {
       close: closeFunction,
       kill: killFunction,
       focus: () => (container.classList.contains("minimized") ? this.restoreWindow(windowRef) : this.moveOnTop(windowRef)),
+      minimize: () => { if (!container.classList.contains("minimized")) minimizeCallback(); },
+      maximize: () => {
+        if (container.classList.contains("minimized")) this.restoreWindow(windowRef);
+        maximize();
+      },
       messages$,
       servicePlatformName: command.servicePlatformName,
       startedAt: Date.now(),

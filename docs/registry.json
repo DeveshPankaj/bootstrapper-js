@@ -124,7 +124,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/pkg-manager/main.js",
-          "sha256": "515922ca8e6bad96f0782587494bfb98ba5cea535456da9daf82f5a12c5b1b92"
+          "sha256": "56abf5d772ade2ae150a62c4cf72893685510a89fe3f984747aff0a3d76acbc6"
         },
         {
           "dest": "loader.js",

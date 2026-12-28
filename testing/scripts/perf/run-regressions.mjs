@@ -47,6 +47,7 @@ const scripts = [
     'testing/scripts/test-temp-html-demo.mjs',
     'testing/scripts/test-default-apps.mjs',
     'testing/scripts/test-settings-sections.mjs',
+    'testing/scripts/test-webmcp.mjs',
     'testing/scripts/test-appearance.mjs',
     'testing/scripts/test-force-reload-source.mjs',
     'testing/scripts/test-installed-from-folders.mjs',

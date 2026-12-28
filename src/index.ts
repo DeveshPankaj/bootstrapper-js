@@ -69,6 +69,11 @@ if (isFramedByAnotherOrigin()) {
     try { window.opener = null } catch (_) {}
     hardenWindow(window)
 
+    // Browser agents (WebMCP, src/system/webmcp.ts) wait for the OS's tools instead of finding none.
+    try {
+        document.modelContext?.waitForToolsUntil?.(new Promise((ready) => window.addEventListener('wos:agent-tools-ready', ready, { once: true })))
+    } catch (_) {}
+
     // Boot starts as soon as the page is parsed (this bundle is `defer`), not on
     // `load`, which also waits for the loading animation and other images.
     const boot = async () => {

@@ -1548,3 +1548,51 @@ platform.host.registerCommand('ui.pkg-manager', run, {
   fullScreen: false,
   category: 'System',
 });
+
+// ── For browser agents (WebMCP, documentation/features/webmcp.md) ─────────────
+// Only the built-in registry, whose files are checked against its hashes. The user is asked
+// before an install (access: 'change'); removing an app stays in this window.
+const builtInApps = async () => {
+  const response = await fetch(BUILTIN_REGISTRY_URL);
+  if (!response.ok) throw new Error(`The app list couldn't be loaded (${response.status}).`);
+  const data = await response.json();
+  return (Array.isArray(data.apps) ? data.apps : []).filter(a => a && platform.host.pathPolicy.isValidAppId(a.id));
+};
+const pickToInstall = async (id) => {
+  const app = (await builtInApps()).find(a => a.id === id);
+  if (!app) throw new Error(`There is no app with the id ${JSON.stringify(id)}. pkg_manager_find_apps lists them.`);
+  const have = readInstalled().find(a => a.id === id);
+  if (have && compareVersions(have.version, app.version) >= 0) throw new Error(`${app.name} ${have.version} is already installed. open_app opens it with the command ${app.commandName || have.commandName}.`);
+  return { app, have };
+};
+if (typeof platform.host.registerAgentTool === 'function') {
+  platform.host.registerAgentTool({
+    name: 'find_apps', title: 'Find apps to install', access: 'read',
+    description: 'Searches the apps that can be installed in this web OS, by name, purpose or category. Says which are installed and which have an update. Use pkg_manager_install_app to install one.',
+    inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Words to look for, e.g. spreadsheet. Everything is listed without it.' } }, additionalProperties: false },
+    execute: async ({ query }) => {
+      const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+      const installed = new Map(readInstalled().map(a => [a.id, a]));
+      return {
+        apps: (await builtInApps()).filter(a => { const t = `${a.id} ${a.name} ${a.description} ${a.category}`.toLowerCase(); return words.every(w => t.includes(w)); }).map(a => {
+          const have = installed.get(a.id);
+          return { id: a.id, name: a.name, about: String(a.description || '').slice(0, 140), ...(have ? { installed: true, ...(compareVersions(have.version, a.version) < 0 ? { update: a.version } : {}) } : {}) };
+        }),
+      };
+    },
+  });
+  platform.host.registerAgentTool({
+    name: 'install_app', title: 'Install an app', access: 'change',
+    description: 'Installs an app from this web OS\'s own app list, or updates it to the newest version. The user is asked first. Then open_app opens it with the command in the result.',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The app\'s id from pkg_manager_find_apps.' } }, required: ['id'], additionalProperties: false },
+    describe: async ({ id }) => {
+      const { app, have } = await pickToInstall(id);
+      return { title: `${have ? 'Update' : 'Install'} ${app.name}`, detail: `${app.description || ''}\nVersion ${app.version}, from this site's app list. Installed apps can use your files and other apps.` };
+    },
+    execute: async ({ id }) => {
+      const { app, have } = await pickToInstall(id);
+      if (!(await installApp(app, BUILTIN_REGISTRY_URL, have ? { beforeWrite: () => backupAppFiles(have, app) } : {}))) throw new Error('The user said no.');
+      return { [have ? 'updated' : 'installed']: app.name, version: app.version, command: app.commandName };
+    },
+  });
+}

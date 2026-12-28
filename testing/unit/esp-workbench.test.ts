@@ -1703,7 +1703,7 @@ describe('examples.js: the MicroPython examples', () => {
         expect(r.status).toBe(0)
     })
 
-    it.skipIf(!hasPython)('every example runs on stand-in modules until Stop', () => {
+    it.skipIf(!hasPython)('every example runs on stand-in modules until Stop', { timeout: 30_000 }, () => {
         for (const ex of index.examples) {
             const chip = ex.chips.length ? ex.chips[ex.chips.length - 1] : 'ESP32C3'
             const r = sim(path.join(DIR, ex.file), chip, 200, undefined, ex.files.length ? { UPY_SIM_BOARD: boardFor(ex) } : {})

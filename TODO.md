@@ -5,7 +5,7 @@ Goal: apps run sandboxed — each gets only its own DOM plus mediated vfs/storag
 Pages from `docs/` (no response headers, one origin).
 
 Docs: [security model](documentation/security/README.md) · [audit](documentation/security/audit.md)
-(finding IDs used below) · [decisions D1–D18](documentation/security/decisions.md) · tests in
+(finding IDs used below) · [decisions D1–D19](documentation/security/decisions.md) · tests in
 `testing/scripts/security/`.
 
 Legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` deferred (reason given). Each Phase 1 workstream

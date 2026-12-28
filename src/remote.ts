@@ -13,6 +13,7 @@ import * as utils from '@shared/utils'
 import { DESKTOP_CONTAINER_CLASS, WINDOWS_CONTAINER_CLASS } from './core/window-manager'
 import { startCronScheduler } from './core/cron'
 import { startAppearance } from './system/appearance'
+import { startWebMcp } from './system/webmcp'
 import { startSystemd, startUnit, stopUnit, restartUnit, enableUnit, disableUnit, getStatus as getUnitStatus, listUnits, readJournal, getSelf as getSystemdSelf } from './core/systemd'
 import { initIpc } from './core/ipc'
 
@@ -208,6 +209,8 @@ modulesMap.set('root', {platform} as any)
 // Light/dark for glass apps and the glass window material (Settings › Window
 // Manager › Themes picks system / dark / light / time).
 try { startAppearance(host) } catch (err) { console.error('[appearance] failed to start:', err) }
+// Tools for browser agents, in browsers that have WebMCP (Settings › Browser Agents).
+try { startWebMcp(host) } catch (err) { console.error('[webmcp] failed to start:', err) }
 
 
 platform.register('utils', utils)

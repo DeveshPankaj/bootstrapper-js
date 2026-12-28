@@ -24,6 +24,8 @@ export function setModulesPending(pending: Promise<unknown> | null): void { modu
 // runs after the landing page.
 let startupPending: Promise<unknown> | null = null;
 export function setStartupPending(pending: Promise<unknown> | null): void { startupPending = pending; }
+/** Resolves once the installed apps and the background bundles are in. */
+export const whenStarted = async (): Promise<void> => { await startupPending; await modulesPending; };
 const Babel = {
   transform(code: string, opts: unknown) {
     if (!babelStandalone) throw new Error('Babel is not available in this bundle (only the remote bundle transpiles)');
@@ -266,7 +268,46 @@ export type AppearanceMode = typeof APPEARANCE_MODES[number];
 // built by the remote bundle, src/remote.ts), so this lives at module level.
 const appearanceSubject = new BehaviorSubject<Appearance>('dark');
 
+// A tool an app offers to browser agents (host.registerAgentTool). src/system/webmcp.ts registers it
+// with the browser (WebMCP) and runs it; documentation/features/webmcp.md is the reference.
+export type AgentToolDef = {
+  /** Lowercase words joined by `_`, e.g. 'find_apps'. Agents see it with the app's id in front. */
+  name: string;
+  /** A short name for people, e.g. "Find apps". */
+  title: string;
+  /** What it does and when to use it, for the agent. Under 500 characters. */
+  description: string;
+  /** JSON Schema of the input (type: 'object'). Every call is checked against it. */
+  inputSchema?: Record<string, unknown>;
+  /** 'read' only looks, 'open' changes what's on screen, 'change' and 'delete' may ask the user first. */
+  access: 'read' | 'open' | 'change' | 'delete';
+  /** The result holds text from elsewhere (the web, files), which the agent shouldn't trust. */
+  untrusted?: boolean;
+  /**
+   * What the user is asked, for 'change' and 'delete'. Plain text. Default: the title.
+   * It throws when the call can't work anyway, so the user isn't asked for nothing.
+   */
+  describe?: (input: any) => { title: string; detail?: string } | Promise<{ title: string; detail?: string }>;
+  /** Does it. Returns something JSON can hold; an error's message goes to the agent. */
+  execute: (input: any, context: { signal?: AbortSignal }) => unknown | Promise<unknown>;
+};
+export type AgentTool = AgentToolDef & { owner: string };
+// Like the appearance: one list for every Host.
+const agentToolsSubject = new BehaviorSubject<readonly AgentTool[]>([]);
+
 export class Host {
+  /** The tools apps offer to browser agents. */
+  public readonly agentTools$: Observable<readonly AgentTool[]> = agentToolsSubject.asObservable();
+  /** Offers a tool to browser agents (WebMCP). One per app and name: registering again replaces it. */
+  public registerAgentTool(tool: AgentToolDef): { remove: () => void } {
+    if (!tool || !/^[a-z][a-z0-9_]{1,29}$/.test(String(tool.name))) throw new Error('registerAgentTool: the name must be 2 to 30 lowercase letters, digits and _');
+    if (typeof tool.execute !== 'function' || typeof tool.description !== 'string' || !tool.description) throw new Error(`registerAgentTool: ${tool.name} needs a description and an execute function`);
+    if (!['read', 'open', 'change', 'delete'].includes(tool.access)) throw new Error(`registerAgentTool: ${tool.name} needs an access of read, open, change or delete`);
+    const entry: AgentTool = Object.freeze({ ...tool, owner: this.platform.name });
+    agentToolsSubject.next([...agentToolsSubject.getValue().filter((t) => t.owner !== entry.owner || t.name !== entry.name), entry]);
+    return { remove: () => agentToolsSubject.next(agentToolsSubject.getValue().filter((t) => t !== entry)) };
+  }
+
   /** The resolved light/dark appearance; emits the current value on subscribe. */
   public readonly appearance$: Observable<Appearance> = appearanceSubject.asObservable();
   public getAppearance(): Appearance { return appearanceSubject.getValue(); }

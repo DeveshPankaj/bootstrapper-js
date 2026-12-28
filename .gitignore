@@ -28,3 +28,6 @@ testing/.cache/
 
 # The secure rewrite: local only until it works (rewrite/README.md)
 /rewrite/
+
+# Research networks and notes: local only
+/research/
