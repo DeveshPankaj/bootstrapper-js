@@ -241,6 +241,48 @@ export async function initVFS(bootLog: (label: string, t0: number, err?: string)
         const bytes = fs.readFileSync(full) as Uint8Array
         return new File([bytes], full.slice(full.lastIndexOf('/') + 1), { type: type ?? contentTypeFor(full) })
     }
+    // A file's bytes as a stream, for copies that shouldn't hold the whole file in memory (into
+    // Object Storage). Under /mnt/objects it comes from disk. A mount whose backend has
+    // `openReadStream(path, { signal })` (Remote Machines' /mnt/ssh) streams from where the file
+    // lives, without its own copy. Elsewhere the file is read and streamed.
+    // The stream and its chunks are made here, in this realm: a backend from another frame makes
+    // its own, which `instanceof ReadableStream` / `Uint8Array` here wouldn't recognise.
+    ;(fs as any).openReadStream = async (path: string, options: { signal?: AbortSignal } = {}): Promise<{ size: number, stream: ReadableStream<Uint8Array> }> => {
+        const full = normalizePath(path)
+        const where = mfs._getFs(full)
+        if (objects && where.fs === objects.backend) {
+            const blob = await (fs as any).openAsBlob(full)
+            return { size: blob.size, stream: blob.stream() }
+        }
+        const backend = where.fs as any
+        if (backend && typeof backend.openReadStream === 'function') {
+            let opened: { size: number, stream: ReadableStream<Uint8Array> }
+            try { opened = await backend.openReadStream(where.path, { signal: options.signal }) } catch (err) { throw mfs.standardizeError(err, where.path, full) }
+            const reader = opened.stream.getReader()
+            const stream = new ReadableStream<Uint8Array>({
+                async pull(controller) {
+                    const { done, value } = await reader.read()
+                    if (done) controller.close()
+                    else controller.enqueue(ArrayBuffer.isView(value) ? new Uint8Array(value as Uint8Array) : new Uint8Array(value as ArrayBuffer))
+                },
+                cancel(reason) { return reader.cancel(reason) },
+            }, { highWaterMark: 0 })
+            return { size: Number(opened.size) || 0, stream }
+        }
+        const bytes = fs.readFileSync(full) as Uint8Array
+        return { size: bytes.byteLength, stream: new Blob([bytes as BlobPart]).stream() }
+    }
+    // A folder's names once the backend knows them all. A lazy mount (`readdirFresh(path)` on its
+    // backend, Remote Machines) lists it first; readdirSync would give what it has so far.
+    ;(fs as any).readdirFresh = async (path: string): Promise<string[]> => {
+        const full = normalizePath(path)
+        const where = mfs._getFs(full)
+        const backend = where.fs as any
+        if (backend && typeof backend.readdirFresh === 'function') {
+            try { return [...await backend.readdirFresh(where.path)] } catch (err) { throw mfs.standardizeError(err, where.path, full) }
+        }
+        return fs.readdirSync(full)
+    }
 
     // Wire IPC fs handlers so service worker / iframes can call fs via postMessage
     initIpcBus(fs, { objectStorage: storage.api })

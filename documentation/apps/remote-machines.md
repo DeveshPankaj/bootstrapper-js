@@ -137,6 +137,12 @@ that this app owns and keeps in step with the machine:
 - Background work runs two jobs at a time and waits while anything a person is waiting for is in flight
   (the bridge runs four commands per machine).
 
+- **Streams for the kernel:** the wrapper has `openReadStream(path)` and `readdirFresh(path)`, behind
+  `fs.openReadStream` / `fs.readdirFresh`. A file not fetched yet streams from the machine in 6 MB pieces
+  (`fs.readChunk`, one piece ahead) and the mirror keeps no copy; one it has (fetched or written here) comes
+  from the mirror. `readdirFresh` lists the folder (and any parents that don't know it yet) in the
+  foreground. Files' copies into Object Storage use them.
+
 Limits: opening the explorer *directly* at a deep path that hasn't been listed yet fails like any
 missing folder (the explorer reads it before anything could create it); clicking down to it works.
 
@@ -149,7 +155,9 @@ opaque band.
 
 - **Per item:** hover buttons (Save to Files, Download, ⋯) and a right-click menu: open (text files up
   to 4 MB, in an editor), **Save to Files** (copies into the VFS, folders with everything in them),
-  download to this computer, *Copy Path*, rename, delete. *Show in Files* opens the mounted copy.
+  **Save to Object Storage** (into a bucket or a folder in one, from the machine straight to OPFS, piece by
+  piece; *Save to Files* into `/mnt/objects` does the same), download to this computer, *Copy Path*, rename,
+  delete. *Show in Files* opens the mounted copy.
 - **Selection:** click, Shift-click for a range, Ctrl/⌘-click to add one. With several selected, the
   status bar offers Save to Files and Delete.
 - **Keyboard (on the list):**
@@ -245,6 +253,8 @@ History starts when the session does (the bridge keeps it per connection), so a 
 
   The password is `secret`, and every host asks about its key the first time. Run the fake bridge on its
   own with `node testing/scripts/lib/fake-ssh-bridge.mjs 7199`.
+- **`testing/scripts/test-remote-to-object-storage.mjs`**: copies from the fake machine into Object Storage
+  (Files and this app), byte for byte, with the mirror left a placeholder.
 - **`testing/scripts/remote-machines-e2e.mjs`** needs a real bridge and a reachable SSH machine (see
   its header). It writes and deletes files in that machine's `/tmp`.
 - **Debug scripts:** `debug-remote-machines-baseline.mjs` (screenshots) and

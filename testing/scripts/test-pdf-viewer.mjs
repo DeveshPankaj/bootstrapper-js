@@ -199,6 +199,53 @@ check('Rotate turns the pages sideways', !!rotated && before.h > before.w, `${JS
 for (let i = 0; i < 3; i++) await f.locator('[data-action="rotate"]').click();
 await until(async () => { const b = await box(); return b.h > b.w; });
 
+// ── print: every page drawn into an image, only those shown when printing ───────────
+// window.print is replaced in the frame: it records what print would show (the page emulates print media).
+const printOnce = async () => {
+    await f.evaluate(() => {
+        window.__printed = null;
+        window.print = () => {
+            const box = document.querySelector('.pv-print');
+            const imgs = box ? [...box.querySelectorAll('img')] : [];
+            let ink = 0;
+            if (imgs[0]) {
+                const c = document.createElement('canvas'); c.width = imgs[0].naturalWidth; c.height = imgs[0].naturalHeight;
+                const x = c.getContext('2d'); x.drawImage(imgs[0], 0, 0);
+                const d = x.getImageData(0, 0, c.width, c.height).data;
+                for (let i = 0; i < d.length; i += 16) if (d[i] < 128) ink++;
+            }
+            window.__printed = {
+                pages: box ? box.querySelectorAll('.pv-print-page').length : 0,
+                sizes: imgs.map((i) => [i.naturalWidth, i.naturalHeight]),
+                paper: ([...document.querySelectorAll('style')].map((t) => t.textContent).find((t) => t.includes('@page')) || '').trim(),
+                appShown: document.querySelector('.pv-root').getClientRects().length > 0,
+                printShown: box ? getComputedStyle(box).display !== 'none' : false,
+                ink,
+            };
+        };
+    });
+    await page.emulateMedia({ media: 'print' });
+    // The toolbar is hidden under print media, so the button is clicked from script.
+    await f.locator('[data-action="print"]').evaluate((b) => b.click());
+    const r = await until(() => f.evaluate(() => window.__printed), 30000);
+    await page.emulateMedia({ media: 'screen' });
+    return r;
+};
+let printed = await printOnce();
+check('Print draws every page at 150 dpi on the PDF\'s paper size', !!printed && printed.pages === 3 && printed.sizes.every(([w, h]) => w === 1275 && h === 1650) && /@page \{ size: 612pt 792pt; margin: 0; \}/.test(printed.paper), JSON.stringify(printed));
+check('…with the text on it, and only the pages show when printing', !!printed && printed.ink > 500 && printed.printShown && !printed.appShown, JSON.stringify(printed && { ink: printed.ink, printShown: printed.printShown, appShown: printed.appShown }));
+check('…and the print pages are removed afterwards', !!(await until(() => f.evaluate(() => !document.querySelector('.pv-print')))));
+await f.locator('[data-action="rotate"]').click();
+await until(async () => { const b = await box(); return b.w > b.h; });
+printed = await printOnce();
+check('Print keeps the view\'s rotation', !!printed && printed.sizes.every(([w, h]) => w === 1650 && h === 1275) && /size: 792pt 612pt/.test(printed.paper), JSON.stringify(printed && { sizes: printed.sizes, paper: printed.paper }));
+for (let i = 0; i < 3; i++) await f.locator('[data-action="rotate"]').click();
+await until(async () => { const b = await box(); return b.h > b.w; });
+await f.evaluate(() => { window.__printed = null; });
+await f.locator('.pv-scroll').click({ position: { x: 5, y: 5 }, force: true });
+await page.keyboard.press('ControlOrMeta+p');
+check('⌘P prints too', !!(await until(() => f.evaluate(() => window.__printed), 30000)));
+
 // ── outline and pages ────────────────────────────────────────────────────────
 await f.locator('[data-action="outline"]').click();
 const outline = await until(async () => { const t = await f.locator('.pv-outline-title').allTextContents(); return t.length ? t : null; });

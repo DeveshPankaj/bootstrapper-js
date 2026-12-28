@@ -27,6 +27,8 @@ const STATE_PATH = `${DATA_DIR}/state.json`;
 const MAX_REMEMBERED = 50;   // files whose page and zoom are kept
 const POLL_MS = 2000;        // how often the open file is checked for changes
 const THUMB_W = 120;         // side bar page width, CSS px
+const PRINT_DPI = 150;       // pages are printed as images drawn at this resolution (as PDF.js's own viewer does)
+const PRINT_MAX_PIXELS = 16e6; // per page: bigger pages are drawn at a lower resolution
 const PDF_EXTS = ['.pdf'];
 const ZOOM_PRESETS = [
   ['auto', 'Automatic'], ['page-width', 'Page width'], ['page-fit', 'Whole page'],
@@ -222,6 +224,7 @@ const App = ({ props, win, initialPath, register }) => {
   const [passwordText, setPasswordText] = useState('');
   const [missing, setMissing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [printing, setPrinting] = useState(null); // { done, total } while pages are drawn for printing
   const scrollRef = useRef(null);
   const pagesRef = useRef(null);
   const thumbsRef = useRef(null);
@@ -453,6 +456,69 @@ const App = ({ props, win, initialPath, register }) => {
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     } catch (_) { /* the file went away */ }
   };
+  // Print: PDF.js draws every page (as the view shows it: rotation included) into an image, the
+  // images go into a container only print shows, and this window prints. Chrome's own PDF viewer
+  // isn't used, so PDF scripts still never run.
+  const printBusy = useRef(false);
+  const print = async () => {
+    if (!pdf || printBusy.current) return;
+    printBusy.current = true;
+    const { pdfjsLib } = lib;
+    const total = pdf.numPages;
+    const turn = engine.current ? engine.current.viewer.pagesRotation : rotation;
+    const box = doc.createElement('div');
+    box.className = 'pv-print';
+    const pageStyle = doc.createElement('style');
+    const urls = [];
+    setPrinting({ done: 0, total });
+    try {
+      for (let n = 1; n <= total; n++) {
+        const pg = await pdf.getPage(n);
+        const at = (pg.rotate + turn) % 360;
+        const base = pg.getViewport({ scale: 1, rotation: at });
+        // The printer's paper: the first page's size, in points.
+        if (n === 1) pageStyle.textContent = `@page { size: ${base.width}pt ${base.height}pt; margin: 0; }`;
+        let scale = PRINT_DPI / 72;
+        if (base.width * base.height * scale * scale > PRINT_MAX_PIXELS) scale = Math.sqrt(PRINT_MAX_PIXELS / (base.width * base.height));
+        const vp = pg.getViewport({ scale, rotation: at });
+        const canvas = doc.createElement('canvas');
+        canvas.width = Math.floor(vp.width);
+        canvas.height = Math.floor(vp.height);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await pg.render({ canvasContext: ctx, viewport: vp, intent: 'print', annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        canvas.width = canvas.height = 0;
+        pg.cleanup();
+        if (!blob) throw new Error(`Page ${n} couldn't be drawn`);
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        const sheet = doc.createElement('div');
+        sheet.className = 'pv-print-page';
+        const img = doc.createElement('img');
+        img.src = url;
+        img.alt = `Page ${n}`;
+        sheet.appendChild(img);
+        box.appendChild(sheet);
+        setPrinting({ done: n, total });
+      }
+      doc.head.appendChild(pageStyle);
+      doc.body.appendChild(box);
+      await Promise.all([...box.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
+      setPrinting(null);
+      await new Promise((r) => win.requestAnimationFrame(() => r()));
+      win.print();
+    } catch (e) {
+      console.warn('[pdf-viewer] print:', e);
+      platform.host.callCommand('notify', { title: 'Print failed', body: String(e && e.message || e), duration: 4000 });
+    } finally {
+      // print() returns once the dialog is closed (Chrome); afterwards the images can go.
+      setTimeout(() => { box.remove(); pageStyle.remove(); urls.forEach((u) => URL.revokeObjectURL(u)); }, 1000);
+      setPrinting(null);
+      printBusy.current = false;
+    }
+  };
   const pickOutline = (item) => {
     const e = engine.current;
     if (!e) return;
@@ -460,7 +526,7 @@ const App = ({ props, win, initialPath, register }) => {
     if (typeof item.url === 'string' && SAFE_LINK.test(item.url)) win.open(item.url, '_blank', 'noopener,noreferrer');
   };
 
-  // Keys: ⌘F find, ⌘O open, ⌘= / ⌘- / ⌘0 zoom.
+  // Keys: ⌘F find, ⌘O open, ⌘P print, ⌘= / ⌘- / ⌘0 zoom.
   useEffect(() => {
     const onKey = (e) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -468,6 +534,7 @@ const App = ({ props, win, initialPath, register }) => {
       const k = e.key.toLowerCase();
       if (k === 'f' && phase === 'ready') { e.preventDefault(); findRef.current?.focus(); findRef.current?.select(); }
       else if (k === 'o') { e.preventDefault(); openFile(); }
+      else if (k === 'p') { e.preventDefault(); if (pdf) print(); }
       else if ((k === '=' || k === '+') && pdf) { e.preventDefault(); zoomIn(); }
       else if (k === '-' && pdf) { e.preventDefault(); zoomOut(); }
       else if (k === '0' && pdf) { e.preventDefault(); setZoom('auto'); }
@@ -528,6 +595,7 @@ const App = ({ props, win, initialPath, register }) => {
           {query && <button type="button" className="pv-mini" aria-label="Next match" data-action="find-next" onClick={() => findAgain(false)}><Icon name="keyboard_arrow_down" /></button>}
         </div>
         <Btn icon="folder_open" label="Open… (⌘O)" action="open" onClick={openFile} />
+        <Btn icon="print" label="Print… (⌘P)" action="print" onClick={print} disabled={!ready || !!printing} />
         <Btn icon="download" label="Download a copy" action="download" onClick={download} disabled={!path || phase === 'error'} />
       </div>
 
@@ -575,6 +643,7 @@ const App = ({ props, win, initialPath, register }) => {
       <div className="pv-status">
         <span data-status="page">{ready ? `Page ${page} of ${pageCount}` : ''}</span>
         <span data-status="zoom">{ready ? `${scale.percent}%` : ''}</span>
+        {printing && <span data-status="print">{`Preparing to print… page ${printing.done} of ${printing.total}`}</span>}
         {missing && <span className="pv-warn" data-status="missing">The file was deleted or moved</span>}
         <span className="pv-path" title={path || ''}>{path || ''}</span>
       </div>
@@ -694,6 +763,16 @@ html, body { margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden;
 .pv-status [data-status="page"], .pv-status [data-status="zoom"] { font-variant-numeric: tabular-nums; }
 .pv-warn { color: var(--vs-danger); }
 .pv-path { overflow: hidden; text-overflow: ellipsis; margin-left: auto; }
+/* Print: only the pages drawn for it (print() in this window), one per sheet, white paper. */
+.pv-print { display: none; }
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body > *:not(.pv-print) { display: none !important; }
+  .pv-print { display: block; }
+  .pv-print-page { width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; break-after: page; page-break-after: always; overflow: hidden; }
+  .pv-print-page:last-child { break-after: auto; page-break-after: auto; }
+  .pv-print-page img { display: block; max-width: 100%; max-height: 100%; }
+}
 `;
 
 // ── The command ──────────────────────────────────────────────────────────────

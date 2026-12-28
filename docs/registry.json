@@ -16,7 +16,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/file-explorer/main.js",
-          "sha256": "ab169685ed2d751b8b2c9675eb9c49684c0847fe1d65831e9972a992a4af3011"
+          "sha256": "3b3e014a1486a07c8e9284d3d3a7696a05e24b67ae8074bb8782fff6d4bf9abe"
         }
       ],
       "main": "main.js"
@@ -43,7 +43,7 @@
       "id": "pdf-viewer",
       "name": "PDF Viewer",
       "description": "Read PDF files: pages and outline in a side bar, find, zoom, rotate, selectable text and links. Drawn by Mozilla's PDF.js, vendored and integrity-checked.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "icon": "picture_as_pdf",
       "category": "Files",
       "author": "bootstrapper-js",
@@ -52,7 +52,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/pdf-viewer/main.js",
-          "sha256": "6737ad4d0e54ba396ec30f58281400533f831a22b7b5d8221d445786b72b3c55"
+          "sha256": "f1c3dad55f16ac950c56dc0989994ea5891b5f1b018d2928a655561768e95b6b"
         }
       ],
       "main": "main.js"
@@ -742,7 +742,7 @@
       "id": "remote-machines",
       "name": "Remote Machines",
       "description": "Machines reached over SSH through the workspace-ssh bridge: saved connections, terminals on the machine or inside its LXD / Incus containers, a file browser that copies to and from Files, and a live monitor. Glass window, light and dark.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "icon": "lan",
       "category": "Network",
       "author": "bootstrapper-js",
@@ -756,7 +756,7 @@
         {
           "dest": "main.html",
           "src": "/public/mount/opt/apps/remote-machines/main.html",
-          "sha256": "5f21d1e626a225f6bae6da09b145ca1c8aee72538f6a55a024653269fae4f03c"
+          "sha256": "eb8f5ba7f1e72f785b0b7ee50b8053596ffc19151c4bd5a2cdd2a5c24b41dff8"
         }
       ],
       "main": "main.js"

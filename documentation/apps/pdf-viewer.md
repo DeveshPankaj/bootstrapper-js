@@ -37,10 +37,14 @@ Pages are drawn by Mozilla's PDF.js (`pdfjs-dist` 6.5.438, Apache-2.0), vendored
   - Page field, Zoom out and in, a zoom menu (Automatic, Page width, Whole page, 50–400%), Rotate.
   - Find: a match count, ↑ / ↓, Enter / ⇧Enter. Matches are highlighted in the text layer.
   - Open… uses the system file dialog, PDFs only. Download saves a copy to the computer.
+  - Print… (⌘P): PDF.js draws every page into an image at 150 dpi (at most 16 MP a page), as the view
+    shows it (rotation included), on the first page's paper size (`@page`). The images go into a
+    container only print media shows, and the window prints. Chrome's own PDF viewer isn't used, so PDF
+    scripts still never run. The status bar counts pages while they're drawn.
 - **Side bar:** page thumbnails are drawn as they scroll into view, and the current page is marked.
   The outline is the PDF's bookmarks, as a tree.
 - **Text:** a text layer makes it selectable and copyable.
-- **Keys:** ⌘F find, ⌘O open, ⌘= / ⌘− / ⌘0 zoom. Esc in the find field clears it. Arrows, Page
+- **Keys:** ⌘F find, ⌘O open, ⌘P print, ⌘= / ⌘− / ⌘0 zoom. Esc in the find field clears it. Arrows, Page
   Up / Down, Home and End scroll.
 - **Drop:** a PDF dragged from Files onto the window opens there.
 - **One window per file** (`meta.reuseWindow`): opening a file that's already open brings its

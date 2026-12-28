@@ -272,6 +272,8 @@ fs.writeFileSync('/tmp/output.txt', 'hello world');
 | Method | Notes |
 |---|---|
 | `fs.openAsBlob(path, { type })` → `Promise<File>` | A file under `/mnt/objects` read from disk as it's used, at any size (for `<video>`, uploads); other files as a `File` of their bytes |
+| `fs.openReadStream(path, { signal })` → `Promise<{ size, stream }>` | The file as a `ReadableStream` of `Uint8Array`s, made in the kernel's realm (so `putObject` takes it). Under `/mnt/objects` from disk; on a mount whose backend has `openReadStream` (Remote Machines' `/mnt/ssh`) from where the file lives, without a copy in the vfs; elsewhere the file's bytes. Use it to copy into Object Storage |
+| `fs.readdirFresh(path)` → `Promise<string[]>` | A folder's names once a lazy mount has listed it in full (its backend's `readdirFresh`); `readdirSync` elsewhere |
 | `fs.whenFlushed(timeoutMs = 30000)` → `Promise<boolean>` | `true` once every change is written to IndexedDB and Object Storage, `false` if the time ran out first. Await it before reloading the page right after many writes |
 | `fs.mount(path, backend)`, `fs.umount(path)`, `fs.createBackend(name, opts)` | Graft another BrowserFS backend into the tree (the WebRTC app's remote folders) |
 

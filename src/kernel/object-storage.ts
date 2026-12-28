@@ -379,6 +379,13 @@ export function createObjectStorage(): { api: ObjectStorageApi; core: StoreCore 
 
   const openBlob = async (id: string): Promise<File> => (await (await shardDir(id, false)).getFileHandle(id)).getFile()
 
+  // A body can come from an app's frame, whose ReadableStream / Blob / Uint8Array aren't this
+  // realm's classes (`instanceof` is false), so bodies are told apart by their shape.
+  const isStreamBody = (b: unknown): b is ReadableStream<Uint8Array> =>
+    typeof b === 'object' && b !== null && typeof (b as ReadableStream).getReader === 'function' && !isBlobBody(b)
+  const isBlobBody = (b: unknown): b is Blob =>
+    (typeof Blob !== 'undefined' && b instanceof Blob) || /^\[object (Blob|File)\]$/.test(Object.prototype.toString.call(b))
+
   async function writeBlob(id: string, body: PutBody, opts: PutOptions = {}): Promise<number> {
     const handle = await (await shardDir(id, true)).getFileHandle(id, { create: true })
     const writable = await handle.createWritable()
@@ -386,14 +393,14 @@ export function createObjectStorage(): { api: ObjectStorageApi; core: StoreCore 
     let written = 0
     try {
       if (aborted()) throw err('Aborted', 'Cancelled')
-      if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream) {
+      if (isStreamBody(body)) {
         const reader = body.getReader()
         try {
           for (;;) {
             if (aborted()) throw err('Aborted', 'Cancelled')
             const { done, value } = await reader.read()
             if (done) break
-            const chunk = value instanceof Uint8Array ? value : new Uint8Array(value as ArrayBuffer)
+            const chunk = ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : new Uint8Array(value as ArrayBuffer)
             await writable.write(chunk as Uint8Array<ArrayBuffer>)
             written += chunk.byteLength
             opts.onProgress?.(written, undefined)
@@ -404,7 +411,7 @@ export function createObjectStorage(): { api: ObjectStorageApi; core: StoreCore 
         }
       } else {
         // A File from the user's disk stays on disk: each slice is read as it is written.
-        const blob = body instanceof Blob ? body : new Blob([body as BlobPart])
+        const blob = isBlobBody(body) ? body : new Blob([body as BlobPart])
         const total = blob.size
         opts.onProgress?.(0, total)
         for (let offset = 0; offset < total; offset += WRITE_SLICE) {
@@ -558,7 +565,7 @@ export function createObjectStorage(): { api: ObjectStorageApi; core: StoreCore 
       return await withWriteLock(async () => {
         const size = await writeBlob(id, body, opts)
         const contentType = cleanType(opts.contentType)
-          ?? (body instanceof Blob ? cleanType(body.type) : null)
+          ?? (isBlobBody(body) ? cleanType(body.type) : null)
           ?? contentTypeFor(key)
         const record: ObjectRecord = {
           bucket, key, size, contentType, etag: newId(), lastModified: Date.now(), metadata, blob: id,

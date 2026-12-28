@@ -344,17 +344,26 @@ const storageTransfer = async (method, srcBucket, srcKey, dstBucket, dstKey) => 
   return true;
 };
 
-// Uploads a vfs file or folder to bucket/key (a folder's key ends in "/").
+// Uploads a vfs file or folder to bucket/key (a folder's key ends in "/"). Files are streamed
+// (fs.openReadStream): one on a remote mount (/mnt/ssh) comes from the machine piece by piece,
+// without a copy in the vfs first. A lazy mount's folder is listed in full first (fs.readdirFresh).
 const putVfsEntry = async (path, bucket, key, ctx) => {
   if (ctx.signal.aborted) throw abortError();
   if (vfsIsDir(path)) {
     const prefix = key.endsWith('/') ? key : `${key}/`;
     await storage.putObject(bucket, prefix, new Blob([]), { contentType: FOLDER_TYPE });
-    for (const name of fs.readdirSync(path)) await putVfsEntry(`${path}/${name}`, bucket, prefix + name, ctx);
+    const names = typeof fs.readdirFresh === 'function' ? await fs.readdirFresh(path) : fs.readdirSync(path);
+    for (const name of names) await putVfsEntry(`${path}/${name}`, bucket, prefix + name, ctx);
+    return;
+  }
+  ctx.step(keyName(key));
+  if (typeof fs.openReadStream === 'function') {
+    const { size, stream } = await fs.openReadStream(path, { signal: ctx.signal });
+    ctx.progress(0, size);
+    await storage.putObject(bucket, key, stream, { signal: ctx.signal, onProgress: (written) => ctx.progress(written, size) });
     return;
   }
   const data = fs.readFileSync(path);
-  ctx.step(keyName(key));
   await storage.putObject(bucket, key, new Blob([data]), { signal: ctx.signal, onProgress: ctx.progress });
 };
 
@@ -2359,6 +2368,20 @@ const App = (props) => {
     });
   };
 
+  // Copy to Object Storage…: vfs files and folders (a remote machine's too, streamed from it) into
+  // a bucket picked in the file dialog, at /mnt/objects/<bucket>/….
+  const canCopyToStorage = (paths) => !!mountedRoot() && paths.every((p) => !isStorageUri(p) && !storageUriOfPath(p));
+  const copyToStorage = async (paths) => {
+    const dir = await platform.host.showFileDialog({
+      mode: 'folder', title: paths.length === 1 ? `Copy "${entryName(paths[0])}" to Object Storage` : `Copy ${paths.length} items to Object Storage`,
+      message: 'Choose a bucket, or a folder in one.', start: OBJECTS_PATH, confirmLabel: 'Copy here', anchor: rootRef.current || undefined,
+    });
+    if (!dir) return;
+    const uri = storageUriOfPath(normalizePath(dir));
+    if (!uri || !parseStorageUri(uri).bucket) { notify('Choose a bucket', 'Objects live in buckets: pick one in Object Storage, or a folder in one.', 4000); return; }
+    runTransfer('Copy', (ctx) => transferToStorage(paths, uri.endsWith('/') ? uri : `${uri}/`, 'copy', ctx));
+  };
+
   const deleteStorageItems = async (uris) => {
     try {
       for (const u of uris.filter((x) => !parseStorageUri(x).key)) {
@@ -2566,6 +2589,7 @@ const App = (props) => {
         { id: 'div_batch_clip', divider: true },
         { id: 'copy_selected', title: `Copy ${paths.length} items`, run: () => setClipboard('copy', paths) },
         { id: 'cut_selected', title: `Cut ${paths.length} items`, run: () => setClipboard('cut', paths) },
+        ...(canCopyToStorage(paths) ? [{ id: 'copy_selected_storage', title: 'Copy to Object Storage…', run: () => copyToStorage(paths) }] : []),
         { id: 'div_batch', divider: true },
         { id: 'delete_selected', title: `Delete ${paths.length} items`, run: call('delete-files', paths) },
       ];
@@ -2592,6 +2616,7 @@ const App = (props) => {
       actions.push({ id: 'div_clip', divider: true });
       actions.push({ id: 'copy_file', title: 'Copy', run: call('copy-file', path) });
       actions.push({ id: 'cut_file', title: 'Cut', run: call('cut-file', path) });
+      if (canCopyToStorage([path])) actions.push({ id: 'copy_file_storage', title: 'Copy to Object Storage…', run: () => copyToStorage([path]) });
       actions.push({ id: 'props_file', title: 'Properties', run: call('show-properties', path) });
       // Edit (Notepad), Open (Browser) and Run in Python are already above: don't list them again.
       const offered = new Set(['ui.notepad', 'ui.iframe']);
@@ -2614,6 +2639,7 @@ const App = (props) => {
       actions.push({ id: 'div_clip_dir', divider: true });
       actions.push({ id: 'copy_dir', title: 'Copy', run: call('copy-file', path) });
       actions.push({ id: 'cut_dir', title: 'Cut', run: call('cut-file', path) });
+      if (canCopyToStorage([path])) actions.push({ id: 'copy_dir_storage', title: 'Copy to Object Storage…', run: () => copyToStorage([path]) });
       actions.push({ id: 'props_dir', title: 'Properties', run: call('show-properties', path) });
     }
 

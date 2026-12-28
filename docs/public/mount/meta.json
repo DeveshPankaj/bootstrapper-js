@@ -930,7 +930,7 @@
     "path": "/opt/apps/file-explorer/main.js",
     "file": "/opt/apps/file-explorer/main.js",
     "force_reload": true,
-    "sha256": "ab169685ed2d751b8b2c9675eb9c49684c0847fe1d65831e9972a992a4af3011",
+    "sha256": "3b3e014a1486a07c8e9284d3d3a7696a05e24b67ae8074bb8782fff6d4bf9abe",
     "when": "boot"
   },
   {
@@ -958,7 +958,7 @@
     "path": "/opt/apps/pdf-viewer/main.js",
     "file": "/opt/apps/pdf-viewer/main.js",
     "force_reload": true,
-    "sha256": "6737ad4d0e54ba396ec30f58281400533f831a22b7b5d8221d445786b72b3c55",
+    "sha256": "f1c3dad55f16ac950c56dc0989994ea5891b5f1b018d2928a655561768e95b6b",
     "when": "background",
     "app": "pdf-viewer"
   },
@@ -966,7 +966,7 @@
     "path": "/opt/apps/pdf-viewer/app.json",
     "file": "/opt/apps/pdf-viewer/app.json",
     "force_reload": true,
-    "sha256": "6fb2888371406dfbfa1ed525a1e90c8456e12ea80df70d9ced79432d82433416",
+    "sha256": "59da80c27c0e6f331ed8ace1dcb1fe601bff9056b5f5d97d82cb2f0e37074e0c",
     "when": "background",
     "app": "pdf-viewer"
   },

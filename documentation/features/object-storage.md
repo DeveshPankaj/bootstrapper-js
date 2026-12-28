@@ -139,6 +139,11 @@ objects.locate('/mnt/objects/videos/trip/notes.txt');                // { bucket
   - Other tabs' changes arrive as events.
   - Two tabs changing the same file: the one stored last wins. If another tab replaced or deleted a file while this tab had unsaved changes to part of it, the other tab's version stands, and a notice says the change couldn't be saved.
 - **`fs.openAsBlob(path, { type })`** gives a mounted file as a `File` read from disk as it's used: for `<video>`, uploads and other Blob consumers, at any size. For other vfs files it's a `File` of their bytes.
+- **Copying in without a copy in memory:** `putObject` takes a `ReadableStream` (from any frame; bodies are told apart
+  by shape, not class), and `fs.openReadStream(path)` gives one for any vfs file. Files uses it for Paste, drops and
+  **Copy to Object Storage…** (on vfs files and folders), so a file on a remote mount (`/mnt/ssh`) goes from the machine
+  to disk piece by piece. Remote Machines' **Save to Object Storage…** (and Save to Files… into `/mnt/objects`) does the
+  same. Test: `testing/scripts/test-remote-to-object-storage.mjs`.
 - **The service worker** serves mounted files at `/(sw)/mnt/objects/…` with byte ranges (`206`, `416`), and the same `CSP: sandbox` and `nosniff` headers as every vfs file.
 - **An existing `/mnt/objects` folder** from before the mount is moved to `/mnt/objects-old` at boot, so nothing in it is hidden.
 

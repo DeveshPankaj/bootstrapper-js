@@ -962,6 +962,20 @@ async function readRemote(s, path, opts = {}) {
   for (const p of parts) { out.set(p, at); at += p.length; }
   return out;
 }
+/** A remote file as a stream, CHUNK by CHUNK as it's read (one piece ahead): a copy into Object
+ *  Storage never holds the whole file in memory. */
+function remoteReadStream(s, path, { signal } = {}) {
+  let offset = 0;
+  return new ReadableStream({
+    async pull(ctrl) {
+      if (signal?.aborted) throw signal.reason || new DOMException('Cancelled', 'AbortError');
+      const r = await s.rpc('fs.readChunk', { path, offset, length: CHUNK }, 120000);
+      const part = fromBase64(r.data);
+      if (part.length) { ctrl.enqueue(part); offset += part.length; }
+      if (!part.length || offset >= r.size) ctrl.close();
+    },
+  });
+}
 async function writeRemote(s, path, content) {
   if (typeof content === 'string') {
     if (content.length <= CHUNK) return s.rpc('fs.write', { path, encoding: 'utf8', data: content }, 120000);
@@ -1466,6 +1480,7 @@ function filesPane(c, st) {
     if (nodes.length > 1) {
       return [
         FS ? { label: `Save ${nodes.length} Items to Files…`, icon: 'save', run: () => saveToVfs(c, nodes) } : null,
+        STORE() ? { label: `Save ${nodes.length} Items to Object Storage…`, icon: 'save', run: () => saveToStorage(c, nodes) } : null,
         { label: 'Copy Paths', icon: 'copy', run: () => copyText(nodes.map((x) => remoteAbs(st, x.path)).join('\n'), `Copied ${nodes.length} paths`) },
         'sep',
         { label: `Delete ${nodes.length} Items…`, icon: 'trash', danger: true, run: () => deleteNodes(c, nodes) },
@@ -1476,6 +1491,7 @@ function filesPane(c, st) {
       st.mount?.mounted ? { label: 'Show in Files', icon: 'folder', run: () => revealInFiles(st, n.kind === 'dir' ? n.path : parentOf(n.path)) } : null,
       'sep',
       FS ? { label: 'Save to Files…', icon: 'save', run: () => saveToVfs(c, [n]) } : null,
+      STORE() ? { label: 'Save to Object Storage…', icon: 'save', run: () => saveToStorage(c, [n]) } : null,
       n.kind === 'file' ? { label: 'Download', icon: 'download', run: () => downloadToComputer(c, n) } : null,
       { label: 'Copy Path', icon: 'copy', run: () => copyText(remoteAbs(st, n.path), 'Path copied') },
       'sep',
@@ -1618,7 +1634,7 @@ function transferView(t) {
   const pct = t.total ? Math.round((t.done / t.total) * 100) : 0;
   return h('div', { class: 'progress', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': t.label },
     h('div', { class: 'bar-track' + (t.total ? '' : ' busy') }, h('i', { style: { width: `${pct}%` } })),
-    h('span', {}, t.total ? `${t.label} · ${t.done} of ${t.total}` : `${t.label}…`));
+    h('span', {}, t.total ? `${t.label} · ${t.bytes ? `${fmtBytes(t.done)} of ${fmtBytes(t.total)}` : `${t.done} of ${t.total}`}` : `${t.label}…`));
 }
 const setTransfer = (c, t) => { const st = stateOf(c); st.files.transfer = t; if (selectedId === c.id && st.tab === 'files') st.files.drawStatus?.(); };
 
@@ -1745,6 +1761,8 @@ async function saveToVfs(c, nodes) {
   if (!FS) return;
   const dir = await pickVfsFolder({ title: `Save ${nodes.length === 1 ? `“${nodes[0].name}”` : `${nodes.length} items`} to…`, buttonLabel: 'Save here' });
   if (!dir) return;
+  // Object Storage's folder: straight to its disk, not through the vfs (which keeps files in memory).
+  if (inObjects(dir) && STORE()) return saveToStorage(c, nodes, dir);
   const s = stateOf(c).session;
   const jobs = [];
   let skipped = 0;
@@ -1786,6 +1804,68 @@ async function saveToVfs(c, nodes) {
     }
     vfsChanged(dir);
     toast(`Saved ${plural(files.length, 'file')} to ${dir}` + (skipped ? ` (${plural(skipped, 'item')} with an invalid name skipped)` : ''), skipped ? 'warn' : 'ok', { label: 'Show', run: () => openInFiles(dir) });
+  } catch (e) { toast(errText(e), 'bad'); }
+  setTransfer(c, null);
+}
+
+// Object Storage (OPFS): every bucket is a folder of /mnt/objects. Files go there from the
+// machine piece by piece (remoteReadStream), so a big file never sits in memory or in the vfs.
+const OBJECTS_ROOT = '/mnt/objects';
+const STORE = () => { try { const o = PLAT.host.getObjectStorage?.(); return o && o.isSupported() && typeof o.locate === 'function' ? o : null; } catch (_) { return null; } };
+const inObjects = (p) => p === OBJECTS_ROOT || String(p).startsWith(OBJECTS_ROOT + '/');
+
+/** Remote → Object Storage: files, and folders with everything in them. `dir` is a folder of /mnt/objects. */
+async function saveToStorage(c, nodes, dir) {
+  const store = STORE();
+  if (!store) return toast('Object Storage isn’t available in this browser.', 'bad');
+  if (!dir) dir = await pickVfsFolder({ title: `Save ${nodes.length === 1 ? `“${nodes[0].name}”` : `${nodes.length} items`} to Object Storage`, buttonLabel: 'Save here', start: OBJECTS_ROOT });
+  if (!dir) return;
+  const at = inObjects(dir) ? store.locate(dir) : null;
+  if (!at || !at.bucket) return toast('Choose a bucket in Object Storage (/mnt/objects), or a folder in one.', 'warn');
+  const prefix = at.key ? `${at.key.replace(/\/+$/, '')}/` : '';
+  const s = stateOf(c).session;
+  const jobs = [];
+  let skipped = 0;
+  // Keys are made only of validated names (audit NET-4), below the chosen folder.
+  const collect = async (n, rel) => {
+    if (n.kind === 'dir') {
+      jobs.push({ kind: 'dir', key: `${prefix}${rel}/` });
+      const listed = await s.rpc('fs.list', { path: n.path });
+      const children = validEntries(listed, n.path);
+      skipped += (Array.isArray(listed) ? listed.length : 0) - children.length;
+      for (const child of children) await collect(child, rel + '/' + child.name);
+    } else jobs.push({ kind: 'file', src: n.path, key: prefix + rel, size: n.size || 0, name: n.name });
+    if (jobs.length > 5000) throw new Error('More than 5000 items: copy a smaller folder.');
+  };
+  const exists = async (key) => { try { await store.headObject(at.bucket, key); return true; } catch (e) { if (e && e.code === 'NoSuchKey') return false; throw e; } };
+  try {
+    setTransfer(c, { label: 'Listing what to copy', done: 0, total: 0 });
+    for (const n of nodes) {
+      const name = cleanName(n.name);
+      if (!name || !PP().isValidName(name)) { skipped++; continue; }
+      await collect(n, name);
+    }
+    const files = jobs.filter((j) => j.kind === 'file');
+    const clashes = [];
+    for (const j of files) if (await exists(j.key)) clashes.push(j);
+    if (clashes.length && !(await confirmDialog({
+      title: clashes.length === 1 ? `Replace “${clashes[0].name}”?` : `Replace ${clashes.length} files?`,
+      message: `${clashes.length === 1 ? `${dir}/${clashes[0].name} already exists` : `${clashes.length} of the files already exist in ${dir}`}. Replacing overwrites ${clashes.length === 1 ? 'it' : 'them'} with the copies from ${c.name}.`,
+      confirm: 'Replace', danger: true,
+    }))) return setTransfer(c, null);
+    const total = files.reduce((n, j) => n + j.size, 0);
+    let before = 0, shown = 0;
+    for (const j of jobs) {
+      if (j.kind === 'dir') { await store.putObject(at.bucket, j.key, new Blob([]), { contentType: 'application/x-directory' }); continue; }
+      const label = files.length === 1 ? `Saving ${j.name} to Object Storage` : 'Saving to Object Storage';
+      setTransfer(c, { label, done: before, total, bytes: true });
+      await store.putObject(at.bucket, j.key, remoteReadStream(s, j.src), {
+        onProgress: (written) => { const now = Date.now(); if (now - shown > 150) { shown = now; setTransfer(c, { label, done: before + written, total, bytes: true }); } },
+      });
+      before += j.size;
+    }
+    vfsChanged(dir);
+    toast(`Saved ${plural(files.length, 'file')} to Object Storage` + (skipped ? ` (${plural(skipped, 'item')} with an invalid name skipped)` : ''), skipped ? 'warn' : 'ok', { label: 'Show', run: () => openInFiles(dir) });
   } catch (e) { toast(errText(e), 'bad'); }
   setTransfer(c, null);
 }
@@ -1952,6 +2032,28 @@ class RemoteMount {
       if (!self.internal) self.touch(p);
       return names;
     };
+    // fs.openReadStream: a file not fetched yet streams from the machine and isn't kept here
+    // (a copy into Object Storage); one this mirror has (fetched, or written here) from the mirror.
+    view.openReadStream = async function (p, opts = {}) {
+      const m = self.meta.get(p);
+      if (m && m.kind === 'dir') throw errno('EISDIR', `${baseName(p)} is a folder`);
+      if (m && m.kind === 'file' && !m.fetched && !m.dirty && !self.queued.has(p)) return { size: m.size || 0, stream: remoteReadStream(self.s, p, opts) };
+      const bytes = self.inside(() => FS.readFileSync(self.abs(p)));
+      return { size: bytes.length, stream: new Blob([bytes]).stream() };
+    };
+    // fs.readdirFresh: every name in the folder, listed now unless that was a moment ago. Folders
+    // above it that don't know it yet are listed first, down from the nearest one that does.
+    view.readdirFresh = async function (p) {
+      let cur = '/';
+      for (const part of p.split('/').filter(Boolean)) {
+        const next = joinPath(cur, part);
+        if (!self.meta.has(next) && self.meta.get(cur)?.kind === 'dir') await self.list(cur, false, true);
+        cur = next;
+      }
+      const m = self.meta.get(p);
+      if (m && m.kind === 'dir' && Date.now() - (m.listedAt || 0) >= LIST_TTL) await self.list(p, false, true);
+      return mem.readdirSync(p);
+    };
     view.statSync = function (p, isLstat) {
       const st = mem.statSync(p, isLstat);
       const m = self.meta.get(p);
@@ -2053,11 +2155,12 @@ class RemoteMount {
     for (const [k, v] of this.meta) if (k !== '/' && parentOf(k) === p) out.push({ name: baseName(k), kind: v.kind, size: v.size || 0 });
     return out;
   }
-  /** `expand`: an app looks at this folder, so prefetch below it; background listings don't. */
-  list(p, expand = false) {
+  /** `expand`: an app looks at this folder, so prefetch below it; background listings don't.
+   *  `now`: someone waits for it (a copy), so it isn't queued behind background work. */
+  list(p, expand = false, now = expand) {
     if (this.listing.has(p)) return this.listing.get(p).then(() => { if (expand) this.touch(p); });
     const job = (async () => {
-      const nodes = validEntries(await this.s.rpc('fs.list', { path: p }, 20000, { bg: !expand }), `${this.path}${p}`);
+      const nodes = validEntries(await this.s.rpc('fs.list', { path: p }, 20000, { bg: !now }), `${this.path}${p}`);
       if (!this.mounted) return;
       this.inside(() => this.reconcile(p, nodes));
       vfsChanged(this.abs(p));
