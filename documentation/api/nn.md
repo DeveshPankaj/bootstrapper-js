@@ -74,7 +74,7 @@ Mistakes throw an `Error` whose message can be shown to the user as it is: "The 
 | `limits` | `{ inputs: 64, outputs: 20, classes: 20, rows: 100000, nodes: 400, connections: 3000 }` |
 | `create(spec)` | a new [Model](#model) |
 | `table(source, opts)` | a Model that holds a table's rows ([Tables](#tables)) |
-| `readTable(path)` | async: a vfs file as `{ name, columns: [{ name, values }] }` |
+| `readTable(path, { table })` | async: a vfs file as `{ name, columns: [{ name, values }] }`. `table`: which table of an SQLite database (the largest by default) |
 | `fromFile(path, opts)` | async: `table(await readTable(path), opts)` |
 | `agent(spec)` | a new [Agent](#agents) |
 | `load(pathOrObject, opts)` | async: a saved model, or an Agent if an agent was saved. `opts`: `maxRows` and `trainPct` for the rows it will keep, as in `create` |
@@ -205,7 +205,7 @@ If you keep anything derived from the network (its `size`, say), refresh it on `
 ## Tables
 
 ```js
-const table = await nn.readTable('/home/user1/houses.csv');  // CSV / TSV, JSON, .xlsx, .npz
+const table = await nn.readTable('/home/user1/houses.csv');  // CSV / TSV, JSON, .xlsx, .npz, SQLite
 const model = nn.table(table, { target: 'price' });          // or nn.fromFile(path, { target })
 await model.fit({ epochs: 100 });
 model.predict({ area_m2: 120, rooms: 4, city: 'Lyon' });

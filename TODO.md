@@ -140,7 +140,7 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
 - [ ] Wave 1 — pilots already on `AppSDK`: snake-lstm, trainboard, cpp-ide
 - [ ] Wave 3 — viewers: csv-viewer, diff-viewer, image-viewer, graph-editor, mermaid-viewer, markdown-reader, totp-auth, screen-reader, bookmarks, dev-utils, docks
 - [ ] Wave 4 — medium: audio-player, colleps, python-repl, python-demo, todo-python, dashboard, notebook, sqlite-browser, sqlite-charts, spotlight, app-drawer, task-manager, ai-dom-lens, alpine-wasm, ts-ide, vector-store, robot-sim, fs-inspector, youtube-player, wamp-client, distributed-kv
-- [ ] Wave 5 — large: file-explorer (+ compiled copy), pkg-manager, settings (+ `/etc/settings` sections), terminal (+ `/bin/*.run` in the terminal realm), nn-ide, model-builder, webrtc, remote-machines, distributed-compute; compiled notepad, markdown, xml-parser, game-of-life, vs-code
+- [ ] Wave 5 — large: file-explorer (+ compiled copy), pkg-manager, settings (+ `/etc/settings` sections), terminal (+ `/bin/*.run` in the terminal realm), nn-ide, webrtc, remote-machines, distributed-compute; compiled notepad, markdown, xml-parser, game-of-life, vs-code
 - [ ] Headless — cron jobs, widgets, initd user hooks, systemd units
 
 ## Phase 4 — Remove legacy paths  [ ]
@@ -523,6 +523,16 @@ Spec: [documentation/security/runtime-spec.md](documentation/security/runtime-sp
     and zoom kept per file.
   - **Tests:** `test-pdf-viewer.mjs` (in `run-regressions`) on PDFs from `lib/make-pdf.mjs`, which
     writes text pages, outlines, links and RC4-encrypted files by hand. `test-default-apps.mjs` lists it.
+- **2026-12-28** — Neural Network Builder 1.2 (`nn-builder`; `documentation/apps/nn-builder.md`) takes over from Model
+  Builder, which is gone (registry entry, `opt/apps/model-builder/`, its tests). Profiles that installed Model Builder
+  keep it until it's uninstalled in App Manager.
+  - **New:** an answer for typed values or any picture (with a Resize node), SQLite tables, a 3-D PCA of any node's
+    latent space, a Data loader node (a class with `init()` and `index(i)`), and two JEPA examples.
+  - **Security:** a Data loader's code can come with somebody else's network. It runs only in `sandbox.js`: an opaque
+    frame with no network and no storage, a Worker with a 60 s limit, and a checked reply. It gets only the files its
+    node lists. The invariants stand: no vfs code runs in the top realm.
+  - **Tests:** `test-nn-own-data.mjs` and `test-nn-jepa.mjs` are new. The security checks that used Model Builder use
+    NN Builder now.
 
 ---
 

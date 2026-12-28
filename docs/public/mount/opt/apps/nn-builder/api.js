@@ -727,13 +727,14 @@ function createApi(C, env = {}) {
       limits: { inputs: C.MAX_TABLE_FEATURES, outputs: C.MAX_APP_OUTPUTS, classes: C.MAX_CLASSES, rows: C.MAX_APP_ROWS, nodes: C.LIMITS.nodes, connections: C.LIMITS.edges },
       create: (spec) => makeModel(app, spec, 'model'),
       table: (source, opts) => tableModel(app, source, opts),
-      readTable: async (path) => {
+      // opts.table: which table of an SQLite file (the one with the most rows without it).
+      readTable: async (path, opts) => {
         if (!env.readTable) throw new Error("Can't read files here");
-        return env.readTable(path);
+        return env.readTable(path, text(opts && opts.table, 200));
       },
       fromFile: async (path, opts) => {
         if (!env.readTable) throw new Error("Can't read files here");
-        return tableModel(app, await env.readTable(path), opts);
+        return tableModel(app, await env.readTable(path, text(opts && opts.table, 200)), opts);
       },
       agent: (spec) => makeAgent(app, spec),
       load: async (src, opts) => loadModel(app, src, opts),

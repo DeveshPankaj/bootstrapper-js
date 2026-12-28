@@ -21,10 +21,10 @@ const hasPM = await page.evaluate(() => {
 });
 console.log('ProcessManager on host:', hasPM ? 'OK' : 'MISSING');
 
-// ── 2. Open model-builder — should spawn a Namespace + pass ProxyFS ─────────
-await page.evaluate(() => window.platform.host.callCommand('ui.model-builder'));
+// ── 2. Open trainboard — should spawn a Namespace + pass ProxyFS ─────────
+await page.evaluate(() => window.platform.host.callCommand('ui.trainboard'));
 await page.waitForTimeout(2500);
-await page.screenshot({ path: `${SHOT}/rings-model-builder.png` });
+await page.screenshot({ path: `${SHOT}/rings-trainboard.png` });
 
 // ── 3. Check a process was spawned in ProcessManager ────────────────────────
 const processes = await page.evaluate(() => {
@@ -36,8 +36,8 @@ const processes = await page.evaluate(() => {
 });
 console.log('Processes after open:', JSON.stringify(processes));
 
-const mbProc = processes.find(p => p.id === 'ui.model-builder');
-console.log('model-builder process spawned:', mbProc ? `pid=${mbProc.pid}` : 'MISSING');
+const tbProc = processes.find(p => p.id === 'ui.trainboard');
+console.log('trainboard process spawned:', tbProc ? `pid=${tbProc.pid}` : 'MISSING');
 
 // ── 4. Check AppSDK inside the iframe came from ProxyFS.toAppSDK() ──────────
 const iframeResult = await page.evaluate(async () => {
@@ -48,7 +48,7 @@ const iframeResult = await page.evaluate(async () => {
     try { allFrames.push(...[...(f.contentDocument?.querySelectorAll('iframe') || [])]); } catch (_) {}
   }
   for (const f of allFrames) {
-    if (!(f.src || '').includes('model-builder')) continue;
+    if (!(f.src || '').includes('trainboard')) continue;
     try {
       const win = f.contentWindow;
       if (!win) continue;
@@ -67,7 +67,7 @@ const iframeResult = await page.evaluate(async () => {
   }
   return { notFound: true };
 });
-console.log('model-builder iframe:', JSON.stringify(iframeResult));
+console.log('trainboard iframe:', JSON.stringify(iframeResult));
 
 // ── 5. Open snake-lstm — check its process too ───────────────────────────────
 await page.evaluate(() => window.platform.host.callCommand('ui.snake-lstm'));

@@ -15,8 +15,8 @@ await page.reload({ waitUntil: 'networkidle' });
 await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(3000);
 
-// Check all 4 commands are registered
-const cmds = ['ui.model-builder', 'ui.trainboard', 'ui.nn-ide', 'ui.snake-lstm'];
+// Check all 3 commands are registered
+const cmds = ['ui.trainboard', 'ui.nn-ide', 'ui.snake-lstm'];
 for (const cmd of cmds) {
   const found = await page.evaluate((c) => {
     return !!window.platform.host.getCommand(c);
@@ -24,12 +24,12 @@ for (const cmd of cmds) {
   console.log(`${found ? 'OK' : 'MISSING'}: command ${cmd}`);
 }
 
-// Open model-builder
-await page.evaluate(() => window.platform.host.callCommand('ui.model-builder'));
+// Open trainboard
+await page.evaluate(() => window.platform.host.callCommand('ui.trainboard'));
 await page.waitForTimeout(2500);
-await page.screenshot({ path: `${SHOT}/vfs-test-model-builder.png` });
+await page.screenshot({ path: `${SHOT}/vfs-test-trainboard.png` });
 
-// Find model-builder iframe and test AppSDK
+// Find trainboard iframe and test AppSDK
 const result = await page.evaluate(async () => {
   const iframes = [...document.querySelectorAll('iframe')];
   // walk into layout iframes to find app-level iframes
@@ -47,7 +47,7 @@ const result = await page.evaluate(async () => {
       const win = f.contentWindow;
       if (!win) continue;
       const src = f.src || '';
-      if (!src.includes('model-builder')) continue;
+      if (!src.includes('trainboard')) continue;
 
       const hasSDK = typeof win.AppSDK !== 'undefined' && typeof win.AppSDK.readText === 'function';
       if (!hasSDK) return { ok: false, reason: 'AppSDK not injected yet', src };
@@ -66,10 +66,10 @@ const result = await page.evaluate(async () => {
       return { ok: false, error: e.message };
     }
   }
-  return { ok: false, reason: 'model-builder iframe not found', count: allFrames.length };
+  return { ok: false, reason: 'trainboard iframe not found', count: allFrames.length };
 });
 
-console.log('\nModel-builder VFS injection test:', JSON.stringify(result, null, 2));
+console.log('\nTrainBoard VFS injection test:', JSON.stringify(result, null, 2));
 
 // Open snake-lstm
 await page.evaluate(() => window.platform.host.callCommand('ui.snake-lstm'));

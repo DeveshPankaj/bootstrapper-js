@@ -168,7 +168,7 @@ const NODES = [
       { k: 'spawn(id, opts)', v: 'Allocates a PID, creates a Namespace, records a ProcessRecord',
         children: [
           { k: 'new Namespace({pid, id, appDir, extraAcl})', v: 'Per-process filesystem/ACL sandbox object' },
-          { k: 'opts.label', v: "Human-readable title (e.g. 'Model Builder') for listings" },
+          { k: 'opts.label', v: "Human-readable title (e.g. 'Vector Store') for listings" },
           { k: 'processes$.next(...)', v: 'Republishes Array.from(this._processes.values())' },
         ] },
       { k: 'kill(pid)', v: 'Deletes the process record and republishes the list' },

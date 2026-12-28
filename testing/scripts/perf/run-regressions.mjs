@@ -90,6 +90,8 @@ const scripts = [
     'testing/scripts/test-fit-on-resize.mjs',
     'testing/scripts/test-spotlight-launch.mjs',
     'testing/scripts/test-nn-builder.mjs',
+    'testing/scripts/test-nn-own-data.mjs',
+    'testing/scripts/test-nn-jepa.mjs',
     'testing/scripts/test-nn-api.mjs',
     'testing/scripts/test-second-guess.mjs',
     'testing/scripts/test-esp-workbench.mjs',

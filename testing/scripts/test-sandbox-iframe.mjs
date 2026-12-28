@@ -13,10 +13,10 @@ await page.reload({ waitUntil: 'load' });
 await page.reload({ waitUntil: 'load' });
 await page.waitForTimeout(4000);
 
-// Open model-builder
-await page.evaluate(() => window.platform.host.callCommand('ui.model-builder'));
+// Open trainboard
+await page.evaluate(() => window.platform.host.callCommand('ui.trainboard'));
 await page.waitForTimeout(4000);
-await page.screenshot({ path: `${SHOT}/sandbox-model-builder.png` });
+await page.screenshot({ path: `${SHOT}/sandbox-trainboard.png` });
 
 // ── 1. Check sandbox attribute on the app iframe ──────────────────────────────
 const sandboxCheck = await page.evaluate(() => {
@@ -31,7 +31,7 @@ const sandboxCheck = await page.evaluate(() => {
     return frames;
   };
   for (const f of collect(document)) {
-    if (!(f.src || '').includes('model-builder')) continue;
+    if (!(f.src || '').includes('trainboard')) continue;
     return {
       hasSandbox: f.hasAttribute('sandbox'),
       sandboxValue: f.getAttribute('sandbox'),
@@ -44,11 +44,11 @@ console.log('1. Sandbox attribute:', JSON.stringify(sandboxCheck));
 console.log('   Sandboxed (no same-origin):', sandboxCheck.noSameOrigin ? 'YES ✓' : 'NO ✗');
 
 // ── 2. AppSDK works via postMessage bridge (inside the sandboxed frame) ───────
-const modelBuilderFrames = page.frames().filter(f => f.url().includes('model-builder'));
-console.log('2. Sandboxed frames:', modelBuilderFrames.length);
+const trainboardFrames = page.frames().filter(f => f.url().includes('trainboard'));
+console.log('2. Sandboxed frames:', trainboardFrames.length);
 
-if (modelBuilderFrames.length > 0) {
-  const f = modelBuilderFrames[0];
+if (trainboardFrames.length > 0) {
+  const f = trainboardFrames[0];
 
   // What does the frame's head look like? (check bootstrap presence)
   const headHtml = await f.evaluate(() => document.head?.innerHTML?.slice(0, 500) || '(no head)');

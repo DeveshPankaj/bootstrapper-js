@@ -4,13 +4,14 @@ A canvas for building small neural networks node by node, training them in the w
 what each part does. It's meant for learning and trying ideas, so a network doesn't have to be a
 standard one: any node can feed any other (loops included), each edge can apply its own learnable
 function, and a node can be a formula. It also builds small transformers on text, and trains on
-tables, Keras datasets and the user's own files. Other apps can make, train and use its networks
+tables, Keras datasets, the user's own files and samples made by the user's own code. A trained
+network answers for typed values or any picture, and any node's latent space can be seen in 3-D. Other apps can make, train and use its networks
 too, through the `nn.api` command ([reference](../api/nn.md)).
 
 Files: `docs/public/mount/opt/apps/nn-builder/main.js` (the window, React through `execString`),
-`core.js` (the engine, no DOM) and `api.js` (the interface for other apps, no DOM). Command
-`ui.nn-builder`, registry id `nn-builder`, category AI. It's a registry app, so it isn't installed by
-default.
+`core.js` (the engine, no DOM), `api.js` (the interface for other apps, no DOM) and `sandbox.js` (runs
+a Data loader's code). Command `ui.nn-builder`, registry id `nn-builder`, category AI. It's a registry
+app, so it isn't installed by default. It replaced Model Builder (2026-12-28).
 
 ## The engine (`core.js`)
 
@@ -54,6 +55,9 @@ default.
 - **Conv neurons** hold one k×k kernel per incoming map, so a conv node reading three maps has a
   3×3×3 kernel. Padding (same or valid) and stride are settings. Pool 2×2 halves a map, and a global
   pool turns a map into one number.
+- **Resize** (`resizeMap`) turns an image or a feature map into another size: 8 to 64 pixels a side, or the
+  dataset's own size. Shrinking averages and growing interpolates. `fit` keeps the proportions and pads,
+  `crop` fills and cuts off the rest, `stretch` ignores them. Gradients pass through it.
 - **Formulas** (formula nodes, formula edges, the formula activation) are parsed by a small
   recursive-descent parser into a tree that is evaluated with tensor ops. Nothing is `eval`ed.
   - Only whitelisted functions are recognised (`FORMULA_FNS`: sin, cos, exp, log, sqrt, abs, tanh,
@@ -95,6 +99,42 @@ default.
 - **Gradients** flow back through every pass. A one-neuron loop's gradient matches finite
   differences (unit test).
 
+### Predicting inside the network (JEPA)
+
+- **Latent loss** (`latent`). Compares predictions (upper port) with other nodes of the network (lower port,
+  `cfg.port: 'if'`), paired in the order they were connected. Its value is each sample's squared distance.
+  - It adds `weight × (mean distance + spread × spreadLoss)` to what training minimizes. Targets are detached,
+    so no gradient reaches them.
+  - `norm` scales both sides to length 1 first, so only the direction counts.
+  - `spread` asks the predictions to vary from sample to sample, each in its own way (VICReg's variance and
+    covariance terms). Without it, the encoders can collapse to the same numbers for every sample.
+  - A network with a latent loss trains without an output node (`net.trainable`).
+- **Followers** (`cfg.follow` and `cfg.ema` on a neuron or conv neuron). Its weights, and those of its edges in
+  order, are a moving average of another node's: `w = ema·w + (1 − ema)·source` after each step. They get no
+  gradient. Both nodes need the same settings and inputs. Compiling copies the source again, so an edit or a
+  reopened file starts the average from there.
+- **Hidden quarters.** Two more inputs for images: the image with a quarter blanked out (`masked`) and which
+  quarter it is, a 2×2 map (`hidden`). Training draws a new quarter for every sample of a batch; measuring and
+  drawing use a fixed one per sample.
+- **The digits example** ("JEPA · learn digits without labels"): six conv filters, global max pooling and four tanh
+  neurons are the encoder. The predictor gets its four numbers for ¾ of a digit, plus which quarter is missing,
+  and guesses the target encoder's four numbers for the whole digit. A linear probe reads the digit from the
+  target's numbers and can't change the encoder.
+  - Over 8 seeds and 2000 steps, the probe averages 97% (89 to 100). With the loss's weight at 0, so the encoder
+    stays random, it averages 82% (54 to 96).
+  - The spread term is needed: with normalized embeddings and no spread, the average fell to 76% (20 to 95,
+    1500 steps, a predictor of 8), below a random encoder's 80%.
+- **The Fashion example** ("JEPA · Fashion-MNIST"): 6,000 photos at 14×14, four tanh filters with 2×2 pooling, an
+  embedding of eight linear neurons, a predictor of twelve, and a probe for the ten kinds of clothes.
+  - Over 8 seeds and 1500 steps, the probe averages 69% (65 to 71), against 62% (58 to 67) for a random encoder.
+    Trained on the labels, an encoder of this size reaches about 82%.
+  - The digits network doesn't carry over: its probe has five classes, and global pooling loses where a garment's
+    parts are (an encoder like it, with eight numbers, got 40%).
+  - The same network takes MNIST when that's picked in Data: 73% against 52% (4 seeds).
+  - Tried and dropped (800 steps, 3 seeds): showing one quarter instead of three (worse, and with a tanh embedding no
+    better than a random encoder), and a second dense layer in the encoder (lower accuracy).
+  - Both examples are built by `jepaNetwork` in `core.js`.
+
 ### Sequences (transformers)
 
 - `embed` (token ids → `E` [V, D], plus learned `P` [T, D] or fixed sine positions), `attention`
@@ -127,6 +167,7 @@ default.
   - Parsers: CSV/TSV (`parseCSV`: quotes, BOM, `;` or tab, a header unless the first row is all
     numbers), JSON (`parseJSONTable`: an array of objects or of arrays, or columns), Excel `.xlsx`
     (`zipEntries` + `parseXlsxSheet` + shared strings) and NumPy `.npz` (`parseNPY`, `tableFromNpz`).
+    SQLite databases are read in `main.js` (below).
 - **Text** (`fromText`): windows of T + 1 characters (T is the context, 8 to 64). Training windows
   come from the first part of the text and test windows from the rest; windows that straddle the cut
   are left out, so the test text is never seen.
@@ -140,9 +181,56 @@ default.
 - **The user's files** (main.js `loadFile`):
   - images: a folder with a subfolder per class (centre-cropped to 28×28 gray, up to 5000 pictures
     and 20 classes), or an `.npz`;
-  - tables: `.csv`, `.tsv`, `.txt`, `.json`, `.xlsx`, `.npz` (`.xls` is refused with a reason);
+  - tables: `.csv`, `.tsv`, `.txt`, `.json`, `.xlsx`, `.npz` (`.xls` is refused with a reason), and SQLite
+    (`.db`, `.sqlite`, `.sqlite3`, …);
   - text: any file (first 4 MB).
   - Up to 256 MB. Files are data: nothing in them is run.
+- **SQLite** (`readSqlite` in `main.js`): sql.js 1.10.3, SRI-pinned, loaded the first time a database is
+  opened, into a hidden frame on the desktop document.
+  - The Table menu lists the tables and views. The largest table is picked first; `dc.table` keeps the choice.
+  - Up to 100,000 rows. Columns that hold only blanks or binary data are left out.
+  - The database is only read, on a copy in memory.
+
+### Data loaders
+
+The Code tab's data comes from a **Data loader** node: a class in the style of PyTorch's `Dataset`, written
+in JavaScript.
+
+```js
+class Squares extends Dataset {
+  init() {
+    this.length = 500;
+  }
+
+  index(i) {
+    const x = this.random() * 6 - 3;
+    return { x, y: x * x };
+  }
+}
+```
+
+- **`init()`** runs once and may be async. It sets `this.length`; without one, items are read until `index`
+  returns nothing.
+- **`index(i)`** returns item i as `{ x, y }` or `[x, y]`.
+  - `x` is a number, a list of numbers (up to 4,096) or a grayscale image as rows of pixels (2×2 to 64×64).
+    Every item has the same shape.
+  - `y` is a class name or a number, or is left out (for a JEPA).
+- **In the class:** `this.files`, `this.text(name)`, `this.json(name)`, `this.csv(name)` and
+  `this.bytes(name)` read the files the node lists (up to 8, 64 MB in all). `this.random()`, `this.randn()`
+  and `this.randint(n)` are seeded, so the same seed gives the same items. `console.log` shows in the editor.
+- **What comes out** (`fromLoader`): numbers become columns scaled to mean 0 and spread 1, and the node gives
+  the whole list; images work like any image dataset. Inputs can also read single numbers (`x1`, `x2`, …).
+- **When it runs:** when the network opens, and after the code, the files or the seed changes. The last three
+  runs are kept, so undo doesn't run it again. A network uses one loader.
+- **The sandbox** (`sandbox.js`). The code can come with a network somebody else made, so it never runs in
+  the window:
+  - a hidden `sandbox="allow-scripts"` frame: an opaque origin with no storage, platform or access to the page;
+  - its CSP is `default-src 'none'`, so it can't reach the network;
+  - the class runs in a Worker there, one per run, for at most 60 seconds;
+  - it gets the bytes of the files its node lists and nothing else;
+  - `readOutcome` checks what comes back: at most 100,000 items and 8 million numbers, all finite.
+- **Gotcha:** the app's code runs in the desktop's realm, so a message it posts to a frame inside its window
+  has `e.source === top`, not `parent`.
 
 ## The window (`main.js`)
 
@@ -178,6 +266,23 @@ default.
   - Tables: a Predict menu (any column) with Regression / Classes, and "Add inputs" for the columns
     without one. Big image sets: Samples and Full / Half size. Text: the context length.
   - Text also gets a Generate panel: prompt, length, temperature.
+- **Try it** (in the sidebar, once the network has a working output):
+  - **Values:** a field per column (a menu for a text column), or x, or x₁ and x₂. The answer follows the typing
+    and the training, in the data's own units, with every class's chance for a classification. A blank counts as
+    the column's mean. "Fill in a test sample" shows the true answer beside it.
+  - **A picture:** any image from the vfs, in any size, turned into grayscale and shown on the canvas in place of
+    the sample. Inverted suits datasets with light drawings on black. "Back to samples" ends it.
+  - **Its size:** a picture is resized to the dataset's size before it enters the network. With a Resize node
+    right after the Image input ("Add a Resize node" puts one there), the picture goes in as it is and the node does the
+    work (`net.anySize`), so the canvas shows both sizes.
+- **3-D PCA** ("See it in 3-D (PCA)" on a node or a selection, or a Graph's "Shows" menu):
+  - Each point is a sample (up to 400, test ones first), or a character's position for text. Its coordinates are
+    the first three principal components of everything the connected nodes put out (up to 2,048 numbers).
+  - Drag to turn it; double-click puts it back. Colors are the classes, or the target from low to high. Each axis
+    says how much of the spread it holds.
+  - It follows training. `pca()` starts from the last directions, so the picture turns instead of jumping.
+- **The Data loader's editor** (Edit … on the node, or a double-click): highlighting, line numbers in errors, four examples to start from, the
+  first items and the log. ⌘Enter runs it.
 - **Training:** each frame steps until about 30 ms are used (always at least once), so a transformer
   doesn't freeze the window. Drawing waits at least 3× its last cost, and measuring at least 160 ms
   or 5× its last cost.
@@ -189,21 +294,25 @@ default.
   curve and parameters. With nothing selected, it shows the loss chart, network counts and tips.
   The new node types have their own: a gate's ports, cost and passes; an embedding's size and
   positions; attention heads, causal, and an attention map per head; dense size and activation; a
-  loop edge's passes.
+  loop edge's passes; a latent loss's weight, spread and pairs; which node a neuron follows.
 - **Examples** (Examples menu, grouped):
   - Basics: y = m·x + b, a formula `a·sin(b·x + c)`, two neurons on one graph, a classic network on
     the circle, one neuron with a function per edge, a KAN, SwiGLU on XOR, learnable activations on
     moons.
-  - Images: conv on bars, conv with 3-D kernels on shapes, conv on digits, conv on MNIST (Keras).
+  - Images: conv on bars, conv with 3-D kernels on shapes, conv on digits, conv on MNIST (Keras), two JEPAs that
+    learn without labels, on digits and on Fashion-MNIST.
   - Loops: one neuron fed its own output for two passes, which fits a V (at one pass it can only draw
     an S); a recurrent layer with a gate that decides per point when to stop (1 to 4 passes).
   - Transformers: a one-block tiny GPT on the tales (embedding, causal attention, MLP, residuals, layer
     norms); reversing five letters.
   - Tables: house prices, four kinds of fruit, California housing (Keras).
+  - Your own code: two linked rings from a Data loader, with a 3-D PCA of the raw points and one of the last
+    hidden layer.
 - **Files:** Save, Save As and Open use the system file dialog (`*.nn.json`). The file is
   `{format: 'nn-builder', version: 1, graph, data, train}`. `readGraph` checks every field and caps
   sizes (400 nodes, 3000 edges, 4096 numbers per parameter, 2000 characters of text). Unknown node
-  types and edge functions are dropped. Names and notes are only ever rendered as text.
+  types and edge functions are dropped. Names and notes are only ever rendered as text. A Data loader's code
+  (20,000 characters) and its file paths are saved too; opening the file runs the code in the sandbox.
   - A table network also gets `model: {name, schema}` (its inputs, their scaling, and its outputs or
     classes; `writeSchema`), so an app can load it with `nn.load` and predict what the builder
     predicts.
@@ -256,7 +365,9 @@ would be a node whose `cfg` holds a sub-graph with named input and output ports,
     loop;
   - formulas, datasets, the file parsers (CSV, JSON, xlsx, NumPy, IDX);
   - every local example trains;
-  - loops and gates, text generation, save and load, `canConnect` and error messages.
+  - the JEPA parts: gradients, followers, hidden quarters, errors, and the example against a random encoder;
+  - loops and gates, text generation, save and load, `canConnect` and error messages;
+  - resizing, Data loaders (the worker's code run in Node, its errors, damaged replies), typed values and PCA.
 - `testing/scripts/test-nn-builder.mjs`: the window end to end.
   - The basics: learning m and b, freezing, drawing edges with the mouse, two series on a graph,
     activations, edge functions, formulas, kernels, conv training, undo, Save / Open, session restore,
@@ -266,6 +377,13 @@ would be a node whose `cfg` holds a sub-graph with named input and output ports,
   - Tables, a CSV and a text file through the file dialog, the California housing download (MNIST too
     with `NNB_MNIST=1`).
   - Screenshots go to `testing/screenshots/nn-builder/`.
+- `testing/scripts/test-nn-jepa.mjs`: the JEPA examples in the window (training, their inspectors, undo, copying,
+  Fashion-MNIST and MNIST from `testing/.cache/nn-datasets`).
+- `testing/scripts/test-nn-own-data.mjs [try|sqlite|loader|pca|editor]`: Try it, SQLite, the Data loader and its
+  sandbox, 3-D PCA. Without a part, all five run at once, each in its own browser.
+  `debug-nn-loader.mjs` prints what a loader's sandbox says.
+- `testing/scripts/debug-nn-jepa.mjs [example] [steps] [seeds] [dataset]` compares a JEPA example with a random encoder in Node;
+  `sweep-nn-jepa.mjs '<json list of setups>' [steps] [seeds]` tries other sizes and settings.
 - `testing/scripts/check-nn-builder-datasets.mjs [--parse] [id…]` downloads every `REMOTE` file and
   checks its size, sha256 and CORS header. Run it after changing a URL or hash.
 - `testing/scripts/debug-nn-builder-train.mjs [example|all] [steps] [seed]` trains examples in Node
@@ -275,8 +393,9 @@ would be a node whose `cfg` holds a sub-graph with named input and output ports,
   for 3 s and takes screenshots.
 - `window.__nnb` in the window's frame: `graph()`, `net()`, `data()`, `viz()`, `trainer()`,
   `train(n)`, `loadTemplate(id)`, `selection()`, `select(ids)`, `file()`, `running()`, `flush()`,
-  `dataCfg()`, `changeData(patch)`, `loading()`, `generate(prompt, length, temperature)`, and
-  `model()` (the app's model the window shows, or null).
+  `dataCfg()`, `changeData(patch)`, `loading()`, `generate(prompt, length, temperature)`,
+  `showPicture(pic)`, `tried()`, `pca(id)`, `sandbox()`, `sql()`, and `model()` (the app's model the
+  window shows, or null).
 - The interface for other apps: `testing/unit/nn-api.test.ts` (Node) and
   `testing/scripts/test-nn-api.mjs` (the browser, with Agent Arcade). See
   [documentation/api/nn.md](../api/nn.md#tests).

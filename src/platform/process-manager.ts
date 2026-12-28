@@ -11,7 +11,7 @@ export type ProcessRecord = {
     appDir: string
     namespace: Namespace
     startedAt: number
-    label?: string  // human-readable title (e.g. 'Model Builder')
+    label?: string  // human-readable title (e.g. 'Vector Store')
 }
 
 declare global {

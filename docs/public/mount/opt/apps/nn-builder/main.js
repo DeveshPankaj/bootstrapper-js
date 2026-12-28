@@ -13,17 +13,23 @@
 //     that learns text one character at a time, and writes some (Generate).
 //   - Data: 1-D regression, 2-D classification, images (built-in, Keras MNIST and Fashion-MNIST
 //     downloads, or a folder of the user's images), tables (built-in, California housing, or a
-//     CSV / TSV / JSON / Excel / NumPy file) and text (built-in, or any text file).
+//     CSV / TSV / JSON / Excel / NumPy / SQLite file), text (built-in, or any text file), and code:
+//     a Data loader node, a class with init() and index(i) written in the window.
+//   - Try it: the network's answer for typed values or for any picture, resized to what it reads
+//     (a Resize node does it inside the network).
+//   - Latent spaces: the values of any nodes for many samples, drawn in 3-D by PCA, live.
 //   - Training: SGD, momentum or Adam, L1/L2, gradient clipping. Examples, undo, Save / Open
 //     (.nn.json), hot exit.
 // The math lives in core.js (autodiff, activations, formulas, datasets, file parsers, compiler,
-// trainer), loaded once with execString.
-// SECURITY: formulas are parsed by core.js into whitelisted tensor ops, never evaluated as
+// trainer), loaded once with execString. sandbox.js runs a Data loader's code.
+// SECURITY: a Data loader's code may come with somebody else's network, so it only ever runs in
+// sandbox.js's frame (opaque origin, no network, no storage, a Worker with a time limit), which gets
+// the bytes of the files its node lists and gives back numbers and names, checked here. Formulas are parsed by core.js into whitelisted tensor ops, never evaluated as
 // code. Opened files go through core.readGraph (checked fields, capped sizes). Datasets are data:
 // downloads come only from core.REMOTE's pinned URLs and must match their sha256, and the user's
 // files are parsed by core.js (no code, no HTML). All text from a network or a dataset (labels,
 // notes, formulas, column names, generated text) is rendered as React text.
-// Tests: testing/unit/nn-builder.test.ts, testing/scripts/test-nn-builder.mjs
+// Tests: testing/unit/nn-builder.test.ts, testing/scripts/test-nn-builder.mjs, test-nn-own-data.mjs
 const React = platform.getService('React');
 const { createRoot } = platform.getService('ReactDOM');
 const { useState, useEffect, useRef, useMemo, useLayoutEffect, useCallback } = React;
@@ -48,7 +54,16 @@ const PLOT_HEAD = 30;
 const IMAGE_SAMPLES = [500, 1000, 3000, 6000, 10000, 20000];
 const GEN_LENGTHS = [5, 20, 60, 120, 240];
 const TEMPERATURES = [{ value: 0, label: 'Most likely' }, { value: 0.5, label: '0.5 · careful' }, { value: 0.8, label: '0.8' }, { value: 1, label: '1 · as learned' }, { value: 1.5, label: '1.5 · wild' }];
-const TABLE_EXTS = ['.csv', '.tsv', '.txt', '.json', '.xlsx', '.npz'];
+const SQLITE_EXTS = ['.db', '.sqlite', '.sqlite3', '.db3'];
+const TABLE_EXTS = ['.csv', '.tsv', '.txt', '.json', '.xlsx', '.npz', ...SQLITE_EXTS];
+const PICTURE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.avif'];
+const MAX_PICTURE = 32 * 1024 * 1024, PICTURE_SIDE = 192;
+// sql.js 1.10.3 (SQLite as WebAssembly), both files checked: the script by SRI, the .wasm by size and sha256.
+const SQLJS = {
+  js: 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js',
+  sri: 'sha384-8D3Rsfo535FqoC1pHCCQMrNf75UgzyoG/HQm9zOzITRrz3QKzecc2E7JXKGCXoWu',
+  wasm: { url: 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.wasm', size: 655300, sha256: 'd7e61b828523001f26ce0b3f88dabcf6c12e5e6edf80eb4f08b26ac7b946ff88' },
+};
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp|avif)$/i;
 const MAX_DATA_FILE = 256 * 1024 * 1024, MAX_TEXT_BYTES = 4 * 1024 * 1024;
 const MAX_FOLDER_IMAGES = 5000, MAX_FOLDER_CLASSES = 20, FOLDER_SIDE = 28;
@@ -77,6 +92,12 @@ const core = () => {
   return coreMod;
 };
 
+let sandboxMod = null;
+const sandbox = () => {
+  if (!sandboxMod) sandboxMod = platform.host.execString(fs.readFileSync(`${APP_DIR}/sandbox.js`, 'utf8'), `/(sw)${APP_DIR}/sandbox.js`, platform);
+  return sandboxMod;
+};
+
 // ── The interface for other apps (nn.api; api.js) ────────────────────────────────────────────
 // One instance for the desktop, loaded the first time an app asks. Every app's models live in
 // it, so a builder window can show one that an app is using (the nn-model:<id> argument).
@@ -100,9 +121,11 @@ const nnApi = () => {
     apiMod = mod.createApi(core(), {
       fs, pathPolicy: platform.host.pathPolicy, announce, now: () => performance.now(), yieldTask,
       show: (model) => platform.host.openWindow('ui.nn-builder', `nn-model:${model.id}`),
-      readTable: async (path) => {
+      readTable: async (path, table) => {
         if (typeof path !== 'string' || !path.startsWith('/')) throw new Error('readTable: give an absolute path, such as /home/user1/data.csv');
-        return loadFile(platform.window, core(), 'table', norm(path), null, () => {});
+        const src = await loadFile(platform.window, core(), 'table', norm(path), null, () => {}, table);
+        if (src.problem) throw new Error(src.problem);
+        return src;
       },
     });
   }
@@ -118,7 +141,7 @@ const openNewWindow = (...args) => (platform.host.openNewWindow ? platform.host.
 // match; connections to a graph take SERIES colors in order.
 const NEG = [240, 140, 46], POS = [61, 139, 253];
 const SERIES = ['#3d8bfd', '#f08c2e', '#2fbf71', '#d65db1', '#d9b52c', '#8b7cf6', '#ef5b5b', '#36bcd0'];
-const CLASS_RGB = [[240, 140, 46], [61, 139, 253], [47, 191, 113], [214, 93, 177], [217, 181, 44]];
+const CLASS_RGB = [[240, 140, 46], [61, 139, 253], [47, 191, 113], [214, 93, 177], [217, 181, 44], [139, 124, 246], [239, 91, 91], [54, 188, 208]];
 const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const theme = (doc) => (doc.documentElement.getAttribute('data-appearance') === 'light'
@@ -199,14 +222,31 @@ function drawThumb(canvas, node, env, size = 64) {
   else if (viz.kind === '2d') {
     const res = viz.batch.res;
     blit(g, res, res, (i) => valueColor(env, node.id, i), 0, 0, w, h, true);
-  } else if (viz.kind === 'table') {
-    if (!viz.batch.y && !viz.batch.labels) drawSeries(g, node.id, env, 0, 0, w, h);
-    else if (env.data.task === 'regression') tableScatter(g, node.id, env, 0, 0, w, h, {});
-    else drawClassBars(g, node.id, env, 0, 0, w, h);
   } else if (t.shape.length === 3) {
-    drawMap(g, t, env.sample, 0, 0, w, h, env, node.type === 'input');
-  } else drawClassBars(g, node.id, env, 0, 0, w, h);
+    const picture = viz.kind === 'image' && (node.type === 'input' || node.type === 'loader' || (node.type === 'resize' && (({ lo, hi }) => lo >= 0 && hi <= 1.0001)(rangeOf(t))));
+    drawMap(g, t, env.sample, 0, 0, w, h, env, picture, viz.batch.single ? viz.ranges.get(node.id) : null);
+  } else drawNumber(g, node.id, env, 0, 0, w, h);
   g.restore();
+}
+
+// A node that gives one number per sample of a table or an image dataset.
+function drawNumber(g, id, env, x, y, w, h) {
+  const { viz, data } = env, b = viz.batch;
+  if (b.single && !(id === env.outputId && env.outputLoss !== 'mse')) drawOne(g, id, env, x, y, w, h);
+  else if (!b.single && !b.y && !b.labels) drawSeries(g, id, env, x, y, w, h);
+  else if (!b.single && data.task === 'regression') tableScatter(g, id, env, x, y, w, h, {});
+  else drawClassBars(g, id, env, x, y, w, h);
+}
+
+// The value a node has for the picture being tried, as a bar on the scale its values had before.
+function drawOne(g, id, env, x, y, w, h) {
+  const { viz, data, th } = env, v = at(viz.outs.get(id), 0), abs = Math.max(viz.ranges.get(id).abs, Math.abs(v)), sc = id === env.outputId && data.yScale;
+  g.strokeStyle = th.axis; g.lineWidth = 1; g.beginPath(); g.moveTo(x + w / 2, y + h / 2 - 12); g.lineTo(x + w / 2, y + h / 2 + 2); g.stroke();
+  const len = (w / 2 - 5) * Math.min(1, Math.abs(v) / abs);
+  g.fillStyle = rgb(v < 0 ? NEG : POS); g.fillRect(v < 0 ? x + w / 2 - len : x + w / 2, y + h / 2 - 10, Math.max(1, len), 10);
+  g.fillStyle = th.text; g.font = `10px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(fmtNum(sc ? v * sc.sd + sc.mean : v), x + w / 2, y + h / 2 + 13);
+  g.textAlign = 'left';
 }
 
 // How many passes a loop ran for each point (a gate in the loop): gray for one, blue for the most.
@@ -342,7 +382,19 @@ function drawMap(g, t, s, x, y, w, h, env, isImage, range) {
   let own = 0;
   for (let i = 0; i < H * W; i++) { const v = Math.abs(t.data[o + i]); if (v > own) own = v; }
   const abs = Math.max(own, batchAbs * 0.25, 1e-9);
-  blit(g, W, H, (i) => (isImage ? mix(th.mid, th.ink, clamp(t.data[o + i], 0, 1)) : divColor(t.data[o + i] / abs, th)), x, y, w, h, false);
+  if (H === 1 && W <= 64) {
+    // A list of numbers (a Data loader's x): a bar each, up or down from the middle.
+    const bw = (w - 6) / W, gap = bw > 4 ? 1 : 0;
+    g.strokeStyle = th.grid; g.lineWidth = 1; g.beginPath(); g.moveTo(x + 2, y + h / 2); g.lineTo(x + w - 2, y + h / 2); g.stroke();
+    for (let i = 0; i < W; i++) {
+      const v = t.data[o + i] / abs, bh = Math.max(1, Math.abs(v) * (h / 2 - 4));
+      g.fillStyle = rgb(v < 0 ? NEG : POS); g.fillRect(x + 3 + i * bw, v < 0 ? y + h / 2 : y + h / 2 - bh, Math.max(1, bw - gap), bh);
+    }
+    return;
+  }
+  // Pictures that aren't square keep their proportions.
+  if (H !== W && H > 1 && W > 1) { const k = Math.min(w / W, h / H); x += (w - W * k) / 2; y += (h - H * k) / 2; w = W * k; h = H * k; }
+  blit(g, W, H, (i) => (isImage ? mix(th.mid, th.ink, clamp(t.data[o + i], 0, 1)) : divColor(t.data[o + i] / abs, th)), x, y, w, h, isImage && H > 64);
 }
 
 // A number per sample, shown as its mean for each class (images).
@@ -365,7 +417,7 @@ function drawClassBars(g, id, env, x, y, w, h) {
     g.fillStyle = rgb(CLASS_RGB[c % CLASS_RGB.length], 0.9);
     g.fillRect(x + 4 + c * bw + 1.5, v >= 0 ? base - bh : base, Math.max(1, bw - 3), Math.max(1, bh));
   });
-  if (isOut) {
+  if (isOut && labels) {
     const truth = labels[clamp(env.sample, 0, viz.batch.B - 1)];
     g.fillStyle = th.text; g.fillRect(x + 4 + truth * bw + 1.5, y + h - 3, Math.max(1, bw - 3), 2);
   }
@@ -377,6 +429,7 @@ function drawPlot(canvas, node, env, series, hover) {
   const g = prep(canvas, W, H), th = env.th;
   g.font = `10px ${FONT}`;
   if ((node.cfg || {}).mode === 'loss') return plotLoss(g, W, H, env.history, th, true);
+  if ((node.cfg || {}).mode === 'pca') return plotPca(g, W, H, env, node, hover);
   if (!env.viz) { g.fillStyle = th.text3; g.fillText('Nothing to draw yet', 10, 20); return; }
   if (env.viz.kind === '1d') plot1d(g, W, H, env, series, hover);
   else if (env.viz.kind === '2d') plot2d(g, W, H, env, series, hover);
@@ -412,6 +465,7 @@ function plotTable(g, W, H, env, series) {
   series.forEach((sr, k) => {
     const tl = tiles[k];
     if (!env.viz.outs.get(sr.from)) { g.fillStyle = th.bg; g.fillRect(tl.x, tl.y, tl.w, tl.h); }
+    else if (env.viz.outs.get(sr.from).shape.length === 3) drawMap(g, env.viz.outs.get(sr.from), env.sample, tl.x, tl.y, tl.w, tl.h, env, false, env.viz.ranges.get(sr.from));
     else if (!env.viz.batch.y && !env.viz.batch.labels) drawSeries(g, sr.from, env, tl.x, tl.y, tl.w, tl.h);
     else if (reg) tableScatter(g, sr.from, env, tl.x, tl.y, tl.w, tl.h, { axes: one });
     else if (sr.from === env.outputId) confusion(g, env, tl.x, tl.y, tl.w, tl.h);
@@ -582,7 +636,7 @@ function plotImage(g, W, H, env, series) {
   const tiles = tileGrid(1 + series.length, W, H, 16);
   const t0 = tiles[0];
   drawMap(g, img, s, t0.x, t0.y, t0.s, t0.s, env, true);
-  caption(g, `input · ${data.classNames[viz.batch.labels[s]]}`, null, t0.x, t0.y - 9, t0.s, th);
+  caption(g, `input · ${sampleName(env, viz.batch, s)}`, null, t0.x, t0.y - 9, t0.s, th);
   series.forEach((sr, k) => {
     const tl = tiles[k + 1], t = viz.outs.get(sr.from);
     g.strokeStyle = sr.color; g.lineWidth = 2; g.strokeRect(tl.x - 1, tl.y - 1, tl.s + 2, tl.s + 2);
@@ -590,6 +644,7 @@ function plotImage(g, W, H, env, series) {
     else if (t.shape.length === 3) drawMap(g, t, s, tl.x, tl.y, tl.s, tl.s, env, false, viz.ranges.get(sr.from));
     else if (sr.from === env.outputId) {
       g.fillStyle = th.bg; g.fillRect(tl.x, tl.y, tl.s, tl.s);
+      if (data.task !== 'classify') { drawNumber(g, sr.from, env, tl.x, tl.y, tl.s, tl.s); caption(g, sr.label, sr.color, tl.x, tl.y - 9, tl.s, th); return; }
       drawClassBars(g, sr.from, env, tl.x, tl.y + 4, tl.s, tl.s - 16);
       g.font = `9px ${FONT}`; g.fillStyle = th.text3; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
       const k2 = data.classes, bw = (tl.s - 8) / k2;
@@ -603,6 +658,137 @@ function plotImage(g, W, H, env, series) {
     }
     caption(g, sr.label, sr.color, tl.x, tl.y - 9, tl.s, th);
   });
+}
+
+// What sample i of a batch is, in words: its class, its number, or (a picture being tried) whose it is.
+function sampleName(env, batch, i) {
+  const { data } = env, sc = data.yScale;
+  if (batch.single) return 'your picture';
+  if (batch.labels) return data.classNames[batch.labels[i]] || '';
+  if (batch.y && sc) return `${data.target} ${fmtNum(batch.y[i] * sc.sd + sc.mean)}`;
+  return `sample ${i + 1}`;
+}
+
+// ── A latent space in 3-D ──
+// The connected nodes' values are one long vector per sample; its first three principal components
+// are the axes (core's pca). Drag to turn it.
+const PCA_YAW = 0.6, PCA_PITCH = 0.35;
+const CHAR_GROUPS = ['vowels', 'consonants', 'spaces', 'others'];
+const charGroup = (ch) => (/[aeiou]/i.test(ch) ? 0 : /\p{L}/u.test(ch) ? 1 : /\s/.test(ch) ? 2 : 3);
+// The groups the points are colored by: { names, of(i) }, or null for a number or nothing.
+function pcaGroups(env, p) {
+  const { data } = env, b = p.batch;
+  if (b.kind === 'text') { const tok = b.feature('tokens').data; return { names: CHAR_GROUPS, of: (i) => charGroup(data.vocab[tok[i]] || '') }; }
+  if (b.labels) return { names: data.classNames, of: (i) => b.labels[i] };
+  return null;
+}
+function pcaPoint(env, p, i) {
+  const { data } = env, b = p.batch;
+  if (b.kind === 'text') {
+    const T = b.L || data.T, tok = b.feature('tokens').data, at0 = i - (i % T);
+    const before = Array.from(tok.slice(Math.max(at0, i - 8), i), (k) => data.classNames[k]).join('');
+    return [`“${data.classNames[tok[i]]}”${before ? ` after ${before}` : ''}`, `position ${(i % T) + 1}`];
+  }
+  return [sampleName(env, b, i), b.nTest == null ? `sample ${i + 1}` : i < b.nTest ? 'a test sample' : 'a training sample'];
+}
+function plotPca(g, W, H, env, node, hover) {
+  const p = env.pca && env.pca.get(node.id), { th, data } = env;
+  if (!p || !p.scores) {
+    g.fillStyle = th.text3; g.textBaseline = 'middle';
+    const why = (p && p.why) || 'Connect nodes: their values are the space';
+    const words = why.split(' ');
+    let line = '', y = 20;
+    for (const w of words) { if (line && g.measureText(`${line} ${w}`).width > W - 24) { g.fillText(line, 12, y); y += 15; line = w; } else line = line ? `${line} ${w}` : w; }
+    g.fillText(line, 12, y);
+    return;
+  }
+  const groups = pcaGroups(env, p), { scores, share, n, k } = p;
+  // The legend takes up to two rows at the bottom.
+  const items = [];
+  g.font = `10.5px ${FONT}`;
+  if (groups && groups.names.length <= 20) {
+    let lx = 10, row = 0;
+    for (let c = 0; c < groups.names.length; c++) {
+      const text = groups.names[c].slice(0, 16), w = g.measureText(text).width + 22;
+      if (lx + w > W - 6 && lx > 10) { lx = 10; row++; }
+      if (row > 1) break;
+      items.push({ c, text, x: lx, row }); lx += w;
+    }
+  }
+  const legendH = groups ? (items.length ? (items[items.length - 1].row + 1) * 15 + 5 : 0) : p.batch.y ? 20 : 4;
+  const cfg = node.cfg || {}, yaw = Number.isFinite(cfg.yaw) ? cfg.yaw : PCA_YAW, pitch = Number.isFinite(cfg.pitch) ? cfg.pitch : PCA_PITCH;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  let R = 1e-9;
+  const reach = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    let r = 0;
+    for (let c = 0; c < 3; c++) { const v = scores[i * k + c]; r += v * v; if (Math.abs(v) > reach[c]) reach[c] = Math.abs(v); }
+    if (r > R * R) R = Math.sqrt(r);
+  }
+  const top = 18, plotH = H - legendH - top, ox = W / 2, oy = top + plotH / 2, scale = Math.max(4, Math.min(W, plotH) / 2 - 8) / R;
+  // PC1 to the right, PC2 up, PC3 towards you; then turned. Nearer things are a little larger.
+  const project = (a, b, c) => {
+    const x = cy * a + sy * c, z = -sy * a + cy * c, y = cp * b - sp * z, depth = (sp * b + cp * z) / R, f = 1 + 0.16 * depth;
+    return [ox + x * scale * f, oy - y * scale * f, depth];
+  };
+  g.textBaseline = 'middle';
+  for (let c = 0; c < 3; c++) {
+    if (!(share[c] >= 0.005)) continue;
+    const len = Math.max(reach[c], R * 0.25), v = [0, 0, 0];
+    v[c] = len; const a = project(...v); v[c] = -len; const b = project(...v);
+    g.strokeStyle = th.axis; g.lineWidth = 1; g.beginPath(); g.moveTo(b[0], b[1]); g.lineTo(a[0], a[1]); g.stroke();
+    g.fillStyle = th.text2; g.font = `10px ${FONT}`;
+    const text = `PC${c + 1} ${Math.round(share[c] * 100)}%`, tw = g.measureText(text).width;
+    g.fillText(text, clamp(a[0] + (a[0] >= ox ? 4 : -tw - 4), 2, W - tw - 2), clamp(a[1] - 7, top - 6, top + plotH - 4));
+  }
+  let lo = Infinity, hi = -Infinity;
+  if (!groups && p.batch.y) for (const v of p.batch.y) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const pts = Array.from({ length: n }, (_, i) => [...project(scores[i * k], scores[i * k + 1], scores[i * k + 2]), i]).sort((a, b) => a[2] - b[2]);
+  const color = (i) => (groups ? CLASS_RGB[groups.of(i) % CLASS_RGB.length] : p.batch.y ? divColor(((p.batch.y[i] - lo) / (hi - lo || 1)) * 2 - 1, th) : POS);
+  // Past eight classes the colors come round again, as rings instead of dots.
+  const ring = (c) => Math.floor(c / CLASS_RGB.length) % 2 === 1;
+  const dot = (x, y, r, col, hollow, a) => {
+    g.beginPath(); g.arc(x, y, r, 0, 7);
+    if (hollow) { g.strokeStyle = rgb(col, a); g.lineWidth = 1.5; g.stroke(); } else { g.fillStyle = rgb(col, a); g.fill(); }
+  };
+  let near = null, best = 12 * 12;
+  for (const [x, y, d, i] of pts) {
+    dot(x, y, 2.6 + 0.7 * d, color(i), groups && ring(groups.of(i)), clamp(0.72 + 0.25 * d, 0.4, 0.95));
+    if (hover) { const q = (x - hover.x) ** 2 + (y - hover.y) ** 2; if (q <= best) { best = q; near = [x, y, i]; } }
+  }
+  // Class names at the middle of their points, so colors aren't all there is to go by.
+  if (groups && groups.names.length > 1 && groups.names.length <= 12 && Math.min(W, plotH) > 150) {
+    const sum = groups.names.map(() => [0, 0, 0]);
+    for (const [x, y, , i] of pts) { const q = sum[groups.of(i)]; if (q) { q[0] += x; q[1] += y; q[2]++; } }
+    g.font = `600 11px ${FONT}`; g.textAlign = 'center'; g.lineJoin = 'round';
+    const names = sum.map(([x, y, m], c) => ({ text: groups.names[c].slice(0, 14), x: x / m, y: y / m, m })).filter((t) => t.m).sort((a, b) => a.y - b.y), put = [];
+    for (const t of names) {
+      t.w = g.measureText(t.text).width;
+      for (const o of put) if (Math.abs(t.x - o.x) < (t.w + o.w) / 2 + 3 && Math.abs(t.y - o.y) < 12) t.y = o.y + 12;
+      put.push(t);
+      g.strokeStyle = th.light ? 'rgba(255,255,255,0.9)' : 'rgba(24,25,30,0.9)'; g.lineWidth = 3.5; g.strokeText(t.text, t.x, t.y);
+      g.fillStyle = th.text; g.fillText(t.text, t.x, t.y);
+    }
+    g.textAlign = 'left';
+  }
+  g.font = `10px ${FONT}`; g.fillStyle = th.text3;
+  const held = share.reduce((a, b) => a + b, 0);
+  g.fillText(p.full <= 1 ? 'One number per sample: connect more nodes for more axes' : `${p.full.toLocaleString()} numbers per ${p.batch.kind === 'text' ? 'position' : 'sample'}${p.full > 3 ? ` · ${Math.round(held * 100)}% of the spread shown` : ''}`, 10, 9);
+  const ly = H - legendH + 6;
+  g.font = `10.5px ${FONT}`;
+  if (groups) for (const it of items) { dot(it.x + 4, ly + it.row * 15, 4, CLASS_RGB[it.c % CLASS_RGB.length], ring(it.c), 1); g.fillStyle = th.text2; g.fillText(it.text, it.x + 12, ly + it.row * 15); }
+  else if (p.batch.y) {
+    const sc = data.yScale || { mean: 0, sd: 1 }, a = fmtNum(lo * sc.sd + sc.mean), b = `${fmtNum(hi * sc.sd + sc.mean)}  ${data.target}`, x0 = 10 + g.measureText(a).width + 6;
+    g.fillStyle = th.text2; g.fillText(a, 10, ly + 1);
+    for (let i = 0; i < 60; i++) { g.fillStyle = rgb(divColor((i / 59) * 2 - 1, th)); g.fillRect(x0 + i, ly - 3, 1.5, 8); }
+    g.fillStyle = th.text2; g.fillText(b, x0 + 67, ly + 1);
+  }
+  if (near) {
+    const [x, y, i] = near;
+    g.strokeStyle = th.text; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 5.5, 0, 7); g.stroke();
+    tooltip(g, W, H, x, clamp(y - 20, 2, Math.max(2, H - 44)), pcaPoint(env, p, i), th);
+    if (p.batch.kind === 'image') { const px = x + 12 + 60 > W ? 4 : W - 56; drawMap(g, p.batch.feature('image'), i, px, H - legendH - 56, 52, 52, env, true); }
+  }
 }
 
 function plotLoss(g, W, H, history, th, labels) {
@@ -740,6 +926,8 @@ function kernelPreset(id, K, rng) {
 const PRESETS = [
   { id: 'input', type: 'input', icon: 'input', label: 'Input', hint: 'A feature of the dataset', group: 'Data' },
   { id: 'output', type: 'output', icon: 'output', label: 'Output', hint: 'The prediction; the loss is measured here', group: 'Data' },
+  { id: 'latent', type: 'latent', icon: 'compare_arrows', label: 'Latent loss', short: 'Latent loss', hint: 'How far predictions are from other nodes of the network instead of from labels (JEPA)', group: 'Data' },
+  { id: 'loader', type: 'loader', icon: 'data_object', label: 'Data loader', short: 'Data loader', hint: 'Your own dataset in code: a class with init() and index(i), like a PyTorch Dataset', group: 'Data' },
   { id: 'neuron', type: 'neuron', icon: 'radio_button_checked', label: 'Neuron', hint: 'tanh(Σ wᵢxᵢ + b)', cfg: { act: 'tanh' }, group: 'Neurons' },
   { id: 'linear', type: 'neuron', icon: 'show_chart', label: 'Linear neuron', short: 'Linear', hint: 'y = Σ wᵢxᵢ + b', cfg: { act: 'linear' }, group: 'Neurons' },
   { id: 'relu', type: 'neuron', icon: 'trending_up', label: 'ReLU neuron', short: 'ReLU', hint: 'max(0, Σ wᵢxᵢ + b)', cfg: { act: 'relu' }, group: 'Neurons' },
@@ -750,6 +938,7 @@ const PRESETS = [
   { id: 'gate', type: 'gate', icon: 'alt_route', label: 'Gate', hint: 'Lets its value through as much as σ(Σ wᵢ·condᵢ + c) says. In a loop, decides whether to go round again', group: 'Neurons' },
   { id: 'conv', type: 'conv', icon: 'grid_on', label: 'Conv neuron', short: 'Conv', hint: 'A k×k kernel per input map', group: 'Images' },
   { id: 'pool', type: 'pool', icon: 'compress', label: 'Pool 2×2', hint: 'Halves a feature map', group: 'Images' },
+  { id: 'resize', type: 'resize', icon: 'aspect_ratio', label: 'Resize', hint: 'Any image or map → the size the network reads', group: 'Images' },
   { id: 'gpool', type: 'gpool', icon: 'filter_center_focus', label: 'Global pool', hint: 'A whole map → one number', group: 'Images' },
   { id: 'embed', type: 'embed', icon: 'text_fields', label: 'Embedding', short: 'Embed', hint: 'Text → a learned vector per character, plus one per position', group: 'Sequences' },
   { id: 'attention', type: 'attention', icon: 'hub', label: 'Self-attention', short: 'Attention', hint: 'Each position takes a weighted mix of the positions it looks at', group: 'Sequences' },
@@ -758,10 +947,13 @@ const PRESETS = [
   { id: 'add', type: 'add', icon: 'add_circle', label: 'Add', hint: 'Adds its inputs: a residual connection', group: 'Sequences' },
   { id: 'plot', type: 'plot', icon: 'monitoring', label: 'Graph', hint: 'Plots what you connect to it', group: 'Canvas' },
   { id: 'loss', type: 'plot', icon: 'stacked_line_chart', label: 'Loss graph', hint: 'Training and test loss', cfg: { mode: 'loss' }, group: 'Canvas' },
+  { id: 'pca', type: 'plot', icon: '3d_rotation', label: '3-D PCA', hint: 'The latent space of the connected nodes: every sample as a point, on the three axes that spread them most', cfg: { mode: 'pca' }, group: 'Canvas' },
   { id: 'note', type: 'note', icon: 'sticky_note_2', label: 'Note', hint: 'Text on the canvas', group: 'Canvas' },
 ];
 const PRESET = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
-const exampleGroup = (t) => (t.id.startsWith('loop') ? 'Loops' : { text: 'Transformers', table: 'Tables', image: 'Images' }[t.data.problem] || 'Basics');
+const PLOT_SIZE = { pca: [340, 310] };
+const loaderName = (code) => { const all = [...String(code || '').matchAll(/class\s+([A-Za-z_$][\w$]*)\s+extends\s+Dataset\b/g)]; return all.length ? all[all.length - 1][1] : 'Data loader'; };
+const exampleGroup = (t) => (t.id.startsWith('loop') ? 'Loops' : { text: 'Transformers', table: 'Tables', image: 'Images', code: 'Your own data' }[t.data.problem] || 'Basics');
 const PRESET_GROUPS = [...new Set(PRESETS.map((p) => p.group))];
 const LAYER_PRESETS = ['neuron', 'linear', 'relu', 'kan', 'swiglu', 'pau', 'conv'];
 
@@ -771,7 +963,10 @@ const nodeTitle = (C, n) => {
   switch (n.type) {
     // A table's features are its column names (the feature id), so an unknown id is shown as is.
     case 'input': return (C.FEATURE[c.feature] || {}).label || c.feature || 'Input';
+    case 'loader': return loaderName(c.code);
+    case 'resize': return 'Resize';
     case 'gate': return 'Gate';
+    case 'latent': return 'Latent loss';
     case 'embed': return 'Embedding';
     case 'attention': return 'Attention';
     case 'dense': return c.out === 'vocab' ? 'Dense → chars' : `Dense ${c.units}`;
@@ -783,17 +978,24 @@ const nodeTitle = (C, n) => {
     case 'gpool': return c.mode === 'max' ? 'Global max' : 'Global mean';
     case 'formula': return c.label || c.expr || 'Formula';
     case 'output': return 'Output';
-    case 'plot': return c.mode === 'loss' ? 'Loss' : c.label || 'Graph';
+    case 'plot': return c.mode === 'loss' ? 'Loss' : c.label || (c.mode === 'pca' ? '3-D PCA' : 'Graph');
     default: return 'Note';
   }
 };
 const nodeSub = (C, n, net) => {
   const c = n.cfg || {};
+  if (c.follow && (n.type === 'neuron' || n.type === 'conv')) return 'EMA copy';
   if (n.type === 'neuron') {
     const agg = { sum: 'Σ', mean: 'mean', product: 'Π', max: 'max', min: 'min' }[c.agg] || 'Σ';
     return c.label ? (C.ACT[c.act] || {}).label : `${agg}${c.bias ? ' + b' : ''}`;
   }
   if (n.type === 'conv') return (C.ACT[c.act] || {}).label;
+  if (n.type === 'loader' || n.type === 'resize') {
+    const inf = net && net.info.get(n.id), sh = inf && !inf.error ? inf.shape : null;
+    if (n.type === 'resize') return sh ? sh.join('×') : 'any size';
+    return !inf || inf.error ? 'data loader' : !sh ? '1 number' : sh[0] === 1 ? `${sh[1]} numbers` : sh.join('×');
+  }
+  if (n.type === 'latent') return c.norm === false ? 'distance' : 'direction';
   if (n.type === 'output') return { mse: 'MSE', bce: 'logistic', softmax: 'softmax', seq: 'next char' }[net && net.info.get(n.id) ? net.info.get(n.id).loss : ''] || '';
   if (n.type === 'gate') return `${c.hard ? 'step' : 'σ'}${net && net.info.get(n.id) && net.info.get(n.id).inLoop ? ' · loop' : ''}`;
   if (n.type === 'embed') return `${c.dim}-d${c.pos === 'learned' ? ' + position' : c.pos === 'sine' ? ' + sine pos.' : ''}`;
@@ -925,18 +1127,17 @@ const EdgePlot = ({ edge }) => {
 
 // A weight map (an image's edge into a neuron), as pixels.
 const WeightMap = ({ rec }) => {
-  const ref = useRef(null);
+  const ref = useRef(null), [H, W] = rec.shape, cell = Math.floor(200 / Math.max(H, W));
+  const size = cell ? [W * cell, Math.max(H * cell, 20)] : [200, Math.max(20, Math.round((200 * H) / W))];
   useDrawer(() => {
     const cv = ref.current;
     if (!cv || !rec.data) return;
-    const th = theme(cv.ownerDocument), [H, W] = rec.shape, cell = Math.floor(200 / Math.max(H, W));
-    const g = prep(cv, W * cell, H * cell);
+    const th = theme(cv.ownerDocument), g = prep(cv, ...size);
     let abs = 1e-9;
     for (const v of rec.data) abs = Math.max(abs, Math.abs(v));
-    blit(g, W, H, (i) => divColor(rec.data[i] / abs, th), 0, 0, W * cell, H * cell, false);
+    blit(g, W, H, (i) => divColor(rec.data[i] / abs, th), 0, 0, ...size, false);
   });
-  const [H, W] = rec.shape, cell = Math.floor(200 / Math.max(H, W));
-  return <canvas ref={ref} className="nb-kernel" style={{ width: W * cell, height: H * cell }} data-role="weight-map" />;
+  return <canvas ref={ref} className="nb-kernel" style={{ width: size[0], height: size[1] }} data-role="weight-map" />;
 };
 
 // The kernel slices of a conv neuron: one per incoming map, k×k each, so k×k×C in all. One
@@ -1075,6 +1276,9 @@ const LayerAdder = ({ ids }) => {
   );
 };
 
+// The nodes whose values make a space to look at.
+const hasLatent = (node, info) => !['latent', 'plot', 'note'].includes(node.type) && !(info && info.kind === 'tokens');
+
 const NodeInspector = ({ node, stats }) => {
   const ctx = React.useContext(Ctx), C = ctx.C, net = ctx.netRef.current, g = ctx.gRef.current, data = ctx.dataRef.current;
   const c = node.cfg, info = net && net.info.get(node.id);
@@ -1102,6 +1306,7 @@ const NodeInspector = ({ node, stats }) => {
               ...data.features.map((f) => ({ value: f, label: (data.feats.get(f) || {}).label || f }))]} />
           <p className="nb-muted">{data.kind === 'table' ? 'Each column of the table is a feature, scaled to mean 0 and spread 1. A text column gives one per value (1 where the row has it).'
             : data.kind === 'text' ? 'The text, as a character number at each position. An Embedding turns them into vectors.'
+              : c.feature === 'masked' || c.feature === 'hidden' ? 'One quarter of the image is blanked out: another one each time a sample is used for training, always the same one for measuring and drawing. “Which quarter is hidden” is a 2×2 map with a 1 there.'
               : 'Features belong to the data: x… for curves, x₁ and x₂ for points, Image for images.'}</p>
         </Section>
       )}
@@ -1202,6 +1407,22 @@ const NodeInspector = ({ node, stats }) => {
         </Section>
       )}
 
+      {node.type === 'loader' && <Section title="Your dataset"><LoaderPanel node={node} /></Section>}
+
+      {node.type === 'resize' && (
+        <Section title="Resize">
+          <p className="nb-muted top">Makes any picture the size the network reads: enlarged or shrunk smoothly, and trained through like any other node.</p>
+          <Row label="Size" hint="The size of what comes out"><Select value={c.size} data-role="resize-size" onChange={(v) => set({ size: v })}
+            options={[{ value: 'input', label: data.kind === 'image' && !data.pending ? `The dataset's (${data.raw.H}×${data.raw.W})` : "The dataset's" }, ...[...new Set(['8', '12', '14', '16', '20', '24', '28', '32', '48', '64', ...(c.size === 'input' ? [] : [String(c.size)])])].sort((a, b) => a - b).map((v) => ({ value: v, label: `${v}×${v}` }))]} /></Row>
+          <Row label="Fit" hint="What happens to a picture of another shape"><Select value={c.fit} data-role="resize-fit" onChange={(v) => set({ fit: v })} options={C.FITS.map((f) => ({ value: f.id, label: f.label }))} /></Row>
+          {data.kind === 'image' && !data.pending && <p className="nb-muted">Try a picture of your own under “Try it” in the sidebar: it reaches this node in its own size.</p>}
+        </Section>
+      )}
+
+      {(node.type === 'neuron' || node.type === 'conv') && <FollowSection node={node} set={set} />}
+
+      {node.type === 'latent' && <LatentInspector node={node} inEdges={inEdges} set={set} srcName={srcName} stats={stats} />}
+
       {node.type === 'gate' && <GateInspector node={node} inEdges={inEdges} set={set} srcName={srcName} />}
 
       {node.type === 'embed' && (
@@ -1266,7 +1487,62 @@ const NodeInspector = ({ node, stats }) => {
           <button className="nb-btn wide" data-action="plot-node" onClick={() => ctx.plotNodes([node.id])}><Icon name="monitoring" /> Plot in a new graph</button>
         </Section>
       )}
+      {hasLatent(node, info) && (
+        <Section title="Latent space">
+          <button className="nb-btn wide flat" data-action="pca-node" title="Every sample as a point, on the three axes that spread the values most (PCA)" onClick={() => ctx.plotNodes([node.id], 'pca')}><Icon name="3d_rotation" /> See it in 3-D (PCA)</button>
+          {(!info || !info.shape) && !(info && info.kind === 'seq') && <p className="nb-muted">{node.type === 'output' ? 'Shows what the output reads.' : 'One neuron is one number, so this shows its whole layer.'}</p>}
+        </Section>
+      )}
     </div>
+  );
+};
+
+// A neuron can follow another: its weights are a moving average of the other's instead of learning.
+const FollowSection = ({ node, set }) => {
+  const ctx = React.useContext(Ctx), C = ctx.C, c = node.cfg;
+  const others = ctx.gRef.current.nodes.filter((n) => n.type === node.type && n.id !== node.id && !(n.cfg || {}).follow);
+  if (!c.follow && !others.length) return null;
+  const gone = c.follow && !others.some((n) => n.id === c.follow);
+  return (
+    <Section title="Weights">
+      <Row label="Follow" hint="Instead of learning, copy another node's weights as a moving average">
+        <Select value={c.follow || ''} data-role="follow" onChange={(v) => set({ follow: v || undefined, ema: Number.isFinite(c.ema) ? c.ema : 0.99 })}
+          options={[{ value: '', label: 'Nothing: it learns' }, ...(gone ? [{ value: c.follow, label: `${c.follow} (can’t be followed)`, disabled: true }] : []), ...others.map((n) => ({ value: n.id, label: `${nodeTitle(C, n)} (${n.id})` }))]} />
+      </Row>
+      {c.follow && <Row label="Keep per step" hint="After each step: weight = keep × itself + (1 − keep) × the followed one. 0 copies it"><NumField value={c.ema} step={0.01} data-role="ema" onChange={(v) => set({ ema: clamp(v, 0, 0.9999) })} /></Row>}
+      {c.follow && <p className="nb-muted">No gradient reaches it. Its inputs pair up with the followed node's, in order.</p>}
+    </Section>
+  );
+};
+
+const LatentInspector = ({ node, inEdges, set, srcName, stats }) => {
+  const ctx = React.useContext(Ctx), c = node.cfg;
+  const isTarget = (e) => (e.cfg || {}).port === 'if';
+  const setPort = (e, port) => ctx.commit(() => { const cfg = { ...(e.cfg || {}) }; if (port === 'if') cfg.port = 'if'; else delete cfg.port; e.cfg = cfg; });
+  const preds = inEdges.filter((e) => !isTarget(e)), targets = inEdges.filter(isTarget);
+  return (
+    <>
+      <Section title="Latent loss">
+        <p className="nb-muted top">The squared distance between the predictions (upper port) and their targets (lower port), added to what training minimizes. It needs no labels. Targets get no gradient: the network learns to predict them, not to move them.</p>
+        <Row label="Weight" hint="How much it counts next to the output's loss. 0 turns it off"><NumField value={c.weight} step={0.1} data-role="latent-weight" onChange={(v) => set({ weight: clamp(v, 0, 1000) })} /></Row>
+        <Row label="Direction only" hint="Scale both sides to length 1 first, so only their direction counts"><Toggle checked={c.norm !== false} data-role="latent-norm" onChange={(v) => set({ norm: v })} /></Row>
+        <Row label="Spread" hint="Also ask the predictions to vary from sample to sample, each in its own way. Without it, everything can collapse to the same numbers"><NumField value={c.spread || 0} step={0.1} data-role="latent-spread" onChange={(v) => set({ spread: clamp(v, 0, 1000) })} /></Row>
+        {stats && Number.isFinite(stats.testLatent) && <div className="nb-statgrid"><span>Distance, test</span><b className="mono" data-status="latent">{fmtLoss(stats.testLatent)}</b></div>}
+      </Section>
+      {inEdges.length > 0 && (
+        <Section title={`Pairs (${preds.length} and ${targets.length})`}>
+          <div className="nb-edge-list">
+            {[...preds, ...targets].map((e) => (
+              <div key={e.id} className="nb-edge-item">
+                <button className="nb-linkish" onClick={() => ctx.select([e.id])} title="Select this edge">{srcName(e)}</button>
+                <Select value={isTarget(e) ? 'if' : 'in'} data-role="latent-port" onChange={(v) => setPort(e, v)} options={[{ value: 'in', label: 'Prediction' }, { value: 'if', label: 'Target' }]} />
+                <span className="nb-edge-val mono">{(isTarget(e) ? targets : preds).indexOf(e) + 1}</span>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+    </>
   );
 };
 
@@ -1361,11 +1637,12 @@ const PlotInspector = ({ node }) => {
   const series = g.edges.filter((e) => e.to === node.id);
   return (
     <Section title="Graph">
-      <Row label="Shows"><Select value={node.cfg.mode} onChange={(v) => ctx.commit(() => { node.cfg.mode = v; }, { compile: false })} options={[{ value: 'auto', label: 'Connected nodes' }, { value: 'loss', label: 'Loss while training' }]} /></Row>
+      <Row label="Shows"><Select value={node.cfg.mode} onChange={(v) => ctx.commit(() => { node.cfg.mode = v; }, { compile: false })} data-role="plot-mode" options={[{ value: 'auto', label: 'Connected nodes' }, { value: 'pca', label: 'Their latent space (3-D PCA)' }, { value: 'loss', label: 'Loss while training' }]} /></Row>
+      {node.cfg.mode === 'pca' && <p className="nb-muted">Each sample is a point. What the connected nodes make of it is a long list of numbers; the three axes are the directions in which those lists differ most (principal components), each with its share. Samples the network takes for alike end up close together. Drag the graph to turn it.</p>}
       {node.cfg.mode !== 'loss' && (series.length ? (
         <ul className="nb-series">
           {series.map((e, i) => (
-            <li key={e.id}><span className="nb-chip" style={{ background: SERIES[i % SERIES.length] }} />{nodeTitle(C, g.nodes.find((n) => n.id === e.from) || {})}
+            <li key={e.id}>{node.cfg.mode !== 'pca' && <span className="nb-chip" style={{ background: SERIES[i % SERIES.length] }} />}{nodeTitle(C, g.nodes.find((n) => n.id === e.from) || {})}
               <button className="nb-icon-btn small" title="Remove from the graph" onClick={() => ctx.commit((gr) => { gr.edges = gr.edges.filter((x) => x.id !== e.id); }, { compile: false })}><Icon name="close" /></button>
             </li>
           ))}
@@ -1427,6 +1704,12 @@ const EdgeInspector = ({ edge }) => {
         <Section title="Gate port">
           <Select value={(edge.cfg || {}).port === 'if' ? 'if' : 'in'} data-role="edge-port" onChange={(v) => setCfg({ port: v === 'if' ? 'if' : undefined })}
             options={[{ value: 'in', label: 'Value: passes through the gate' }, { value: 'if', label: 'Condition: decides how open it is' }]} />
+        </Section>
+      )}
+      {to.type === 'latent' && (
+        <Section title="Port">
+          <Select value={(edge.cfg || {}).port === 'if' ? 'if' : 'in'} data-role="edge-port" onChange={(v) => setCfg({ port: v === 'if' ? 'if' : undefined })}
+            options={[{ value: 'in', label: 'Prediction: learns to match its target' }, { value: 'if', label: 'Target: what to match, without a gradient' }]} />
         </Section>
       )}
       {edge.loop && (
@@ -1493,6 +1776,7 @@ const Summary = ({ stats }) => {
           <li>Add nodes from the left, or double-click the canvas.</li>
           <li>Drag from a node's right port to another node to connect them. Let go on empty canvas to add a node there.</li>
           <li>Connect back to an earlier node, or to the same one, to make a loop: that edge carries the value from the pass before. Put a Gate in the loop to let each sample decide when to stop.</li>
+          <li>Try it in the sidebar runs the network on your own values or picture. Right-click a node to see its latent space in 3-D.</li>
           {ctx.dataRef.current.kind === 'text' && <li>Once it has trained a while, type a beginning under Generate in the sidebar and let it write the rest.</li>}
           <li>Connect nodes to a Graph to plot them, each in its own color.</li>
           <li>Click a node or an edge to change it. Shift-click or shift-drag to select several.</li>
@@ -1515,6 +1799,7 @@ const MultiInspector = ({ ids }) => {
           <p className="nb-muted">Adds a layer to the right, fully connected from the selected nodes.</p>
           <LayerAdder ids={nodes.filter((n) => ctx.C.COMPUTE.has(n.type) && n.type !== 'output').map((n) => n.id)} />
           <button className="nb-btn wide" data-action="plot-node" onClick={() => ctx.plotNodes(nodes.filter((n) => ctx.C.COMPUTE.has(n.type)).map((n) => n.id))}><Icon name="monitoring" /> Plot them in a new graph</button>
+          <button className="nb-btn wide" data-action="pca-node" title="Their values together as one space: every sample as a point" onClick={() => ctx.plotNodes(nodes.filter((n) => hasLatent(n, ctx.netRef.current.info.get(n.id))).map((n) => n.id), 'pca')}><Icon name="3d_rotation" /> See them in 3-D (PCA)</button>
         </Section>
       )}
       <Section title="Arrange">
@@ -1554,14 +1839,14 @@ const PlotBody = ({ node }) => {
   const ctx = React.useContext(Ctx), ref = useRef(null), C = ctx.C, g = ctx.gRef.current;
   const series = g.edges.filter((e) => e.to === node.id).map((e, i) => ({ from: e.from, color: SERIES[i % SERIES.length], label: nodeTitle(C, g.nodes.find((n) => n.id === e.from) || {}) }));
   useDrawer(() => { if (ref.current) drawPlot(ref.current, node, ctx.env(), series, ctx.hoverRef.current.get(node.id)); });
-  const data = ctx.dataRef.current, isImage = (data.kind === 'image' || data.kind === 'text') && node.cfg.mode !== 'loss';
+  const data = ctx.dataRef.current, pca = node.cfg.mode === 'pca', isImage = (data.kind === 'image' || data.kind === 'text' || !!data.loader) && node.cfg.mode !== 'loss' && !pca;
   const W = Math.max(40, (node.w || 300) - 2), H = Math.max(40, (node.h || 230) - PLOT_HEAD - 2);
   return (
     <>
       <div className="nb-plot-head">
         <span className="nb-plot-title">{nodeTitle(C, node)}</span>
         <div className="nb-legend">
-          {node.cfg.mode !== 'loss' && series.map((s, i) => <span key={i} className="nb-legend-item" title={s.label}><span className="nb-chip" style={{ background: s.color }} />{s.label}</span>)}
+          {node.cfg.mode !== 'loss' && series.map((s, i) => <span key={i} className="nb-legend-item" title={s.label}>{!pca && <span className="nb-chip" style={{ background: s.color }} />}{s.label}</span>)}
         </div>
         {isImage && (
           <div className="nb-sample" onMouseDown={(e) => e.stopPropagation()}>
@@ -1570,7 +1855,8 @@ const PlotBody = ({ node }) => {
           </div>
         )}
       </div>
-      <canvas ref={ref} className="nb-plot-canvas" style={{ width: W, height: H }} data-role="plot"
+      <canvas ref={ref} className={`nb-plot-canvas${pca ? ' spin' : ''}`} style={{ width: W, height: H }} data-role="plot" title={pca ? 'Drag to turn it, double-click to turn it back' : undefined}
+        onMouseDown={pca ? (e) => ctx.onSpin(e, node) : undefined} onDoubleClick={pca ? () => ctx.resetSpin(node) : undefined}
         onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(), z = r.width / W; ctx.hoverRef.current.set(node.id, { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z }); ctx.requestDraw(); }}
         onMouseLeave={() => { ctx.hoverRef.current.delete(node.id); ctx.requestDraw(); }} />
     </>
@@ -1582,14 +1868,14 @@ const NodeView = React.memo(({ node, selected, error, sub, title, hasIn, hasOut 
   const [w, h] = ctx.C.nodeSize(node);
   const compute = ctx.C.COMPUTE.has(node.type);
   return (
-    <div className={`nb-node t-${node.type}${selected ? ' sel' : ''}${error ? ' err' : ''}`} data-node-id={node.id} data-node-type={node.type}
+    <div className={`nb-node t-${node.type}${(node.cfg || {}).follow ? ' follows' : ''}${selected ? ' sel' : ''}${error ? ' err' : ''}`} data-node-id={node.id} data-node-type={node.type}
       style={{ left: node.x, top: node.y, width: w, height: h }}
-      onMouseDown={(e) => ctx.onNodeDown(e, node.id)} onContextMenu={(e) => ctx.onNodeMenu(e, node.id)}>
-      {hasIn && node.type !== 'gate' && <div className="nb-port in" data-port="in" />}
-      {hasIn && node.type === 'gate' && (
+      onMouseDown={(e) => ctx.onNodeDown(e, node.id)} onContextMenu={(e) => ctx.onNodeMenu(e, node.id)} onDoubleClick={node.type === 'loader' ? () => ctx.editLoader(node.id) : undefined}>
+      {hasIn && !PORT_LABELS[node.type] && <div className="nb-port in" data-port="in" />}
+      {hasIn && PORT_LABELS[node.type] && (
         <>
-          <div className="nb-port in" data-port="in" style={{ top: `${GATE_PORTS.in * 100}%` }} /><span className="nb-port-label" style={{ top: `${GATE_PORTS.in * 100}%` }}>value</span>
-          <div className="nb-port in cond" data-port="if" style={{ top: `${GATE_PORTS.if * 100}%` }} /><span className="nb-port-label" style={{ top: `${GATE_PORTS.if * 100}%` }}>if</span>
+          <div className="nb-port in" data-port="in" style={{ top: `${GATE_PORTS.in * 100}%` }} /><span className="nb-port-label" style={{ top: `${GATE_PORTS.in * 100}%` }}>{PORT_LABELS[node.type][0]}</span>
+          <div className="nb-port in cond" data-port="if" style={{ top: `${GATE_PORTS.if * 100}%` }} /><span className="nb-port-label" style={{ top: `${GATE_PORTS.if * 100}%` }}>{PORT_LABELS[node.type][1]}</span>
         </>
       )}
       {hasOut && <div className="nb-port out" data-port="out" title="Drag to connect" onMouseDown={(e) => ctx.onPortDown(e, node.id)} />}
@@ -1618,12 +1904,14 @@ const NodeView = React.memo(({ node, selected, error, sub, title, hasIn, hasOut 
   );
 }, (a, b) => a.node === b.node && a.selected === b.selected && a.error === b.error && a.sub === b.sub && a.title === b.title && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.ver === b.ver);
 
-// A gate has two in-ports: its value (upper) and its conditions (lower).
+// Nodes with two in-ports (core's TWO_PORTS). A gate: its value (upper) and its conditions (lower).
+// A latent loss: predictions and their targets.
+const PORT_LABELS = { gate: ['value', 'if'], latent: ['guess', 'target'] };
 const GATE_PORTS = { in: 0.33, if: 0.72 };
 const port = (C, n, side, edge) => {
   const [w, h] = C.nodeSize(n);
   if (side === 'out') return [n.x + w, n.y + (n.type === 'plot' ? 15 : h / 2)];
-  if (n.type === 'gate') return [n.x, n.y + h * (edge && (edge.cfg || {}).port === 'if' ? GATE_PORTS.if : GATE_PORTS.in)];
+  if (C.TWO_PORTS.has(n.type)) return [n.x, n.y + h * (edge && (edge.cfg || {}).port === 'if' ? GATE_PORTS.if : GATE_PORTS.in)];
   return [n.x, n.y + (n.type === 'plot' ? 15 : h / 2)];
 };
 // A loop edge arcs over the top of the nodes it spans.
@@ -1712,7 +2000,7 @@ function buildEdges(ctx, sel) {
     } else if (role === 'kernel' && e.params.k) glyphs.push(<EdgeGlyph key={e.id} edge={e} kind="kernel" x={mid[0]} y={mid[1]} selected={isSel} />);
     else if ((role === 'fn' || role === 'cond') && fromMap && e.params.w && e.params.w.shape.length === 2) glyphs.push(<EdgeGlyph key={e.id} edge={e} kind="map" x={mid[0]} y={mid[1]} selected={isSel} />);
     else if (role === 'fn' && !['linear', 'affine', 'identity'].includes(e.fn || 'linear')) glyphs.push(<EdgeGlyph key={e.id} edge={e} kind="curve" x={mid[0]} y={mid[1]} selected={isSel} />);
-    const color = role === 'probe' ? SERIES[(plotIndex.get(e.id) || 0) % SERIES.length] : null;
+    const color = role === 'probe' && (t.cfg || {}).mode !== 'pca' ? SERIES[(plotIndex.get(e.id) || 0) % SERIES.length] : null;
     return (
       <g key={e.id} className={`nb-edge role-${role}${e.loop ? ' loop' : ''}${isSel ? ' sel' : ''}`} data-edge-id={e.id}>
         <path className="nb-edge-hit" d={d} onMouseDown={(ev) => { ev.stopPropagation(); ctx.select(ev.shiftKey ? [...ctx.selRef.current, e.id] : [e.id]); }}
@@ -1799,6 +2087,57 @@ async function readXlsx(win, C, bytes, name) {
   return C.tableFromRows(C.parseXlsxSheet(await text(sheets[0]), shared), name);
 }
 
+// SQLite files, read by sql.js in a hidden frame of the desktop's document (one for every window,
+// kept once it's there).
+let sqlReady = null;
+const loadSql = () => {
+  if (sqlReady) return sqlReady;
+  sqlReady = (async () => {
+    const top = platform.window, frame = top.document.createElement('iframe');
+    frame.style.display = 'none';
+    frame.title = 'SQLite';
+    frame.dataset.nnbSqlite = '';
+    top.document.body.appendChild(frame);
+    try {
+      const fw = frame.contentWindow, script = fw.document.createElement('script');
+      const loaded = new Promise((resolve, reject) => { script.onload = resolve; script.onerror = () => reject(new Error("couldn't download the SQLite reader. Check the connection and try again")); });
+      script.src = SQLJS.js; script.integrity = SQLJS.sri; script.crossOrigin = 'anonymous';
+      fw.document.head.appendChild(script);
+      await loaded;
+      const wasm = await download(top, SQLJS.wasm, null, () => {}).catch((e) => { throw new Error(`couldn't download the SQLite reader: ${errMsg(e)}`); });
+      return await fw.initSqlJs({ wasmBinary: wasm });
+    } catch (e) { frame.remove(); throw e; }
+  })();
+  sqlReady.catch(() => { sqlReady = null; });
+  return sqlReady;
+};
+const isSqlite = (bytes) => bytes.length >= 16 && utf8(bytes.subarray(0, 15)) === 'SQLite format 3' && bytes[15] === 0;
+// One table (or view) of a database: `table`, else the table with the most rows. Its names come
+// from the file, so they're only ever quoted identifiers. The result also lists the tables.
+async function readSqlite(C, bytes, name, table) {
+  if (!isSqlite(bytes)) throw new Error("it isn't an SQLite database (or it's encrypted)");
+  const SQL = await loadSql(), db = new SQL.Database(bytes), id = (s) => `"${s.replace(/"/g, '""')}"`;
+  const rows = (sql) => { const r = db.exec(sql); return r.length ? r[0] : { columns: [], values: [] }; };
+  try {
+    const tables = rows("SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY type, name LIMIT 200").values.map(([n, type]) => {
+      // A view's rows aren't counted: that would run it.
+      let count = null;
+      if (type === 'table') { try { count = Number(rows(`SELECT count(*) FROM ${id(String(n))}`).values[0][0]); } catch (_) { count = 0; } }
+      return { name: String(n), rows: count };
+    });
+    if (!tables.length) throw new Error('it has no tables');
+    const pick = tables.find((t) => t.name === table) || tables.slice().sort((a, b) => (b.rows || 0) - (a.rows || 0))[0];
+    const out = { name, columns: [], tables, table: pick.name };
+    try {
+      const r = rows(`SELECT * FROM ${id(pick.name)} LIMIT 100000`);
+      const src = C.tableFromRows([r.columns, ...r.values.map((row) => row.map((v) => (v && typeof v === 'object' ? null : v)))], name);
+      // Columns of binary data (or of nothing at all) have no values to use.
+      Object.assign(out, { columns: src.columns.filter((c) => c.values.some((v) => v !== '' && v != null)) });
+    } catch (e) { out.problem = `the table ${pick.name}: ${errMsg(e)}`; }
+    return out;
+  } finally { db.close(); }
+}
+
 // A folder with a subfolder of images per class → 28×28 grayscale images (the centre square of
 // each picture). Pictures that don't decode are left out and counted.
 async function imageFolder(win, C, dir, signal, progress) {
@@ -1832,7 +2171,7 @@ async function imageFolder(win, C, dir, signal, progress) {
   return { name: baseName(dir), H: S, W: S, classNames: classes, x: x.subarray(0, n * S * S), y: y.subarray(0, n), n, skipped: bad };
 }
 
-async function loadFile(win, C, problem, path, signal, progress) {
+async function loadFile(win, C, problem, path, signal, progress, table) {
   const st = fs.statSync(path), name = baseName(path), ext = extOf(name);
   if (st.isDirectory()) {
     if (problem !== 'image') throw new Error(`${name} is a folder: pick a file`);
@@ -1846,6 +2185,7 @@ async function loadFile(win, C, problem, path, signal, progress) {
     if (ext !== '.npz') throw new Error('pick a folder with a subfolder of images per class, or a .npz file with x_train and y_train');
     return C.imagesFromNpz(await zipArrays(win, C, bytes), name);
   }
+  if (SQLITE_EXTS.includes(ext) || isSqlite(bytes)) return readSqlite(C, bytes, name, table);
   if (ext === '.xls') throw new Error('old Excel files (.xls) can’t be read: save it as .xlsx or CSV');
   if (ext === '.xlsx') return readXlsx(win, C, bytes, name);
   if (ext === '.npz') return C.tableFromNpz(await zipArrays(win, C, bytes), name);
@@ -1853,17 +2193,40 @@ async function loadFile(win, C, problem, path, signal, progress) {
   return C.parseCSV(utf8(bytes), name);
 }
 
+// Runs a Data loader node's class in its sandbox (sandbox.js) and gives back its items. The files
+// it lists are read here: the class gets their bytes, by name.
+async function runLoaderNode(win, node, seed, signal, progress) {
+  const label = `Running ${loaderName(node.cfg.code)}`, files = [];
+  progress({ label, got: 0, total: 0 });
+  let total = 0;
+  for (const p of node.cfg.files || []) {
+    let st = null;
+    try { st = fs.statSync(p); } catch (_) { throw new Error(`the file ${p} isn't there`); }
+    if (st.isDirectory()) throw new Error(`${p} is a folder: a loader reads files`);
+    total += st.size;
+    if (total > sandbox().MAX_FILE_BYTES) throw new Error(`its files are too large together (${fmtBytes(sandbox().MAX_FILE_BYTES)} at most)`);
+    files.push({ name: baseName(p), bytes: toBytes(fs.readFileSync(p)).slice() });
+  }
+  return sandbox().runLoader(win.document, { code: node.cfg.code, files, seed }, { signal, onProgress: (got, all) => progress({ label, got, total: all, unit: 'items' }), onFrame: (f) => { win.__nnbSandbox = f; } });
+}
+// The newest few loader runs are kept: editing code makes a new one each time.
+const keepLoaderRuns = () => { const old = [...sources.keys()].filter((k) => k.startsWith('code:')); for (const k of old.slice(0, -3)) sources.delete(k); };
+
 // Where a dataset's source comes from: null for a built-in one, '' for "your file" with no file
-// chosen, else a key for `sources` (a file's key changes when the file does).
-const sourceKey = (C, dc) => {
+// chosen (or no Data loader node), else a key for `sources` (it changes when the file or the
+// loader's code does).
+const fileStamp = (p) => { try { const st = fs.statSync(p); return `${p}:${st.size}:${+st.mtime}`; } catch (_) { return `${p}:missing`; } };
+const sourceKey = (C, dc, graph) => {
   const ds = C.DATASETS[dc.problem].find((d) => d.id === dc.dataset) || {};
   if (ds.remote) return `remote:${dc.dataset}`;
   if (!ds.custom) return null;
-  if (!dc.file) return '';
-  let stamp = 'missing';
-  try { const st = fs.statSync(dc.file); stamp = `${st.size}:${+st.mtime}`; } catch (_) { /* reported when it loads */ }
-  return `file:${dc.problem}:${dc.file}:${stamp}`;
+  if (dc.problem === 'code') {
+    const node = graph && C.loaderNode(graph);
+    return node ? `code:${dc.seed}:${(node.cfg.files || []).map(fileStamp).join('|')}:${node.cfg.code}` : '';
+  }
+  return dc.file ? `file:${dc.problem}:${fileStamp(dc.file)}${dc.table ? `:${dc.table}` : ''}` : '';
 };
+const noSourceNote = (dc) => (dc.problem === 'code' ? 'Add a Data loader node: it makes the data' : 'Choose a file in the sidebar');
 
 // ── App ──────────────────────────────────────────────────────────────────────────────────────
 const normData = (C, c = {}) => {
@@ -1880,9 +2243,12 @@ const normData = (C, c = {}) => {
       : clamp(Math.round(Number(c.n) || C.PROBLEM[problem].n), 20, problem === 'text' ? 20000 : problem === 'table' ? 5000 : 1000),
     seed: clamp(Math.round(Number(c.seed) || 7), 1, 1e9),
   };
-  if (ds.custom && typeof c.file === 'string' && c.file.startsWith('/')) out.file = norm(c.file).slice(0, 1000);
+  if (ds.custom && problem !== 'code' && typeof c.file === 'string' && c.file.startsWith('/')) out.file = norm(c.file).slice(0, 1000);
   if (problem === 'table') {
     out.target = typeof c.target === 'string' ? c.target.slice(0, 80) : '';
+    if (out.file && typeof c.table === 'string' && c.table) out.table = c.table.slice(0, 200);
+  }
+  if (problem === 'table' || problem === 'code') {
     out.task = c.task === 'regression' || c.task === 'classify' ? c.task : 'auto';
   }
   if (big) out.size = c.size === 'half' ? 'half' : 'full';
@@ -1932,6 +2298,8 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   const api = useRef({ drawers: new Set(), edgeEls: new Map() }).current;
   const drawers = api.drawers, edgeEls = api.edgeEls;
   const undoRef = useRef([]), redoRef = useRef([]), seedRef = useRef(1);
+  const keyRef = useRef(null), triedRef = useRef(null), rangesRef = useRef(new Map());
+  const pcaRef = useRef(new Map()), latentRef = useRef(null), pcaTime = useRef({ at: 0, cost: 0 });
   const drawPending = useRef(false), needViz = useRef(true), saveTimer = useRef(0), dirtyRef = useRef(false);
 
   // First render: an app's model, last session, a file, or an example.
@@ -1960,9 +2328,11 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
       graph = t.graph; dataCfg = t.data; trainCfg = t.train;
     }
     gRef.current = graph;
-    const dc = normData(C, dataCfg), tc = normTrain(C, trainCfg), key = sourceKey(C, dc);
-    try { dataRef.current = C.makeData(dc, (key && sources.get(key)) || null); } catch (_) { dataRef.current = C.makeData({ ...dc, dataset: undefined }); }
-    if (key === '') dataRef.current.note = 'Choose a file in the sidebar';
+    const dc = normData(C, dataCfg), tc = normTrain(C, trainCfg), key = sourceKey(C, dc, graph);
+    try { dataRef.current = C.makeData(dc, (key && sources.get(key)) || null); } catch (_) { dataRef.current = dc.problem === 'code' ? C.makeData(dc, null) : C.makeData({ ...dc, dataset: undefined }); }
+    if (dc.problem === 'code' && C.loaderNode(graph)) dataRef.current.loaderNode = C.loaderNode(graph).id;
+    keyRef.current = key;
+    if (key === '') dataRef.current.note = noSourceNote(dc);
     netRef.current = C.compile(graph, dataRef.current, rngRef.current);
     return { dataCfg: dc, trainCfg: tc, view: view && Number.isFinite(view.x) ? { x: view.x, y: view.y, z: clamp(Number(view.z) || 1, 0.2, 2.5) } : null, file, note };
   });
@@ -1991,24 +2361,81 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   const [loading, setLoading] = useState(null);
   const [dataError, setDataError] = useState('');
   const loadRef = useRef({ token: 0, key: null, abort: null });
+  const [loaderRun, setLoaderRun] = useState(null); // how the last run of the Data loader's code ended: { error, line, logs }
+  const [editing, setEditing] = useState(null); // the Data loader node open in the editor
+  const [tried, setTried] = useState(null); // the picture being tried: { name, data, H, W, invert, fit }
 
   const flash = (text, kind = 'info') => setToast({ text, kind, at: Date.now() });
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(null), toast.kind === 'error' ? 6000 : 3200); return () => clearTimeout(t); }, [toast]);
 
   // ── Viz and drawing ──
   const computeViz = () => {
-    const net = netRef.current, data = dataRef.current, ag = attach && attach.agent;
-    let vb = !ag && vizRef.current && !vizRef.current.stale && vizRef.current.data === data ? vizRef.current.batch : null;
+    const net = netRef.current, data = dataRef.current, ag = attach && attach.agent, pic = triedRef.current, old = vizRef.current;
+    let vb = !ag && old && !old.stale && old.data === data && !old.batch.single ? old.batch : null;
+    if (pic && data.kind === 'image' && !data.pending) vb = C.imageBatch(data, net, pic, pic.fit);
     if (!vb) vb = ag ? agentBatch(C, ag) : data.live ? liveBatch(C, data) : C.vizBatch(data, { '2d': 48, '1d': 120, image: 60 }[data.kind]);
     let res = null;
     if (vb.B) try { res = net.run(vb, {}); } catch (e) { console.warn('nn-builder viz', e); }
     const ranges = new Map();
-    if (res) for (const [id, t] of res.outs) ranges.set(id, rangeOf(t));
+    // One picture's values are drawn on the scale the samples had.
+    if (res) for (const [id, t] of res.outs) {
+      const r = rangeOf(t), was = vb.single ? rangesRef.current.get(id) : null;
+      ranges.set(id, was ? { lo: Math.min(r.lo, was.lo), hi: Math.max(r.hi, was.hi), abs: Math.max(r.abs, was.abs) } : r);
+    }
+    if (!vb.single) rangesRef.current = ranges;
     vizRef.current = {
-      data, batch: vb, kind: data.kind, outs: res ? res.outs : new Map(), pre: res ? res.pre : new Map(), probs: res ? res.probs : null, preds: res ? res.preds : null, ranges,
+      res, data, batch: vb, kind: data.kind, outs: res ? res.outs : new Map(), pre: res ? res.pre : new Map(), probs: res ? res.probs : null, preds: res ? res.preds : null, ranges,
       attn: res ? res.attn : new Map(), passes: res ? res.passes : new Map(), loops: res ? res.loops : [], gates: res ? res.gates : new Map(),
     };
     needViz.current = false;
+    computePca();
+  };
+  // The 3-D PCA graphs: one run over up to 400 samples, shared by all of them. While training it
+  // takes at most a sixth of the time.
+  const latentIds = (from) => {
+    const g = gRef.current, net = netRef.current, byId = new Map(g.nodes.map((n) => [n.id, n]));
+    const wires = g.edges.filter((e) => byId.has(e.to) && byId.get(e.to).type !== 'plot');
+    const list = from.flatMap((id) => (byId.get(id).type === 'output' ? wires.filter((e) => e.to === id).map((e) => e.from) : [id]));
+    if (list.length !== 1) return [...new Set(list)];
+    // One neuron alone is a line: its whole layer is the space it's part of. A layer is the nodes of
+    // its kind that read the same nodes, else those that feed the same ones.
+    const n = byId.get(list[0]), inf = net.info.get(n.id);
+    if (!inf || inf.error || inf.shape || inf.kind === 'seq') return list;
+    const key = (m, a, b) => wires.filter((e) => e[a] === m.id && !e.loop).map((e) => e[b]).sort().join(' ');
+    for (const [a, b] of [['to', 'from'], ['from', 'to']]) {
+      const k = key(n, a, b), layer = g.nodes.filter((m) => m.type === n.type && net.info.get(m.id) && !net.info.get(m.id).error && key(m, a, b) === k);
+      if (layer.length > 1) return layer.map((m) => m.id);
+    }
+    return list;
+  };
+  const computePca = () => {
+    const g = gRef.current, data = dataRef.current, net = netRef.current, ag = attach && attach.agent;
+    const plots = g.nodes.filter((n) => n.type === 'plot' && n.cfg.mode === 'pca');
+    if (!plots.length) return;
+    const t0 = performance.now(), time = pcaTime.current;
+    if (runningRef.current && plots.every((n) => pcaRef.current.has(n.id)) && t0 - time.at < Math.max(200, 6 * time.cost)) return;
+    let batch = null, res = null;
+    if (!data.pending) {
+      if (ag || data.live) batch = ag ? agentBatch(C, ag) : C.latentBatch(data);
+      else { if (!latentRef.current || latentRef.current.data !== data) latentRef.current = { data, batch: C.latentBatch(data) }; batch = latentRef.current.batch; }
+      if (batch.B) try { res = net.run(batch, {}); } catch (e) { console.warn('nn-builder pca', e); }
+    }
+    const next = new Map();
+    for (const p of plots) {
+      const from = g.edges.filter((e) => e.to === p.id).map((e) => e.from), old = pcaRef.current.get(p.id);
+      let r = null, why = '';
+      if (!from.length) why = 'Connect a node, or several: their values are the space';
+      else if (!res) why = data.pending ? 'Waiting for the data' : 'No samples yet';
+      else {
+        const ids = latentIds(from), lat = C.latentOf(net, res, ids, batch.B);
+        if (!lat) why = ids.some((id) => net.info.get(id) && net.info.get(id).error) ? 'A connected node has a problem: select it to see what' : "These nodes have no values to draw together";
+        else if (lat.n < 3) why = 'Too few samples';
+        else { const key = `${ids.join(' ')}:${lat.d}`; r = { ...C.pca(lat.X, lat.n, lat.d, 3, old && old.key === key ? old.comps : null), n: lat.n, full: lat.full, batch, key, ids }; }
+      }
+      next.set(p.id, r || { why });
+    }
+    pcaRef.current = next;
+    time.at = performance.now(); time.cost = time.at - t0;
   };
   const drawAll = () => { for (const d of drawers) d(); };
   const requestDraw = () => {
@@ -2023,7 +2450,7 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   const requestViz = () => { needViz.current = true; requestDraw(); };
   const env = () => {
     const net = netRef.current;
-    return { viz: vizRef.current, data: dataRef.current, info: net.info, th: theme(doc), outputId: net.output, outputLoss: net.outputLoss, sample: sampleRef.current, history: trainerRef.current.history };
+    return { viz: vizRef.current, data: dataRef.current, info: net.info, th: theme(doc), outputId: net.output, outputLoss: net.outputLoss, sample: vizRef.current && vizRef.current.batch.single ? 0 : sampleRef.current, history: trainerRef.current.history, pca: pcaRef.current };
   };
 
   // ── Changing the network ──
@@ -2074,14 +2501,17 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   // Makes the data for cfg. A download or a file that isn't loaded yet starts loading, and the
   // data is "pending" (no samples) until it arrives; then this runs again with it.
   const applyData = (cfg) => {
-    const dc = normData(C, cfg), key = sourceKey(C, dc), lr = loadRef.current;
-    setDataCfg(dc); dataCfgRef.current = dc;
+    const dc = normData(C, cfg), graph = gRef.current, key = sourceKey(C, dc, graph), lr = loadRef.current;
+    setDataCfg(dc); dataCfgRef.current = dc; keyRef.current = key;
     if (lr.abort && lr.key !== key) { lr.abort.abort(); lr.abort = null; lr.key = null; lr.token++; setLoading(null); }
     const src = key ? sources.get(key) : null;
     let data, error = '';
-    try { data = C.makeData(dc, src || null); } catch (e) { error = errMsg(e); data = src ? C.makeData(dc, null) : C.makeData({ ...dc, dataset: undefined }); }
-    if (data.pending) data.note = error ? `This data can't be used: ${error}` : key === '' ? 'Choose a file in the sidebar' : '';
+    try { if (src && src.problem) throw new Error(src.problem); data = C.makeData(dc, src || null); } catch (e) { error = errMsg(e); data = src ? C.makeData(dc, null) : C.makeData({ ...dc, dataset: undefined }); }
+    if (data.pending) data.note = error ? `This data can't be used: ${error}` : key === '' ? noSourceNote(dc) : '';
+    if (dc.problem === 'code') { const node = C.loaderNode(graph); if (node) data.loaderNode = node.id; if (src || !node) setLoaderRun(null); }
     dataRef.current = data;
+    if (triedRef.current) { triedRef.current = null; setTried(null); }
+    rangesRef.current = new Map(); pcaRef.current = new Map();
     setDataError(error);
     vizRef.current = null;
     trainerRef.current.reset();
@@ -2092,24 +2522,27 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   const startLoad = (dc, key) => {
     const lr = loadRef.current, token = ++lr.token, ctrl = new win.AbortController();
     const ds = C.DATASETS[dc.problem].find((d) => d.id === dc.dataset);
+    const node = dc.problem === 'code' ? C.loaderNode(gRef.current) : null;
     lr.key = key; lr.abort = ctrl;
-    setLoading({ label: ds.remote ? `Downloading ${C.REMOTE[dc.dataset].label}` : `Reading ${baseName(dc.file)}`, got: 0, total: ds.remote ? remoteSize(C, dc.dataset) : 0, unit: 'bytes' });
+    if (node) { setLoaderRun(null); setLoading({ label: `Running ${loaderName(node.cfg.code)}`, got: 0, total: 0, unit: 'items' }); } else setLoading({ label: ds.remote ? `Downloading ${C.REMOTE[dc.dataset].label}` : `Reading ${baseName(dc.file)}`, got: 0, total: ds.remote ? remoteSize(C, dc.dataset) : 0, unit: 'bytes' });
     let last = 0;
     const progress = (p) => { const now = performance.now(); if (lr.token === token && (now - last > 100 || p.got === p.total)) { last = now; setLoading(p); } };
     const done = () => { if (lr.token === token) { lr.key = null; lr.abort = null; setLoading(null); } };
-    (ds.remote ? loadRemote(win, C, dc.dataset, ctrl.signal, progress) : loadFile(win, C, dc.problem, dc.file, ctrl.signal, progress)).then((src) => {
+    (ds.remote ? loadRemote(win, C, dc.dataset, ctrl.signal, progress) : node ? runLoaderNode(win, node, dc.seed, ctrl.signal, progress) : loadFile(win, C, dc.problem, dc.file, ctrl.signal, progress, dc.table)).then((src) => {
       if (lr.token !== token) return;
       done();
       sources.set(key, src);
-      if (sourceKey(C, dataCfgRef.current) !== key) return;
+      keepLoaderRuns();
+      if (sourceKey(C, dataCfgRef.current, gRef.current) !== key) return;
       applyData(dataCfgRef.current);
-      remapInputs();
+      remapInputs(node ? { undo: false } : undefined); // part of the edit that changed the code, not a step of its own
       if (src.skipped) flash(`${src.skipped} picture${src.skipped === 1 ? '' : 's'} couldn't be read and ${src.skipped === 1 ? 'was' : 'were'} left out`);
     }, (e) => {
       if (lr.token !== token) return;
       done();
       if (e && e.name === 'AbortError') return;
-      const msg = ds.remote ? `Couldn't download ${C.REMOTE[dc.dataset].label}: ${errMsg(e)}` : `Couldn't read ${baseName(dc.file)}: ${errMsg(e)}`;
+      if (node) setLoaderRun({ error: errMsg(e), line: e && e.line, logs: (e && e.logs) || [] });
+      const msg = node ? `${loaderName(node.cfg.code)}: ${errMsg(e)}` : ds.remote ? `Couldn't download ${C.REMOTE[dc.dataset].label}: ${errMsg(e)}` : `Couldn't read ${baseName(dc.file)}: ${errMsg(e)}`;
       setDataError(msg);
       dataRef.current.note = msg;
       recompile(); setVer((v) => v + 1); requestViz();
@@ -2120,23 +2553,38 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
     if (lr.abort) lr.abort.abort();
     lr.token++; lr.key = null; lr.abort = null;
     setLoading(null);
-    dataRef.current.note = 'Stopped. Pick the dataset again to load it';
+    dataRef.current.note = dataCfgRef.current.problem === 'code' ? 'Stopped. Press Run again to make the data' : 'Stopped. Pick the dataset again to load it';
     recompile(); setVer((v) => v + 1);
+  };
+  // The Data loader's code or files changed (an edit, undo, a node deleted or added): its data follows.
+  useEffect(() => {
+    if (attach || dataCfgRef.current.problem !== 'code') return;
+    const node = C.loaderNode(gRef.current);
+    if (sourceKey(C, dataCfgRef.current, gRef.current) !== keyRef.current || (node ? node.id : undefined) !== dataRef.current.loaderNode) { applyData(dataCfgRef.current); remapInputs({ undo: false }); }
+  }, [ver]);
+  // Run the loader again, with other random numbers or (fresh === false) the same ones.
+  const runLoader = (fresh = true) => {
+    const lr = loadRef.current;
+    if (lr.abort) { lr.abort.abort(); lr.abort = null; lr.key = null; lr.token++; }
+    if (dataCfgRef.current.problem !== 'code') { changeData({ problem: 'code' }); return; }
+    if (fresh) { changeData({ seed: dataCfgRef.current.seed + 1 }); return; }
+    sources.delete(sourceKey(C, dataCfgRef.current, gRef.current));
+    applyData(dataCfgRef.current);
   };
   // When none of the inputs is a feature of the data, they become its first features (or are
   // added), so the network has something to read.
-  const remapInputs = () => {
+  const remapInputs = (opts) => {
     const data = dataRef.current;
     if (data.pending) return;
     const inputs = gRef.current.nodes.filter((n) => n.type === 'input');
     if (inputs.some((n) => data.features.includes(n.cfg.feature))) return;
     const feats = C.defaultInputs(data);
-    if (!feats.length) return;
+    if (!feats.length || (!inputs.length && C.loaderNode(gRef.current))) return;
     commit((g) => {
       const ins = g.nodes.filter((n) => n.type === 'input');
       ins.forEach((n, i) => { n.cfg.feature = feats[Math.min(i, feats.length - 1)]; });
       if (!ins.length) feats.forEach((f, i) => g.nodes.push({ id: C.nextId(g, 'n'), type: 'input', x: 40, y: 160 + i * (feats.length > 5 ? 108 : 130), cfg: C.defaultCfg('input', { feature: f }), params: {} }));
-    });
+    }, opts);
   };
   // An input per feature of a table that has none yet, in a column under the others.
   const addFeatureInputs = () => {
@@ -2154,7 +2602,15 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
     if (next.problem !== cur.problem || next.dataset !== cur.dataset) {
       if (!('n' in patch)) next.n = undefined;
       if (!('file' in patch)) next.file = '';
-      next.target = ''; next.task = 'auto';
+      next.target = ''; next.task = 'auto'; next.table = '';
+    }
+    // Another table, or another file: its columns are others.
+    if (('file' in patch && patch.file !== cur.file) || ('table' in patch && patch.table !== cur.table)) { next.target = ''; next.task = 'auto'; if (!('table' in patch)) next.table = ''; }
+    if (next.problem === 'code' && !C.loaderNode(gRef.current)) {
+      const ins = gRef.current.nodes.filter((n) => n.type === 'input');
+      const x = ins.length ? Math.min(...ins.map((n) => n.x)) : 40, y = ins.length ? Math.max(...ins.map((n) => n.y)) + 130 : 160;
+      commit((g) => g.nodes.push({ id: C.nextId(g, 'n'), type: 'loader', x, y, cfg: C.defaultCfg('loader'), params: {} }), { compile: false });
+      flash('Added a Data loader: double-click it to write your dataset, and connect it to the network');
     }
     applyData(next);
     remapInputs();
@@ -2163,7 +2619,7 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
     const problem = dataCfgRef.current.problem, cur = dataCfgRef.current.file;
     const p = await platform.host.showFileDialog({
       title: problem === 'image' ? 'Choose Images' : problem === 'table' ? 'Choose a Table' : 'Choose a Text File',
-      message: problem === 'image' ? 'A folder with a subfolder of pictures per class, or a NumPy .npz file (x_train, y_train)' : problem === 'table' ? 'CSV, TSV, JSON, Excel (.xlsx) or NumPy (.npz)' : 'Any text: the network learns to continue it',
+      message: problem === 'image' ? 'A folder with a subfolder of pictures per class, or a NumPy .npz file (x_train, y_train)' : problem === 'table' ? 'CSV, TSV, JSON, Excel (.xlsx), NumPy (.npz) or SQLite (.db, .sqlite)' : 'Any text: the network learns to continue it',
       start: cur ? dirName(cur) : HOME,
       extensions: problem === 'image' ? ['.npz'] : problem === 'table' ? TABLE_EXTS : undefined,
       folders: problem === 'image',
@@ -2246,7 +2702,7 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
         // A table network also says what its inputs are and how they're scaled, so an app can
         // load it and predict (nn.load).
         const d = dataRef.current;
-        if (d.kind === 'table' && !d.pending && d.columns) { try { json.model = { name: baseName(p).replace(/(\.nn)?\.json$/i, ''), schema: C.writeSchema(d) }; } catch (_) { /* saved without it */ } }
+        if (d.kind === 'table' && !d.pending && d.columns && !C.loaderNode(gRef.current)) { try { json.model = { name: baseName(p).replace(/(\.nn)?\.json$/i, ''), schema: C.writeSchema(d) }; } catch (_) { /* saved without it */ } }
       }
       fs.writeFileSync(p, JSON.stringify(json));
       announce(dirName(p));
@@ -2267,6 +2723,7 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   const addNode = (presetId, at, connectFrom) => {
     const p = PRESET[presetId];
     if (!p) return null;
+    if (p.type === 'loader' && attach) { flash(`${attach.app} gives this network its data`); return null; }
     let id = null;
     commit((g) => {
       id = C.nextId(g, 'n');
@@ -2278,18 +2735,19 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
         cfg.feature = dataRef.current.features.find((f) => !used.has(f)) || dataRef.current.features[0];
       }
       const node = { id, type: p.type, x: Math.round(x), y: Math.round(y), cfg, params: {} };
-      if (p.type === 'plot' || p.type === 'note') { node.w = C.NODE_SIZE[p.type][0]; node.h = C.NODE_SIZE[p.type][1]; }
+      if (p.type === 'plot' || p.type === 'note') { [node.w, node.h] = PLOT_SIZE[p.id] || C.NODE_SIZE[p.type]; }
       g.nodes.push(node);
       if (connectFrom && !C.canConnect(g, connectFrom, id)) g.edges.push(newEdge(g, connectFrom, node));
     });
     select([id]);
+    if (p.type === 'loader' && dataCfgRef.current.problem !== 'code') { setRunning(false); changeData({ problem: 'code' }); flash('The data now comes from this Data loader: double-click it to write your dataset'); }
     return id;
   };
   // An edge that closes a cycle becomes a loop edge: it carries its source's value from the pass
-  // before. Into a gate, `port` says whether it's the value ('in') or a condition ('if').
+  // before. Into a node with two ports, `port` is the upper ('in') or the lower one ('if').
   const newEdge = (g, from, target, port) => {
     const e = { id: C.nextId(g, 'e'), from, to: target.id, fn: target.type === 'neuron' && C.EDGE_FN[target.cfg.edgeFn] && !isMapEdge({ from }) ? target.cfg.edgeFn : 'linear', cfg: {}, params: {} };
-    if (target.type === 'gate' && port === 'if') e.cfg.port = 'if';
+    if (C.TWO_PORTS.has(target.type) && port === 'if') e.cfg.port = 'if';
     if (target.type !== 'plot' && C.closesLoop(g, from, target.id)) { e.loop = true; e.cfg.passes = C.DEFAULT_PASSES; }
     return e;
   };
@@ -2318,6 +2776,8 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
         map.set(n.id, id);
         g.nodes.push({ ...n, id, x: n.x + 30, y: n.y + 30, cfg: { ...n.cfg }, params: copyParams(n.params) });
       }
+      // A copied pair keeps its tie: the copy follows the copy.
+      for (const n of g.nodes) if ([...map.values()].includes(n.id) && map.has(n.cfg.follow)) n.cfg.follow = map.get(n.cfg.follow);
       for (const e of g0.edges.filter((x) => map.has(x.from) && map.has(x.to))) g.edges.push({ ...e, id: C.nextId(g, 'e'), from: map.get(e.from), to: map.get(e.to), cfg: { ...(e.cfg || {}) }, params: copyParams(e.params) });
     });
     setSel([...map.values()]);
@@ -2340,17 +2800,27 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
     });
     setSel(created);
   };
-  const plotNodes = (ids) => {
+  const plotNodes = (ids, mode) => {
     const g0 = gRef.current, srcs = g0.nodes.filter((n) => ids.includes(n.id));
     if (!srcs.length) return;
-    let pid = null;
+    let pid = null, place = null;
     commit((g) => {
       pid = C.nextId(g, 'n');
-      const x = Math.max(...srcs.map((n) => n.x + C.nodeSize(n)[0])) + 60, y = Math.max(...srcs.map((n) => n.y + C.nodeSize(n)[1])) + 30;
-      g.nodes.push({ id: pid, type: 'plot', x, y, w: 300, h: 230, cfg: C.defaultCfg('plot'), params: {} });
+      const [w, h] = PLOT_SIZE[mode] || [300, 230], x = Math.max(...srcs.map((n) => n.x + C.nodeSize(n)[0])) + 60;
+      let y = Math.max(...srcs.map((n) => n.y + C.nodeSize(n)[1])) + 30;
+      // Under whatever is in the way.
+      for (const n of g.nodes.slice().sort((a, b) => a.y - b.y)) { const [nw, nh] = C.nodeSize(n); if (n.x < x + w + 10 && n.x + nw > x - 10 && n.y < y + h + 10 && n.y + nh > y - 10) y = n.y + nh + 24; }
+      place = [x, y, w, h];
+      g.nodes.push({ id: pid, type: 'plot', x, y, w, h, cfg: C.defaultCfg('plot', mode ? { mode } : {}), params: {} });
       for (const s of srcs) g.edges.push({ id: C.nextId(g, 'e'), from: s.id, to: pid, fn: 'linear', cfg: {}, params: {} });
     }, { compile: false });
     setSel([pid]);
+    // Off the edge of the canvas: move just enough to see it.
+    const vp = viewportRef.current, v = viewRef.current;
+    if (vp && place) {
+      const [x, y, w, h] = place, into = (from, size, room, off) => (from * v.z + off < 12 ? 12 - from * v.z : (from + size) * v.z + off > room - 12 ? room - 12 - (from + size) * v.z : off);
+      setView({ ...v, x: into(x, w, vp.clientWidth, v.x), y: into(y, h, vp.clientHeight, v.y) });
+    }
   };
   const alignColumn = (ids) => {
     const nodes = gRef.current.nodes.filter((n) => ids.includes(n.id)).sort((a, b) => a.y - b.y);
@@ -2360,9 +2830,45 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
     commit(() => { nodes.forEach((n, j) => { n.x = x; n.y = Math.round(cy + (j - (nodes.length - 1) / 2) * (C.nodeSize(n)[1] + 26)); }); }, { compile: false });
   };
   const stepSample = (d) => {
+    if (triedRef.current) { showPicture(null); return; }
     const viz = vizRef.current, n = viz && viz.batch ? viz.batch.B : 1;
     setSample((s) => { const v = (s + d + n) % n; sampleRef.current = v; return v; });
     requestDraw();
+  };
+
+  // A picture of the user's, tried in place of a sample: { name, data (0–1), H, W, invert, fit }.
+  const showPicture = (pic) => { triedRef.current = pic; setTried(pic); requestViz(); };
+  const choosePicture = async () => {
+    const p = await platform.host.showFileDialog({ title: 'Choose a Picture', message: 'It becomes grayscale and is resized to what the network reads', start: HOME, extensions: PICTURE_EXTS, typeLabel: 'Pictures', anchor: rootRef.current });
+    if (!p) return;
+    const data = dataRef.current;
+    try {
+      const pic = await readPicture(win, p);
+      if (dataRef.current !== data) return;
+      showPicture({ ...pic, fit: 'fit' });
+    } catch (e) { flash(`Couldn't read ${baseName(p)}: ${errMsg(e)}`, 'error'); }
+  };
+  // Resize nodes right behind the images the network reads. The edges keep their weights: they
+  // only start from the Resize node now.
+  const addResize = () => {
+    const g0 = gRef.current, net = netRef.current, made = [];
+    const isImage = (n) => (n.type === 'loader' || (n.type === 'input' && n.cfg.feature === 'image')) && !net.anySize.has(n.id) && g0.edges.some((e) => e.from === n.id && (g0.nodes.find((x) => x.id === e.to) || {}).type !== 'plot');
+    const from = g0.nodes.filter(isImage).map((n) => n.id);
+    if (!from.length) return;
+    commit((g) => {
+      const right = Math.max(...from.map((id) => g.nodes.find((n) => n.id === id).x)) + 84;
+      for (const n of g.nodes) if (n.x >= right) n.x += 130;
+      for (const id of from) {
+        const n = g.nodes.find((x) => x.id === id), rid = C.nextId(g, 'n');
+        const outs = g.edges.filter((e) => e.from === id && (g.nodes.find((x) => x.id === e.to) || {}).type !== 'plot');
+        g.nodes.push({ id: rid, type: 'resize', x: right + 40, y: n.y, cfg: C.defaultCfg('resize'), params: {} });
+        for (const e of outs) e.from = rid;
+        g.edges.push({ id: C.nextId(g, 'e'), from: id, to: rid, fn: 'linear', cfg: {}, params: {} });
+        made.push(rid);
+      }
+    });
+    setSel(made);
+    flash('The network now reads its images through a Resize node, so any picture fits');
   };
 
   // The latest loss and accuracy. A network without rows of its own (an agent's, or an app model
@@ -2382,7 +2888,7 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
       if (!attach.disposed) attach.prepare();
       if (!dataRef.current.train.length) { flash(owned ? 'No rows to learn from here: the app that saved it trains it' : `No rows to learn from yet: ${attach.app} adds them`); return false; }
     }
-    if (!net.output) { flash('Connect an output node to train'); return false; }
+    if (!net.trainable) { flash('Connect an output node to train'); return false; }
     try {
       const steps = SPEEDS[trainCfgRef.current.speed].steps, t0 = performance.now();
       for (let i = 0; i < steps && (!budget || !i || performance.now() - t0 < budget); i++) {
@@ -2408,16 +2914,16 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
       raf = win.requestAnimationFrame(tick);
     };
     raf = win.requestAnimationFrame(tick);
-    return () => win.cancelAnimationFrame(raf);
+    return () => { win.cancelAnimationFrame(raf); runningRef.current = false; requestViz(); };
   }, [running]);
   const step = () => { setRunning(false); if (stepOnce()) { setStats(evalNow()); requestViz(); } };
   const togglePlay = () => {
     if (running) { setRunning(false); return; }
     if (attach && attach.agent) { flash(agentNote()); return; }
-    if (!netRef.current.output) { flash(netRef.current.info.size && gRef.current.nodes.some((n) => n.type === 'output') ? 'The output node has a problem: select it to see what' : 'Add an output node and connect the prediction to it'); return; }
+    if (!netRef.current.trainable) { flash(netRef.current.info.size && gRef.current.nodes.some((n) => n.type === 'output') ? 'The output node has a problem: select it to see what' : 'Add an output node and connect the prediction to it'); return; }
     setRunning(true);
   };
-  useEffect(() => { if (!stats && netRef.current.output) setStats(evalNow()); }, [ver]);
+  useEffect(() => { if (!stats && netRef.current.trainable) setStats(evalNow()); }, [ver]);
 
   // ── Pointer: pan, zoom, select, drag, connect ──
   const toWorld = (cx, cy) => {
@@ -2484,9 +2990,9 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
       const el = doc.elementFromPoint(ev.clientX, ev.clientY);
       const target = el && el.closest && el.closest('[data-node-id]');
       if (target) {
-        // A gate's lower half is its condition port.
+        // The lower half of a gate or a latent loss is its second port.
         const r = target.getBoundingClientRect();
-        const port = target.dataset.nodeType === 'gate' && ev.clientY > r.top + r.height * 0.55 ? 'if' : 'in';
+        const port = C.TWO_PORTS.has(target.dataset.nodeType) && ev.clientY > r.top + r.height * 0.55 ? 'if' : 'in';
         // Back onto its own node: a self-loop, but only after a real drag, not a click on the port.
         if (target.dataset.nodeId !== id || Math.hypot(ev.clientX - sx, ev.clientY - sy) > 24) connect(id, target.dataset.nodeId, port);
       } else if (el && viewportRef.current.contains(el)) {
@@ -2506,6 +3012,25 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
       setVer((v) => v + 1);
     }, () => { undoRef.current.push(before); scheduleSave(); });
   };
+  // Turning a 3-D graph: a drag on it. The angles are part of the graph node, without undo.
+  const onSpin = (e, node) => {
+    if (e.button !== 0) return;
+    e.stopPropagation(); e.preventDefault();
+    setMenu(null);
+    const c = node.cfg, sx = e.clientX, sy = e.clientY, yaw = Number.isFinite(c.yaw) ? c.yaw : PCA_YAW, pitch = Number.isFinite(c.pitch) ? c.pitch : PCA_PITCH;
+    let moved = false;
+    drag((ev) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      moved = true;
+      hoverRef.current.delete(node.id);
+      c.yaw = +((yaw + dx * 0.01) % (2 * Math.PI)).toFixed(3);
+      c.pitch = +clamp(pitch + dy * 0.01, -1.5, 1.5).toFixed(3);
+      requestDraw();
+    }, (ev) => { if (moved) scheduleSave(); else if (ev.shiftKey) select([...selRef.current, node.id]); else select([node.id]); });
+  };
+  const resetSpin = (node) => { delete node.cfg.yaw; delete node.cfg.pitch; requestDraw(); scheduleSave(); };
+  const editLoader = (id) => { setMenu(null); setEditing(id); };
   const onNodeMenu = (e, id) => {
     e.preventDefault(); e.stopPropagation();
     if (!selRef.current.includes(id)) select([id]);
@@ -2614,12 +3139,13 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
   useEffect(() => { props.setTitle && props.setTitle(attach && !owned ? `${attach.name} — Neural Network Builder` : file ? `${baseName(file)} — Neural Network Builder` : 'Neural Network Builder'); }, [file]);
   useEffect(() => {
     if (!boot.view) setTimeout(() => fitView(), 0);
-    if (dataRef.current.pending && sourceKey(C, dataCfgRef.current)) applyData(dataCfgRef.current);
+    if (dataRef.current.pending && sourceKey(C, dataCfgRef.current, gRef.current)) applyData(dataCfgRef.current);
     const unregister = register({ save: saveState });
     win.__nnb = {
       core: C, graph: () => gRef.current, net: () => netRef.current, data: () => dataRef.current, viz: () => vizRef.current,
       trainer: () => trainerRef.current, train: (n) => { for (let i = 0; i < n; i++) trainerRef.current.step(netRef.current, dataRef.current, trainCfgRef.current); setStats(evalNow()); requestViz(); },
       loadTemplate, view: () => viewRef.current, running: () => runningRef.current, file: () => fileRef.current, selection: () => selRef.current, flush: saveState, model: () => attach || null,
+      tried: () => triedRef.current, showPicture: (pic) => showPicture(pic), pca: (id) => pcaRef.current.get(id), sandbox: () => win.__nnbSandbox || null, sql: () => !!sqlReady,
       dataCfg: () => dataCfgRef.current, changeData: (patch) => changeData(patch), loading: () => loadRef.current.key, select: (ids) => select(ids),
       generate: (prompt, length, temperature) => {
         const data = dataRef.current, ids = C.encodeText(data, prompt);
@@ -2631,7 +3157,8 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
 
   const ctx = Object.assign(api, {
     C, gRef, dataRef, netRef, vizRef, trainerRef, rngRef, hoverRef, docRef, selRef,
-    requestDraw, requestViz, env, commit, touch, select, isMapEdge, removeIds, duplicate, addLayer, plotNodes, alignColumn, stepSample,
+    requestDraw, requestViz, env, commit, touch, select, isMapEdge, removeIds, duplicate, addLayer, plotNodes, alignColumn, stepSample, onSpin, resetSpin, editLoader, flash, runLoader, attach,
+    showPicture, choosePicture, addResize, loaderRun, loading, stopLoad, dataCfgRef, sourceOf: () => sources.get(sourceKey(C, dataCfgRef.current, gRef.current)) || null, anchor: () => rootRef.current,
     onNodeDown, onPortDown, onResizeDown, onNodeMenu, onEdgeMenu,
   });
   useDrawerIn(api, () => styleEdges(api));
@@ -2645,12 +3172,15 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
     const s = g.nodes.find((n) => n.id === conn.from);
     if (s) { const [sx, sy] = port(C, s, 'out'); connPath = bezier(sx, sy, conn.x, conn.y).d; }
   }
-  const hasIn = (n) => !['input', 'note'].includes(n.type), hasOut = (n) => !['plot', 'note'].includes(n.type);
+  const hasIn = (n) => !['input', 'loader', 'note'].includes(n.type), hasOut = (n) => !['plot', 'note'].includes(n.type);
   const datasetList = C.DATASETS[dataCfg.problem];
   const dsDef = datasetList.find((d) => d.id === dataCfg.dataset) || datasetList[0];
   const generated = !dsDef.remote && !dsDef.custom && dataCfg.problem !== 'text';
   const bigImage = dataCfg.problem === 'image' && !!(dsDef.remote || dsDef.custom);
   const lastHist = stats;
+  const isCode = dataCfg.problem === 'code', loaderOf = isCode ? C.loaderNode(g) : null;
+  const src = dsDef.custom && !isCode ? sources.get(sourceKey(C, dataCfg, g)) : null;
+  const canTry = !data.pending && (data.kind === 'image' || !!C.tryFields(data));
 
   return (
     <Ctx.Provider value={ctx}>
@@ -2696,23 +3226,25 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
           {panels.side && (
             <aside className="nb-side">
               {attach ? <Section title="Data"><AppDataPanel model={attach} owned={owned} origin={origin} /></Section> : <Section title="Data">
-                <div className="nb-seg" role="tablist">
+                <div className="nb-seg grid" role="tablist">
                   {C.PROBLEMS.map((p) => <button key={p.id} role="tab" aria-selected={dataCfg.problem === p.id} className={dataCfg.problem === p.id ? 'on' : ''} data-problem={p.id} title={p.title} onClick={() => { setRunning(false); changeData({ problem: p.id }); }}>{p.label}</button>)}
                 </div>
-                <div className="nb-datasets">
+                {isCode && loaderOf && <LoaderPanel node={loaderOf} />}
+                {isCode && !loaderOf && <button className="nb-btn wide" data-action="add-loader" onClick={() => changeData({ problem: 'code' })}><Icon name="data_object" /> Add a Data loader</button>}
+                {!isCode && <div className="nb-datasets">
                   {datasetList.map((d) => <DatasetTile key={d.id} problem={dataCfg.problem} ds={d} on={dataCfg.dataset === d.id}
                     onClick={() => { setRunning(false); if (d.custom) chooseFile(); else changeData({ dataset: d.id }); }} />)}
-                </div>
+                </div>}
                 {loading && (
                   <div className="nb-loading" data-role="loading" role="status">
                     <div className="nb-loading-text"><span>{loading.label}…</span>
-                      <span className="mono">{loading.total ? (loading.unit === 'images' ? `${loading.got} / ${loading.total}` : `${fmtBytes(loading.got)} / ${fmtBytes(loading.total)}`) : ''}</span></div>
+                      <span className="mono">{loading.total ? (loading.unit !== 'bytes' ? `${loading.got.toLocaleString()} / ${loading.total.toLocaleString()}` : `${fmtBytes(loading.got)} / ${fmtBytes(loading.total)}`) : ''}</span></div>
                     <div className="nb-bar"><div style={{ width: loading.total ? `${Math.round((loading.got / loading.total) * 100)}%` : '35%' }} className={loading.total ? '' : 'busy'} /></div>
                     <button className="nb-linkish" data-action="stop-loading" onClick={stopLoad}>Stop</button>
                   </div>
                 )}
                 {dataError && !loading && <p className="nb-error flush" role="alert" data-role="data-error"><Icon name="error" /> {dataError}</p>}
-                {dsDef.custom && (dataCfg.file ? (
+                {dsDef.custom && !isCode && (dataCfg.file ? (
                   <div className="nb-file-row" data-role="data-file">
                     <Icon name={dataCfg.problem === 'image' && !/\.npz$/i.test(dataCfg.file) ? 'folder' : 'description'} />
                     <span title={dataCfg.file}>{baseName(dataCfg.file)}</span>
@@ -2720,6 +3252,10 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
                     <button className="nb-icon-btn small" data-action="reload-file" title="Read it again (after changing it)" onClick={reloadFile}><Icon name="refresh" /></button>
                   </div>
                 ) : <button className="nb-btn wide" data-action="choose-file" onClick={chooseFile}><Icon name="folder_open" /> {dataCfg.problem === 'image' ? 'Choose a folder or .npz…' : dataCfg.problem === 'table' ? 'Choose a table…' : 'Choose a text file…'}</button>)}
+                {src && src.tables && src.tables.length > 1 && (
+                  <Row label="Table" hint="The database's tables and views"><Select value={src.table} data-role="table" onChange={(v) => { setRunning(false); changeData({ table: v }); }}
+                    options={src.tables.map((t) => ({ value: t.name, label: t.rows == null ? `${t.name} (view)` : `${t.name} · ${t.rows.toLocaleString()} rows` }))} /></Row>
+                )}
                 {!data.pending && <p className="nb-muted nb-data-line" data-role="data-summary">{dataSummary(C, data)}</p>}
                 {data.problem === 'table' && !data.pending && (
                   <>
@@ -2732,6 +3268,12 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
                     </Row>
                     <button className="nb-btn wide" data-action="add-inputs" onClick={addFeatureInputs}><Icon name="input" /> Add an input per column</button>
                   </>
+                )}
+                {isCode && !data.pending && data.task !== 'none' && (
+                  <Row label="As" hint="What y is: a number (regression) or one of a few values (classification)">
+                    <Select value={dataCfg.task} data-role="task" onChange={(v) => changeData({ task: v })}
+                      options={[{ value: 'auto', label: `Automatic: ${data.task === 'regression' ? 'a number' : 'classes'}` }, { value: 'regression', label: 'A number (regression)' }, { value: 'classify', label: 'Classes (classification)' }]} />
+                  </Row>
                 )}
                 {bigImage && (
                   <>
@@ -2751,14 +3293,19 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
                 {(generated || bigImage || dataCfg.dataset === 'reverse' || dataCfg.dataset === 'tales' || (data.problem === 'table' && !data.pending)) && (
                   <button className="nb-btn wide" data-action="regenerate" title={generated || dataCfg.dataset === 'reverse' || dataCfg.dataset === 'tales' ? 'Make new samples' : 'Pick and split the samples again'} onClick={() => changeData({ seed: dataCfg.seed + 1 })}><Icon name="casino" /> {generated || dataCfg.dataset === 'reverse' || dataCfg.dataset === 'tales' ? 'New samples' : 'Shuffle the samples'}</button>
                 )}
-                {(data.kind === 'image' || data.kind === 'text') && !data.pending && (
-                  <div className="nb-sample-row">
+                {(data.kind === 'image' || data.kind === 'text' || data.loader) && !data.pending && (
+                  <div className="nb-sample-row" data-role="sample">
                     <button className="nb-icon-btn small" title="Previous sample" onClick={() => stepSample(-1)}><Icon name="chevron_left" /></button>
-                    <span className="nb-sample-name">Sample {sample + 1}{data.kind === 'image' ? `: ${data.classNames[(vizRef.current && vizRef.current.batch.labels ? vizRef.current.batch.labels[sample] : 0) || 0] || ''}` : ''}</span>
+                    <SampleName sample={sample} tried={tried} />
                     <button className="nb-icon-btn small" title="Next sample" onClick={() => stepSample(1)}><Icon name="chevron_right" /></button>
                   </div>
                 )}
               </Section>}
+              {canTry && (
+                <Section title="Try it">
+                  {data.kind === 'image' ? <TryPicture tried={tried} /> : <TryValues key={`${dataCfg.problem}:${dataCfg.dataset}:${dataCfg.file || ''}:${data.features.join(' ')}`} />}
+                </Section>
+              )}
               {data.kind === 'text' && !data.pending && (
                 <Section title="Generate">
                   <GeneratePanel key={`${dataCfg.dataset}:${dataCfg.file || ''}`} />
@@ -2774,11 +3321,11 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
                 {!(attach && attach.agent) && <Row label="Speed"><Select value={String(trainCfg.speed)} onChange={(v) => changeTrain({ speed: Number(v) })} options={SPEEDS.map((s, i) => ({ value: String(i), label: `${s.label} · ${s.steps}/frame` }))} /></Row>}
               </Section>
               <Section title="Add">
-                {PRESET_GROUPS.map((grp) => (
+                {PRESET_GROUPS.filter((grp) => PRESETS.some((p) => p.group === grp && !(attach && p.type === 'loader'))).map((grp) => (
                   <div key={grp} className="nb-pal-group">
                     <div className="nb-pal-head">{grp}</div>
                     <div className="nb-palette">
-                      {PRESETS.filter((p) => p.group === grp).map((p) => (
+                      {PRESETS.filter((p) => p.group === grp && !(attach && p.type === 'loader')).map((p) => (
                         <button key={p.id} className="nb-pal" data-preset={p.id} title={`${p.label}: ${p.hint}`} draggable
                           onDragStart={(e) => { e.dataTransfer.setData('application/x-nnb-preset', p.id); e.dataTransfer.effectAllowed = 'copy'; }}
                           onClick={() => addNode(p.id)}>
@@ -2830,6 +3377,7 @@ const App = ({ props, win, initialPath, register, attach, owned, origin, note: b
           )}
         </div>
 
+        {editing && g.nodes.some((n) => n.id === editing && n.type === 'loader') && <LoaderEditor key={editing} node={g.nodes.find((n) => n.id === editing)} close={() => setEditing(null)} />}
         {menu && <Menu menu={menu} close={() => setMenu(null)} actions={{ addNode, loadTemplate, removeIds, duplicate, plotNodes, select, commit }} />}
         {toast && <div key={toast.at} className={`nb-toast ${toast.kind}`} role="status">{toast.text}</div>}
       </div>
@@ -2900,11 +3448,26 @@ const Sparkline = () => {
 // One line about the data: how much there is and what is predicted.
 function dataSummary(C, d) {
   const n = (v) => Number(v).toLocaleString();
+  if (d.loader) {
+    const what = d.kind === 'image' ? `${d.raw.H}×${d.raw.W} images` : d.xShape.length ? `x: ${n(d.raw.K)} numbers` : 'x: a number';
+    return `${n(d.N)} items · ${what} · ${d.task === 'none' ? 'no y' : d.task === 'classify' ? `y: ${d.classes} classes` : 'y: a number'}`;
+  }
   if (d.kind === 'table') return `${n(d.N)} rows · ${d.features.length} input${d.features.length === 1 ? '' : 's'} · predicts ${d.target}${d.task === 'classify' ? ` (${d.classes} classes)` : ''}`;
   if (d.kind === 'text') return d.dataset === 'reverse' ? `${n(d.N)} puzzles of ${(d.T / 2) | 0} letters` : `${n(d.raw.ids.length)} characters · ${d.vocab.length} different · ${n(d.train.length)} training windows of ${d.T}`;
   if (d.kind === 'image') return `${n(d.N)} images, ${d.raw.H}×${d.raw.W} · ${d.classes} classes`;
   return `${n(d.N)} samples`;
 }
+
+// Which sample the canvas shows. It reads the drawn batch, which comes a frame after new data does.
+const SampleName = ({ sample, tried }) => {
+  const ctx = React.useContext(Ctx), [name, setName] = useState('');
+  useDrawer(() => {
+    const data = ctx.dataRef.current, viz = ctx.vizRef.current;
+    const next = data.kind !== 'text' && data.task !== 'none' && viz && viz.data === data && !viz.batch.single ? sampleName({ data }, viz.batch, sample) : '';
+    if (next !== name) setName(next);
+  });
+  return <span className="nb-sample-name">{tried ? 'Your picture' : `Sample ${sample + 1}${name ? `: ${name}` : ''}`}</span>;
+};
 
 const datasetCache = new Map();
 const DatasetTile = ({ problem, ds, on, onClick }) => {
@@ -2991,6 +3554,352 @@ const GeneratePanel = () => {
   );
 };
 
+// ── Trying the network on the user's own values or picture ───────────────────────────────────
+// A picture as grayscale numbers 0–1, its longer side PICTURE_SIDE at most. Transparent parts are
+// white paper. Drawings on a light background are inverted: the datasets here are light on dark.
+async function readPicture(win, path) {
+  const size = fs.statSync(path).size;
+  if (size > MAX_PICTURE) throw new Error(`it's too large (${fmtBytes(size)}; ${fmtBytes(MAX_PICTURE)} at most)`);
+  const bmp = await win.createImageBitmap(new win.Blob([toBytes(fs.readFileSync(path)).slice()])).catch(() => { throw new Error("it isn't a picture this browser can read"); });
+  const k = Math.min(1, PICTURE_SIDE / Math.max(bmp.width, bmp.height)), W = Math.max(1, Math.round(bmp.width * k)), H = Math.max(1, Math.round(bmp.height * k));
+  const cv = win.document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bmp, 0, 0, W, H);
+  bmp.close();
+  const px = g.getImageData(0, 0, W, H).data, data = new Float32Array(W * H);
+  let edge = 0, m = 0;
+  for (let i = 0; i < W * H; i++) {
+    data[i] = (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) / 255;
+    const x = i % W, y = (i / W) | 0;
+    if (x === 0 || y === 0 || x === W - 1 || y === H - 1) { edge += data[i]; m++; }
+  }
+  const pic = { name: baseName(path), data, H, W, invert: false };
+  return edge / m > 0.5 ? invertPicture(pic) : pic;
+}
+const invertPicture = (pic) => ({ ...pic, data: pic.data.map((v) => 1 - v), invert: !pic.invert });
+
+// What the network says about the tried sample, kept up to date while it trains. read() → what
+// core.readPrediction gives, or null.
+const Prediction = ({ read }) => {
+  const ctx = React.useContext(Ctx), [text, setText] = useState('null');
+  useDrawer(() => {
+    let p = null;
+    try { p = read(); } catch (e) { p = { error: errMsg(e) }; }
+    if (p && p.probs) p = { best: p.best, probs: p.probs.map((v) => +v.toFixed(3)) };
+    else if (p && p.values) p = { values: p.values.map((v) => ({ name: v.name, value: fmtNum(v.value) })) };
+    const next = JSON.stringify(p);
+    if (next !== text) setText(next);
+  });
+  const p = JSON.parse(text), names = ctx.dataRef.current.classNames;
+  if (!p || p.error) {
+    const why = p ? p.error : ctx.netRef.current.output ? 'No prediction yet' : ctx.gRef.current.nodes.some((n) => n.type === 'output') ? 'No prediction: the network has a problem (marked in red)' : 'Connect an output node to get a prediction';
+    return <p className="nb-muted" data-role="prediction">{why}</p>;
+  }
+  if (p.values) return <div className="nb-statgrid nb-predict" data-role="prediction">{p.values.map((v, i) => <React.Fragment key={i}><span title={v.name}>{v.name}</span><b className="mono">{v.value}</b></React.Fragment>)}</div>;
+  // A few classes keep their order; of many, the likeliest five.
+  let rows = p.probs.map((v, c) => [c, v]);
+  if (rows.length > 5) rows = rows.sort((a, b) => b[1] - a[1]).slice(0, 5);
+  return (
+    <div className="nb-probs" data-role="prediction" data-best={names[p.best]}>
+      {rows.map(([c, v]) => (
+        <div key={c} className={`nb-prob${c === p.best ? ' best' : ''}`}>
+          <span className="nb-prob-name" title={names[c]}>{names[c]}</span>
+          <div className="nb-prob-bar"><div style={{ width: `${v * 100}%`, background: rgb(CLASS_RGB[c % CLASS_RGB.length]) }} /></div>
+          <span className="mono">{Math.round(v * 100)}%</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const shortNum = (v) => (Number.isFinite(v) ? String(+v.toPrecision(4)) : '');
+const TryValues = () => {
+  const ctx = React.useContext(Ctx), C = ctx.C, data = ctx.dataRef.current, fields = C.tryFields(data) || [];
+  const fromRow = (i) => { const v = C.sampleValues(data, i); return Object.fromEntries(fields.map((f) => [f.key, f.cats ? v[f.key] || '' : shortNum(v[f.key])])); };
+  const [state, setState] = useState(() => {
+    // An agent, or a model whose app keeps the rows, has none to start from: the middle of each column.
+    if (!data.test || !data.test.length || !data.raw) return { row: -1, values: Object.fromEntries(fields.map((f) => { const c = (data.columns || []).find((x) => x.col === f.key); return [f.key, f.cats ? f.cats[0] : shortNum(c ? c.mean : 0)]; })) };
+    return { row: data.test[0], data, values: fromRow(data.test[0]) };
+  });
+  const another = () => { const row = data.test[Math.floor(Math.random() * data.test.length)]; setState({ row, data, values: fromRow(row) }); };
+  const set = (key, v) => setState((s) => ({ ...s, row: -1, values: { ...s.values, [key]: v } }));
+  const read = () => {
+    const net = ctx.netRef.current, d = ctx.dataRef.current;
+    if (d.pending || !net.output) return null;
+    return C.readPrediction(net, d, net.run(C.tryBatch(d, state.values), {}), 0);
+  };
+  const bad = (f) => !f.cats && String(state.values[f.key] ?? '').trim() !== '' && !Number.isFinite(Number(String(state.values[f.key]).replace('−', '-')));
+  // Its true answer, while the values are still a row's.
+  let truth = '';
+  if (state.row >= 0 && state.data === data && data.task !== 'none') {
+    const i = state.row;
+    truth = data.labels ? data.classNames[data.labels[i]] : data.y && data.y.length > i ? `${data.target || 'y'} ${fmtNum(data.y[i] * (data.yScale ? data.yScale.sd : 1) + (data.yScale ? data.yScale.mean : 0))}` : '';
+  }
+  return (
+    <div className="nb-try" data-role="try-values">
+      <div className="nb-try-fields">
+        {fields.map((f) => (
+          <Row key={f.key} label={f.label} hint={f.label}>
+            {f.cats ? <Select value={state.values[f.key] || ''} data-field={f.key} aria-label={f.label} onChange={(v) => set(f.key, v)} options={[...f.cats.map((v) => ({ value: v, label: v })), { value: '', label: 'Something else' }]} />
+              : <input className={`nb-text mono${bad(f) ? ' bad' : ''}`} inputMode="decimal" spellCheck={false} data-field={f.key} aria-label={f.label} placeholder="average" value={state.values[f.key] ?? ''} maxLength={40} onChange={(e) => set(f.key, e.target.value)} />}
+          </Row>
+        ))}
+      </div>
+      <Prediction read={read} />
+      {data.test && data.test.length > 0 && data.raw && (
+        <div className="nb-try-row">
+          <button className="nb-linkish" data-action="try-row" onClick={another}>Fill in a test sample</button>
+          {truth && <span className="nb-muted" data-role="try-truth">truly {truth}</span>}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const TryPicture = ({ tried }) => {
+  const ctx = React.useContext(Ctx), C = ctx.C, ref = useRef(null), net = ctx.netRef.current, g = ctx.gRef.current, H = ctx.dataRef.current.raw.H, W = ctx.dataRef.current.raw.W;
+  useDrawer(() => {
+    const cv = ref.current;
+    if (!cv) return;
+    const pic = ctx.vizRef.current && ctx.vizRef.current.batch.single ? tried : null, th = theme(cv.ownerDocument), gg = prep(cv, 64, 64);
+    gg.fillStyle = th.bg; roundRect(gg, 0, 0, 64, 64, 8); gg.fill();
+    if (pic) drawMap(gg, new C.Tensor(pic.data, [1, pic.H, pic.W]), 0, 2, 2, 60, 60, { th }, true);
+  });
+  // The image sources the network reads, and whether each goes through a Resize node.
+  const srcs = g.nodes.filter((n) => (n.type === 'loader' || (n.type === 'input' && n.cfg.feature === 'image')) && net.info.get(n.id) && !net.info.get(n.id).error && g.edges.some((e) => e.from === n.id && (g.nodes.find((x) => x.id === e.to) || {}).type !== 'plot'));
+  const direct = srcs.some((n) => !net.anySize.has(n.id));
+  const read = () => { const v = ctx.vizRef.current; return v && v.batch.single && v.res ? C.readPrediction(ctx.netRef.current, ctx.dataRef.current, v.res, 0) : null; };
+  if (!tried) {
+    return (
+      <div className="nb-try" data-role="try-picture">
+        <button className="nb-btn wide flat" data-action="try-picture" onClick={ctx.choosePicture}><Icon name="add_photo_alternate" /> Choose a picture…</button>
+        <p className="nb-muted">Any picture, resized to the {H}×{W} pixels the network reads.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="nb-try" data-role="try-picture">
+      <div className="nb-try-pic">
+        <canvas ref={ref} style={{ width: 64, height: 64 }} data-role="try-preview" />
+        <div>
+          <span className="nb-try-name" title={tried.name}>{tried.name}</span>
+          <Toggle checked={tried.invert} label="Inverted" title="The datasets are light on a dark background: a dark drawing on white paper has to be inverted" data-role="try-invert" onChange={() => ctx.showPicture(invertPicture(tried))} />
+        </div>
+      </div>
+      {direct && <Row label="Fit" hint="What happens to a picture of another shape"><Select value={tried.fit} data-role="try-fit" onChange={(v) => ctx.showPicture({ ...tried, fit: v })} options={C.FITS.map((f) => ({ value: f.id, label: f.label }))} /></Row>}
+      <Prediction read={read} />
+      {direct && <button className="nb-btn wide" data-action="add-resize" title="The network then reads a picture of any size: it's resized on the canvas" onClick={ctx.addResize}><Icon name="aspect_ratio" /> Add a Resize node</button>}
+      <div className="nb-try-row">
+        <button className="nb-linkish" data-action="try-picture" onClick={ctx.choosePicture}>Another…</button>
+        <button className="nb-linkish" data-action="try-samples" onClick={() => ctx.showPicture(null)}>Back to samples</button>
+      </div>
+    </div>
+  );
+};
+
+// ── The Data loader's code ───────────────────────────────────────────────────────────────────
+// JavaScript as lines of [class, text] for the editor. One pass, each token by a sticky pattern
+// without nesting, so the time is in step with the length.
+const JS_WORDS = new Set('async await break case catch class const continue default delete do else extends false finally for function get if in instanceof let new null of return set static super switch this throw true try typeof undefined var void while yield'.split(' '));
+const JS_TOKEN = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[\s\S])*`?)|((?:0[xb][\da-f]+|\d+\.?\d*(?:e[+-]?\d+)?|\.\d+))|([A-Za-z_$][\w$]*)|(\s+)|([\s\S])/giy;
+function highlightJs(text) {
+  const lines = [[]];
+  const push = (cls, t) => t.split('\n').forEach((part, i) => { if (i) lines.push([]); if (part) lines[lines.length - 1].push([cls, part]); });
+  JS_TOKEN.lastIndex = 0;
+  let m;
+  while (JS_TOKEN.lastIndex < text.length && (m = JS_TOKEN.exec(text))) {
+    const word = m[4];
+    push(m[1] ? 'c' : m[2] ? 's' : m[3] ? 'n' : word ? (JS_WORDS.has(word) ? 'k' : word === 'Dataset' || /^\s*\(/.test(text.slice(JS_TOKEN.lastIndex, JS_TOKEN.lastIndex + 8)) ? 'f' : '') : '', m[0]);
+  }
+  return lines;
+}
+
+// A code editor without a library (as in ESP Workbench): a textarea whose text is transparent over
+// the same text highlighted, and line numbers. Edits go through insertText, so ⌘Z undoes them all.
+const CodeEdit = ({ value, onChange, onRun, badLine, label, handle }) => {
+  const ta = useRef(null), hl = useRef(null), gut = useRef(null);
+  const lines = useMemo(() => highlightJs(value), [value]);
+  const follow = () => {
+    const t = ta.current;
+    if (!t) return;
+    if (hl.current) hl.current.style.transform = `translate(${-t.scrollLeft}px, ${-t.scrollTop}px)`;
+    if (gut.current) gut.current.style.transform = `translateY(${-t.scrollTop}px)`;
+  };
+  useEffect(follow, [value]);
+  const insert = (text) => ta.current.ownerDocument.execCommand('insertText', false, text);
+  handle.current = {
+    focus: () => ta.current && ta.current.focus(),
+    replaceAll: (text) => { ta.current.focus(); ta.current.select(); insert(text); ta.current.setSelectionRange(0, 0); ta.current.scrollTop = 0; },
+    goTo: (line) => {
+      const t = ta.current, before = t.value.split('\n').slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0), end = t.value.indexOf('\n', before);
+      t.focus(); t.setSelectionRange(before, end < 0 ? t.value.length : end);
+      t.scrollTop = Math.max(0, (line - 6) * 18);
+    },
+  };
+  const keys = (e) => {
+    const t = e.currentTarget, mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && (e.key === 'Enter' || e.key.toLowerCase() === 's')) { e.preventDefault(); onRun(); return; }
+    if (mod || e.altKey) return;
+    const v = t.value, a = t.selectionStart, b = t.selectionEnd;
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (!e.shiftKey && a === b) { insert('  '); return; }
+      const from = v.lastIndexOf('\n', a - 1) + 1, to = b > a && v[b - 1] === '\n' ? b - 1 : b;
+      const next = v.slice(from, to).split('\n').map((l) => (e.shiftKey ? l.replace(/^( {1,2}|\t)/, '') : `  ${l}`)).join('\n');
+      t.setSelectionRange(from, to);
+      insert(next);
+      t.setSelectionRange(from, from + next.length);
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      const line = v.slice(v.lastIndexOf('\n', a - 1) + 1, a);
+      insert(`\n${line.match(/^[ \t]*/)[0]}${/[{([]\s*(\/\/.*)?$/.test(line) ? '  ' : ''}`);
+    }
+  };
+  return (
+    <div className="nb-edit">
+      <div className="nb-edit-gutter" aria-hidden="true"><div ref={gut}>{lines.map((_, i) => <div key={i} className={badLine === i + 1 ? 'bad' : undefined}>{i + 1}</div>)}</div></div>
+      <div className="nb-edit-code">
+        <pre className="nb-edit-hl" ref={hl} aria-hidden="true">{lines.map((l, i) => (
+          <React.Fragment key={i}>{l.map(([c, t], j) => (c ? <span key={j} className={`hl-${c}`}>{t}</span> : <React.Fragment key={j}>{t}</React.Fragment>))}{'\n'}</React.Fragment>
+        ))}</pre>
+        <textarea ref={ta} className="nb-edit-ta" value={value} wrap="off" spellCheck={false} autoCapitalize="off" autoComplete="off" autoCorrect="off" maxLength={core().LIMITS.code}
+          aria-label={label} data-role="loader-code" onChange={(e) => onChange(e.target.value)} onScroll={follow} onKeyDown={keys} />
+      </div>
+    </div>
+  );
+};
+
+// The files a loader reads: listed by path, handed to its class by name.
+const LoaderFiles = ({ node, before }) => {
+  const ctx = React.useContext(Ctx), C = ctx.C, files = node.cfg.files || [];
+  const change = (next) => { if (before) before(); ctx.commit((g) => { const n = g.nodes.find((x) => x.id === node.id); if (n) n.cfg.files = next; }); };
+  const add = async () => {
+    const picked = await platform.host.showFileDialog({ title: 'Files for the Data loader', message: 'The class reads them by name: this.csv(name), this.json(name), this.text(name), this.bytes(name)', start: files.length ? dirName(files[files.length - 1]) : HOME, multiple: true, anchor: ctx.anchor() });
+    if (!picked || !picked.length) return;
+    const next = files.slice();
+    let left = 0;
+    for (const p of picked.map(norm)) {
+      if (next.includes(p)) continue;
+      // Two files of the same name couldn't be told apart.
+      if (next.length >= C.LIMITS.files || next.some((q) => baseName(q) === baseName(p))) { left++; continue; }
+      next.push(p);
+    }
+    if (left) ctx.flash(`${left} file${left === 1 ? ' was' : 's were'} left out: ${C.LIMITS.files} at most, each with a name of its own`);
+    if (next.length !== files.length) change(next);
+  };
+  return (
+    <div data-role="loader-files">
+      {files.map((p) => (
+        <div key={p} className="nb-file-row"><Icon name="description" /><span title={p}>{baseName(p)}</span>
+          <button className="nb-icon-btn small" title="Remove" data-action="remove-loader-file" onClick={() => change(files.filter((q) => q !== p))}><Icon name="close" /></button></div>
+      ))}
+      {files.length < C.LIMITS.files && <button className="nb-linkish" data-action="add-loader-file" onClick={add}>Add a file…</button>}
+    </div>
+  );
+};
+
+const LoaderPanel = ({ node }) => {
+  const ctx = React.useContext(Ctx), used = ctx.dataCfgRef.current.problem === 'code';
+  return (
+    <div className="nb-loader" data-role="loader-panel">
+      <div className="nb-try-row top">
+        <button className="nb-btn nb-grow" data-action="edit-loader" title="The Dataset class: init() and index(i)" onClick={() => ctx.editLoader(node.id)}><Icon name="code" /> Edit {loaderName(node.cfg.code) === 'Data loader' ? 'the code' : loaderName(node.cfg.code)}…</button>
+        <button className="nb-icon-btn" data-action="run-loader" title={used ? 'Run it again, with other random numbers' : 'Use this data'} onClick={() => ctx.runLoader()}><Icon name={used ? 'casino' : 'play_arrow'} /></button>
+      </div>
+      <LoaderFiles node={node} />
+    </div>
+  );
+};
+
+// The first items of a loader's data, as they came out of its class.
+const LoaderItems = ({ src }) => {
+  const ctx = React.useContext(Ctx), C = ctx.C, ref = useRef(null), image = src.shape.length === 2;
+  const count = Math.min(src.n, image ? 12 : 6), size = src.shape.reduce((a, b) => a * b, 1);
+  useDrawer(() => {
+    if (!ref.current) return;
+    let hi = 0;
+    for (let i = 0; i < count * size; i++) hi = Math.max(hi, Math.abs(src.x[i]));
+    const t = new C.Tensor(Array.from(src.x.subarray(0, count * size), (v) => (hi > 1 ? v / hi : v)), [count, src.shape[0], src.shape[1]]);
+    [...ref.current.querySelectorAll('canvas')].forEach((cv, i) => { const g = prep(cv, 44, 44); drawMap(g, t, i, 0, 0, 44, 44, { th: theme(cv.ownerDocument) }, true); });
+  });
+  const y = (i) => (src.y ? (typeof src.y[i] === 'number' ? fmtNum(src.y[i]) : src.y[i]) : '');
+  if (image) return <div className="nb-items" ref={ref}>{Array.from({ length: count }, (_, i) => <figure key={i}><canvas style={{ width: 44, height: 44 }} /><figcaption title={String(y(i))}>{y(i)}</figcaption></figure>)}</div>;
+  return (
+    <table className="nb-item-table"><tbody>
+      {Array.from({ length: count }, (_, i) => (
+        <tr key={i}><td className="mono">{Array.from(src.x.subarray(i * size, i * size + Math.min(size, 4)), (v) => fmtNum(+v.toPrecision(3))).join(', ')}{size > 4 ? ', …' : ''}</td>{src.y && <td>{y(i)}</td>}</tr>
+      ))}
+    </tbody></table>
+  );
+};
+
+const LoaderEditor = ({ node, close }) => {
+  const ctx = React.useContext(Ctx), C = ctx.C, edit = useRef(null);
+  const [code, setCode] = useState(node.cfg.code);
+  const codeRef = useRef(code); codeRef.current = code;
+  const seen = useRef(node.cfg.code);
+  // The node's code changed elsewhere (undo): the editor follows.
+  useEffect(() => { if (node.cfg.code !== seen.current) { seen.current = node.cfg.code; setCode(node.cfg.code); } }, [node.cfg.code]);
+  useEffect(() => { if (edit.current) edit.current.focus(); }, []);
+  const save = () => {
+    if (codeRef.current === seen.current) return false;
+    seen.current = codeRef.current;
+    ctx.commit((g) => { const n = g.nodes.find((x) => x.id === node.id); if (n) n.cfg.code = codeRef.current; });
+    return true;
+  };
+  // Changed code runs because the node changed; the same code runs again.
+  const run = () => { const changed = save(); if (!changed || ctx.dataCfgRef.current.problem !== 'code') ctx.runLoader(false); };
+  const done = () => { save(); close(); };
+  const first = C.loaderNode(ctx.gRef.current), used = first && first.id === node.id && ctx.dataCfgRef.current.problem === 'code';
+  const data = ctx.dataRef.current, src = used ? ctx.sourceOf() : null, failed = used && ctx.loaderRun, load = used ? ctx.loading : null;
+  const logs = failed ? failed.logs : src ? src.logs : [];
+  return (
+    <div className="nb-modal" onMouseDown={(e) => { if (e.target === e.currentTarget) done(); else e.stopPropagation(); }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); done(); } e.stopPropagation(); }}>
+      <div className="nb-dialog" role="dialog" aria-modal="true" aria-label="Data loader" data-role="loader-editor">
+        <div className="nb-dialog-head">
+          <Icon name="data_object" /><b className="nb-title-text">{loaderName(code)}</b>
+          <div className="nb-dialog-pick"><Select value="" data-role="loader-example" title="Replace the code with an example" onChange={(v) => { const ex = C.LOADER_EXAMPLES.find((x) => x.id === v); if (ex) edit.current.replaceAll(ex.code); }} options={[{ value: '', label: 'Start from an example…', disabled: true }, ...C.LOADER_EXAMPLES.map((x) => ({ value: x.id, label: x.label }))]} /></div>
+          <button className="nb-btn primary" data-action="loader-run" title={`Run (${MOD}↵)`} onClick={run}><Icon name="play_arrow" /> Run</button>
+          <button className="nb-icon-btn" data-action="loader-close" title="Close (Esc)" onClick={done}><Icon name="close" /></button>
+        </div>
+        <div className="nb-dialog-body">
+          <CodeEdit value={code} onChange={setCode} onRun={run} handle={edit} badLine={failed && code === node.cfg.code ? failed.line : 0} label="The Dataset class" />
+          <div className="nb-dialog-side">
+            <Section title="Result">
+              {load ? (
+                <div className="nb-loading" role="status">
+                  <div className="nb-loading-text"><span>{load.label}…</span><span className="mono">{load.total ? `${load.got.toLocaleString()} / ${load.total.toLocaleString()}` : ''}</span></div>
+                  <div className="nb-bar"><div style={{ width: load.total ? `${Math.round((load.got / load.total) * 100)}%` : '35%' }} className={load.total ? '' : 'busy'} /></div>
+                  <button className="nb-linkish" onClick={ctx.stopLoad}>Stop</button>
+                </div>
+              ) : failed ? (
+                <div className="nb-error flush" role="alert" data-role="loader-error"><Icon name="error" /><span>{failed.error}{failed.line > 0 && <> <button className="nb-linkish" onClick={() => edit.current.goTo(failed.line)}>Show the line</button></>}</span></div>
+              ) : src && data.pending && data.note ? <p className="nb-error flush" role="alert" data-role="loader-error"><Icon name="error" /> {data.note}</p>
+                : src ? <><p className="nb-muted top" data-role="loader-result">{dataSummary(C, data)}{src.cut > 0 ? ` (the first ${src.n.toLocaleString()} of ${src.cut.toLocaleString()})` : ''} · {src.ms < 1000 ? `${Math.max(1, Math.round(src.ms))} ms` : `${(src.ms / 1000).toFixed(1)} s`}</p><LoaderItems src={src} /></>
+                  : <p className="nb-muted top">{first && first.id !== node.id ? 'Another Data loader gives this network its data.' : 'Press Run to make the data.'}</p>}
+            </Section>
+            {logs.length > 0 && <Section title="Printed"><pre className="nb-logs mono" data-role="loader-logs">{logs.join('\n')}</pre></Section>}
+            <Section title="Files"><LoaderFiles node={node} before={save} /></Section>
+            <Section title="How it works">
+              <ul className="nb-tips">
+                <li><b className="mono">init()</b> runs once: read files, prepare, and set <b className="mono">this.length</b>, the number of items.</li>
+                <li><b className="mono">index(i)</b> returns item i as <b className="mono">{'{ x, y }'}</b>. x is a number, a list of numbers or an image (rows of pixels). y is a class name or a number; leave it out when there's nothing to predict.</li>
+                <li>Files: <b className="mono">this.csv(name)</b>, <b className="mono">json</b>, <b className="mono">text</b>, <b className="mono">bytes</b>; <b className="mono">this.files</b> lists them.</li>
+                <li>Random numbers that repeat with the seed: <b className="mono">this.random()</b>, <b className="mono">randn()</b>, <b className="mono">randint(n)</b>.</li>
+                <li>The code runs in a sandbox: no network, no access to your files except those listed here, 60 seconds at most.</li>
+              </ul>
+            </Section>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const Menu = ({ menu, close, actions }) => {
   const ctx = React.useContext(Ctx), C = ctx.C;
   const style = menu.right ? { right: `calc(100% - ${menu.x}px)`, top: menu.y } : { left: menu.x, top: menu.y };
@@ -3007,20 +3916,22 @@ const Menu = ({ menu, close, actions }) => {
         <div className="nb-menu-head">{grp}</div>
         {C.TEMPLATES.filter((t) => exampleGroup(t) === grp).map((t) => (
           <button key={t.id} className="nb-menu-item tall" data-template={t.id} onClick={() => { close(); actions.loadTemplate(t.id); }}>
-            <Icon name={t.id.startsWith('loop') ? 'replay' : { regression: 'show_chart', classify: 'scatter_plot', image: 'image', table: 'table_chart', text: 'text_fields' }[t.data.problem]} />
+            <Icon name={t.id.startsWith('loop') ? 'replay' : { regression: 'show_chart', classify: 'scatter_plot', image: 'image', table: 'table_chart', text: 'text_fields', code: 'data_object' }[t.data.problem]} />
             <span><b>{t.name}</b><small>{t.summary}{C.REMOTE[t.data.dataset] ? ` Downloads ${fmtBytes(remoteSize(C, t.data.dataset))} the first time.` : ''}</small></span>
           </button>
         ))}
       </React.Fragment>
     ));
   } else if (menu.kind === 'add') {
-    body = PRESETS.filter((p) => !menu.from || !['input', 'note'].includes(p.type)).map((p) => item(p.icon, p.label, () => actions.addNode(p.id, menu.at, menu.from), { id: p.id, hint: p.hint }));
+    body = PRESETS.filter((p) => !(ctx.attach && p.type === 'loader') && (!menu.from || !['input', 'loader', 'note'].includes(p.type))).map((p) => item(p.icon, p.label, () => actions.addNode(p.id, menu.at, menu.from), { id: p.id, hint: p.hint }));
   } else if (menu.kind === 'node') {
     const n = ctx.gRef.current.nodes.find((x) => x.id === menu.id);
     if (!n) return null;
     const ids = ctx.selRef.current.includes(menu.id) ? ctx.selRef.current : [menu.id];
     body = (
       <>
+        {n.type === 'loader' && item('code', 'Edit the code…', () => ctx.editLoader(n.id))}
+        {hasLatent(n, ctx.netRef.current.info.get(n.id)) && item('3d_rotation', 'See it in 3-D (PCA)', () => actions.plotNodes(ids.filter((id) => { const m = ctx.gRef.current.nodes.find((x) => x.id === id); return m && hasLatent(m, ctx.netRef.current.info.get(id)); }), 'pca'))}
         {C.COMPUTE.has(n.type) && item('monitoring', 'Plot in a new graph', () => actions.plotNodes(ids.filter((id) => id.startsWith('n'))))}
         {item('content_copy', 'Duplicate', () => actions.duplicate(ids.filter((id) => id.startsWith('n'))))}
         {item('link_off', 'Disconnect', () => actions.commit((g) => { g.edges = g.edges.filter((e) => !ids.includes(e.from) && !ids.includes(e.to)); }))}
@@ -3158,6 +4069,8 @@ button, input, select, textarea { font-family: inherit; font-size: 12px; color: 
 .nb-seg { display: flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--vs-recessed); margin-bottom: 10px; }
 .nb-seg button { flex: 1 1 auto; min-width: 0; height: 26px; padding: 0 2px; border: 0; border-radius: 999px; background: transparent; cursor: pointer; font-weight: 550; font-size: 10.5px; color: var(--vs-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nb-seg button.on { background: var(--vs-fill-3); color: var(--vs-text); box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+.nb-seg.grid { display: grid; grid-template-columns: repeat(3, 1fr); border-radius: 15px; }
+.nb-seg.grid button { font-size: 11px; }
 .nb-datasets { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 6px; margin-bottom: 8px; }
 .nb-ds { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 2px; border: 0; border-radius: 10px; background: transparent; cursor: pointer; color: var(--vs-text-2); font-size: 10px; }
 .nb-ds canvas { border-radius: 7px; box-shadow: inset 0 0 0 1px var(--vs-stroke); }
@@ -3288,6 +4201,8 @@ button, input, select, textarea { font-family: inherit; font-size: 12px; color: 
 .nb-port.cond { box-shadow: inset 0 0 0 2px #d9b52c; }
 .nb-port-label { position: absolute; left: 9px; margin-top: -6px; font-size: 8.5px; line-height: 12px; color: var(--vs-text-3); pointer-events: none; }
 .nb-node.t-gate .nb-node-title { padding-left: 18px; }
+.nb-edge.role-target .nb-edge-line { stroke-dasharray: 2 3; }
+.nb-node.follows { outline: 1.5px dashed var(--vs-text-3); outline-offset: -1px; }
 .nb-edge.loop .nb-edge-line { stroke-dasharray: 6 4; }
 .nb-edge.role-cond .nb-edge-line { stroke-dasharray: 2 3; }
 .nb-loop-badge { position: absolute; transform: translate(-50%, -50%); height: 20px; padding: 0 7px; border: 0; border-radius: 999px; background: var(--node-bg); box-shadow: 0 0 0 1px var(--node-rim), 0 2px 6px rgba(0,0,0,0.25); color: var(--vs-text); font: 600 10.5px var(--mono); white-space: nowrap; cursor: pointer; }
@@ -3331,6 +4246,62 @@ button, input, select, textarea { font-family: inherit; font-size: 12px; color: 
 .nb-tag { max-width: 100%; padding: 2px 8px; border-radius: 999px; background: var(--vs-recessed); box-shadow: inset 0 0 0 1px var(--vs-stroke); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nb-tag.more { color: var(--vs-text-3); }
 .nb-appdata .nb-statgrid { margin-top: 10px; }
+.nb-plot-canvas.spin { cursor: grab; }
+.nb-plot-canvas.spin:active { cursor: grabbing; }
+.nb-btn.wide.flat { margin-top: 0; }
+.nb-btn.primary { background: var(--accent); box-shadow: none; color: #fff; }
+.nb-btn.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+/* Try it */
+.nb-try-fields { max-height: 252px; overflow-y: auto; margin: 0 -4px 8px; padding: 0 4px; }
+.nb-try .nb-text.mono { font-size: 11.5px; text-align: right; user-select: text; }
+.nb-try .nb-row-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-try-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.nb-try-row.top { margin: 0 0 6px; }
+.nb-try-row .nb-muted { margin: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-try-pic { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.nb-try-pic > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.nb-try-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-predict { padding: 8px 10px; border-radius: 9px; background: var(--vs-recessed); }
+.nb-predict span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-probs { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px; border-radius: 9px; background: var(--vs-recessed); font-size: 11.5px; color: var(--vs-text-2); }
+.nb-prob { display: grid; grid-template-columns: 74px 1fr 34px; gap: 8px; align-items: center; }
+.nb-prob.best { color: var(--vs-text); font-weight: 600; }
+.nb-prob-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-prob > .mono { text-align: right; font-size: 11px; }
+.nb-prob-bar { height: 6px; border-radius: 3px; background: var(--vs-fill-2); overflow: hidden; }
+.nb-prob-bar > div { height: 100%; border-radius: 3px; }
+/* The Data loader's code */
+.nb-loader { margin-bottom: 8px; }
+.nb-modal { position: absolute; inset: 0; z-index: 55; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, 0.32); animation: nb-fade 0.12s ease-out; }
+@keyframes nb-fade { from { opacity: 0; } }
+.nb-dialog { display: flex; flex-direction: column; width: min(1000px, 100%); height: min(640px, 100%); min-width: 0; min-height: 0; border-radius: 16px; background: var(--vs-dialog-bg); box-shadow: 0 0 0 1px var(--vs-stroke), 0 24px 60px rgba(0,0,0,0.45); overflow: hidden; }
+.nb-dialog-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 14px; border-bottom: 1px solid var(--vs-separator); flex-shrink: 0; }
+.nb-dialog-head > .ms { color: var(--vs-text-2); }
+.nb-dialog-pick { width: 190px; }
+.nb-dialog-body { flex: 1; min-height: 0; display: flex; }
+.nb-dialog-side { width: 300px; flex-shrink: 0; overflow-y: auto; border-left: 1px solid var(--vs-separator); }
+.nb-dialog-side .nb-section:last-child { border-bottom: 0; }
+.nb-edit { --hl-k: #ff7ab2; --hl-s: #ff8170; --hl-n: #d9c97c; --hl-c: #7f8c98; --hl-f: #78c2b3; flex: 1; min-width: 0; min-height: 0; display: flex; overflow: hidden; font: 12px/18px var(--mono); background: var(--vs-recessed); }
+:root[data-appearance="light"] .nb-edit { --hl-k: #ad3da4; --hl-s: #d12f1b; --hl-n: #272ad8; --hl-c: #707f8c; --hl-f: #23575c; }
+.nb-edit-gutter { flex: none; min-width: 3.2em; padding: 10px 0.9em 10px 0.6em; overflow: hidden; text-align: right; color: var(--vs-text-3); user-select: none; font-variant-numeric: tabular-nums; }
+.nb-edit-gutter .bad { color: var(--danger); font-weight: 700; }
+.nb-edit-code { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.nb-edit-hl, .nb-edit-ta { margin: 0; padding: 10px 12px 30px; border: 0; font: inherit; letter-spacing: normal; tab-size: 2; white-space: pre; }
+.nb-edit-hl { position: absolute; top: 0; left: 0; min-width: 100%; pointer-events: none; color: var(--vs-text); }
+.nb-edit-ta { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: auto; outline: none; background: transparent; color: transparent; caret-color: var(--vs-text); -webkit-text-fill-color: transparent; user-select: text; }
+.nb-edit-ta::selection { background: rgba(10, 132, 255, 0.32); }
+.hl-k { color: var(--hl-k); } .hl-s { color: var(--hl-s); } .hl-n { color: var(--hl-n); } .hl-c { color: var(--hl-c); } .hl-f { color: var(--hl-f); }
+.nb-logs { margin: 0; padding: 8px 10px; max-height: 160px; overflow: auto; border-radius: 9px; background: var(--vs-recessed); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; user-select: text; }
+.nb-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.nb-items figure { margin: 0; display: grid; justify-items: center; gap: 2px; min-width: 0; }
+.nb-items canvas { border-radius: 5px; }
+.nb-items figcaption { max-width: 100%; font-size: 9.5px; color: var(--vs-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-item-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.nb-item-table td { padding: 3px 0; border-top: 1px solid var(--vs-separator); color: var(--vs-text-2); }
+.nb-item-table td:last-child:not(:first-child) { text-align: right; color: var(--vs-text); padding-left: 8px; }
+.nb-dialog-side .nb-error > span { min-width: 0; word-break: break-word; }
+.nb-tips b.mono { font-weight: 600; font-size: 11px; color: var(--vs-text); }
+@media (max-width: 720px) { .nb-dialog-body { flex-direction: column; } .nb-dialog-side { width: auto; height: 45%; border-left: 0; border-top: 1px solid var(--vs-separator); } }
 `;
 
 // ── Window ───────────────────────────────────────────────────────────────────────────────────

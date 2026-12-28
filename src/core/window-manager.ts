@@ -566,8 +566,7 @@ export class WindowManager {
       iframe,
     });
 
-    // What app loaders get of the ProxyFS (vector-store, model-builder use
-    // mkdir/exists/writeText): bound promise methods in a frozen object.
+    // What app loaders get of the ProxyFS: bound promise methods in a frozen object.
     const proxyFsFacade = proxyFs ? Object.freeze({
       readText: (p: string) => proxyFs!.readText(p),
       readBinary: (p: string) => proxyFs!.readBinary(p),

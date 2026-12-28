@@ -16,7 +16,7 @@ await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(3000);
 
 // ── 1. Ring 2 WindowManager mirrors open windows ───────────────────────────────
-await page.evaluate(() => window.platform.host.callCommand('ui.model-builder'));
+await page.evaluate(() => window.platform.host.callCommand('ui.trainboard'));
 await page.waitForTimeout(2000);
 
 const wm2Windows = await page.evaluate(() => {
@@ -33,8 +33,8 @@ const processList = await page.evaluate(() => {
     return window.platform.host.callCommand('process.list');
   } catch (_) { return null; }
 });
-const hasModelBuilder = Array.isArray(processList) && processList.some(p => p.name === 'ui.model-builder');
-console.log('process.list has model-builder:', hasModelBuilder ? 'OK' : 'MISSING');
+const hasTrainboard = Array.isArray(processList) && processList.some(p => p.name === 'ui.trainboard');
+console.log('process.list has trainboard:', hasTrainboard ? 'OK' : 'MISSING');
 console.log('process.list count:', Array.isArray(processList) ? processList.length : 'N/A');
 
 // ── 3. ProcessManager.list() matches process.list ─────────────────────────────

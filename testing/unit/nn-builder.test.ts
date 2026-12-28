@@ -12,6 +12,20 @@ const mod: any = { exports: {} }
 new Function('module', 'exports', src)(mod, mod.exports)
 const C = mod.exports
 
+// sandbox.js, whose worker runs a Data loader's code. Here the worker is a function call.
+const box: any = { exports: {} }
+new Function('module', 'exports', fs.readFileSync(path.resolve(__dirname, '../../docs/public/mount/opt/apps/nn-builder/sandbox.js'), 'utf8'))(box, box.exports)
+const S = box.exports
+function runLoader(code: string, files: { name: string; bytes: Uint8Array }[] = [], seed = 7): Promise<any> {
+    return new Promise((resolve, reject) => {
+        const self: any = { postMessage: (m: any) => { if (typeof m.progress === 'number') return; try { resolve(S.readOutcome(m)) } catch (e) { reject(e) } } }
+        new Function('self', S.WORKER_SOURCE)(self)
+        self.onmessage({ data: { code, files, seed } })
+    })
+}
+const loaderCode = (id: string) => C.LOADER_EXAMPLES.find((e: any) => e.id === id).code
+const bytes = (s: string) => new TextEncoder().encode(s)
+
 // Checks the gradient of sum(w ⊙ f(inputs)) against central differences, for every input.
 function gradCheck(f: (...xs: any[]) => any, inputs: number[][], shapes?: number[][], tol = 1e-4) {
     const make = () => inputs.map((d, i) => { const t = C.tensor(d, shapes?.[i]); t.rg = true; return t })
@@ -291,9 +305,9 @@ describe('datasets', () => {
 describe('compiling and training', () => {
     // Examples whose data must be downloaded (MNIST) are left out; text ones get fewer steps.
     const local = C.TEMPLATES.filter((t: any) => !C.DATASETS[t.data.problem].find((d: any) => d.id === t.data.dataset).remote)
-    const trains = (t: any, steps: number, factor: number, acc: number) => {
+    const trains = (t: any, steps: number, factor: number, acc: number, src: any = null) => {
         const built = C.buildTemplate(t.id)
-        const data = C.makeData({ ...built.data, seed: 7 })
+        const data = C.makeData({ ...built.data, seed: 7 }, src)
         const net = C.compile(built.graph, data, C.rngFrom(3))
         expect([...net.info].filter(([, v]: any) => v.error), t.id).toEqual([])
         const trainer = new C.Trainer(1)
@@ -305,8 +319,14 @@ describe('compiling and training', () => {
     }
 
     it('trains every example network well past where it starts', () => {
-        for (const t of local.filter((x: any) => x.data.problem !== 'text')) trains(t, 1200, 0.5, 0.9)
-    })
+        for (const t of local.filter((x: any) => !['text', 'code'].includes(x.data.problem) && x.id !== 'jepa')) trains(t, 1200, 0.5, 0.9)
+    }, 30000)
+
+    it('trains the example whose samples come from its own loader', async () => {
+        const t = local.find((x: any) => x.id === 'loader-rings')
+        const code = C.loaderNode(C.buildTemplate(t.id).graph).cfg.code
+        trains(t, 1200, 0.3, 0.95, await runLoader(code))
+    }, 30000)
 
     it('trains the transformers', () => {
         trains(local.find((t: any) => t.id === 'reverse'), 300, 0.1, 0.95)
@@ -689,5 +709,348 @@ describe('edge formulas', () => {
         expect(trainer.evaluate(net, data).train).toBeLessThan(1e-3)
         expect(g.edges[0].params['f.a'].data[0]).toBeCloseTo(0.3, 2)
         expect(g.edges[0].params['f.c'].data[0]).toBeCloseTo(-1, 2)
+    })
+})
+
+describe('JEPA: latent loss, followers and hidden quarters', () => {
+    const build = (weight = 1) => {
+        const t = C.buildTemplate('jepa')
+        t.graph.nodes.find((n: any) => n.type === 'latent').cfg.weight = weight
+        const data = C.makeData({ ...t.data, seed: 7 })
+        return { ...t, data, net: C.compile(t.graph, data, C.rngFrom(3)), latent: t.graph.nodes.find((n: any) => n.type === 'latent') }
+    }
+    const errorsOf = (net: any) => [...net.info].filter(([, v]: any) => v.error).map(([id, v]: any) => `${id}: ${v.error}`)
+    // two inputs → a prediction and a target neuron → a latent loss
+    const small = (cfg: any = {}, follow = false) => {
+        const node = (id: string, type: string, c: any) => ({ id, type, x: 0, y: 0, cfg: C.defaultCfg(type, c), params: {} as any })
+        const edge = (id: string, from: string, to: string, c: any = {}) => ({ id, from, to, fn: 'linear', cfg: c, params: {} as any })
+        const graph = {
+            nodes: [node('n1', 'input', { feature: 'x1' }), node('n2', 'input', { feature: 'x2' }), node('n3', 'neuron', { act: 'tanh' }),
+                node('n4', 'neuron', { act: 'tanh', ...(follow ? { follow: 'n3', ema: 0.9 } : {}) }), node('n5', 'latent', { norm: false, ...cfg })],
+            edges: [edge('e1', 'n1', 'n3'), edge('e2', 'n2', 'n4'), edge('e3', 'n3', 'n5'), edge('e4', 'n4', 'n5', { port: 'if' })],
+        }
+        const data = C.makeData({ problem: 'classify', dataset: 'circle', seed: 1 })
+        return { graph, data, net: C.compile(graph, data, C.rngFrom(2)) }
+    }
+
+    it('hides one quarter, the one the 2×2 map names, and the same one when measuring', () => {
+        const { data } = build()
+        const idx = data.train.slice(0, 40), b = C.batchOf(data, idx), H = data.raw.H, W = data.raw.W
+        const img = b.feature('image').data, seen = b.feature('masked').data, map = b.feature('hidden').data
+        const used = new Set()
+        for (let s = 0; s < idx.length; s++) {
+            const q = [0, 1, 2, 3].filter((k) => map[s * 4 + k] === 1)
+            expect(q.length).toBe(1)
+            used.add(q[0])
+            for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+                const inside = (r >= H / 2 ? 2 : 0) + (c >= W / 2 ? 1 : 0) === q[0], at = s * H * W + r * W + c
+                expect(seen[at]).toBe(inside ? 0 : img[at])
+            }
+        }
+        expect(used.size).toBe(4)
+        expect([...C.batchOf(data, idx).feature('hidden').data]).toEqual([...map])
+        expect([...C.batchOf(data, idx, C.rngFrom(5)).feature('hidden').data]).not.toEqual([...map])
+        expect(C.defaultInputs(data)).toEqual(['image'])
+    })
+
+    it('has the right gradient for predictions, and none for targets', () => {
+        for (const cfg of [{}, { norm: true }, { spread: 0.7 }, { weight: 2.5, spread: 1 }]) {
+            const { graph, data, net } = small(cfg)
+            graph.edges[1].params.w.data[0] = 0.3
+            const batch = C.batchOf(data, data.train.slice(0, 12))
+            const { value: res, tape } = C.record(() => net.run(batch, { loss: true }))
+            C.backward(res.loss, tape)
+            const loss = () => net.run(batch, { loss: true }).loss.data[0]
+            for (const p of net.params) {
+                if (p.owner === 'n4' || p.owner === 'e2') { expect(p.t.grad ? [...p.t.grad].every((v: number) => v === 0) : true).toBe(true); continue }
+                const w = p.t.data, was = w[0], h = 1e-6
+                w[0] = was + h; const up = loss(); w[0] = was - h; const down = loss(); w[0] = was
+                expect(p.t.grad[0], `${JSON.stringify(cfg)} ${p.owner}.${p.key}`).toBeCloseTo((up - down) / (2 * h), 4)
+            }
+        }
+    })
+
+    it('trains without an output node, and a follower is the moving average of what it follows', () => {
+        const { graph, data, net } = small({}, true)
+        expect([net.output, net.trainable, errorsOf(net)]).toEqual([null, true, []])
+        const src = graph.edges[0].params.w.data, own = graph.edges[1].params.w.data
+        expect(own[0]).toBe(src[0])
+        const tr = new C.Trainer(1)
+        let want = own[0]
+        for (let i = 0; i < 5; i++) { expect(Number.isFinite(tr.step(net, data, C.DEFAULT_TRAIN))).toBe(true); want = 0.9 * want + 0.1 * src[0] }
+        expect(src[0]).not.toBe(own[0])
+        expect(own[0]).toBeCloseTo(want, 12)
+        const p = tr.evaluate(net, data)
+        expect(Number.isFinite(p.testLatent)).toBe(true)
+        expect(p.testAcc).toBeNaN()
+    })
+
+    it('says what is wrong with a follower or a latent loss', () => {
+        const why = (change: (g: any) => void, id: string) => { const { graph, data } = small({}, true); change(graph); return C.compile(graph, data, C.rngFrom(1)).info.get(id).error }
+        expect(why((g) => { g.nodes[3].cfg.follow = 'n9' }, 'n4')).toMatch(/gone/)
+        expect(why((g) => { g.nodes[3].cfg.follow = 'n4' }, 'n4')).toMatch(/itself/)
+        expect(why((g) => { g.nodes[3].cfg.act = 'relu' }, 'n4')).toMatch(/same settings/)
+        expect(why((g) => { g.edges.push({ id: 'e5', from: 'n1', to: 'n4', fn: 'linear', cfg: {}, params: {} }) }, 'n4')).toMatch(/2 inputs/)
+        expect(why((g) => { g.nodes[3].cfg.follow = 'n9' }, 'n5')).toMatch(/input has a problem/)
+        expect(why((g) => { delete g.edges[3].cfg.port }, 'n5')).toMatch(/bottom one/)
+        // An output fed by a broken follower isn't trained on.
+        const { graph, data } = build()
+        const t = graph.nodes.find((n: any) => n.cfg.label === 'target 1')
+        t.cfg.follow = 'n999'
+        const net = C.compile(graph, data, C.rngFrom(1))
+        expect([net.output, net.trainable]).toEqual([null, false])
+        expect(new C.Trainer(1).step(net, data, C.DEFAULT_TRAIN)).toBeNull()
+    })
+
+    it('keeps the loss, its ports and the followers in a saved file', () => {
+        const { graph } = build(0.5)
+        const back = C.readGraph(JSON.parse(JSON.stringify(C.writeGraph(graph))))
+        const pick = (g: any) => [g.nodes.map((n: any) => [n.id, n.type, n.cfg.follow, n.cfg.ema, n.cfg.weight, n.cfg.norm, n.cfg.spread]), g.edges.map((e: any) => [e.id, e.from, e.to, e.cfg.port])]
+        expect(pick(back)).toEqual(pick(graph))
+        const bad = C.writeGraph(graph)
+        const f = bad.nodes.find((n: any) => n.cfg.follow)
+        f.cfg.follow = '__proto__'
+        expect(C.readGraph(bad).nodes.find((n: any) => n.id === f.id).cfg.follow).toBeUndefined()
+    })
+
+    it('has a network for Fashion-MNIST: ten named classes, shrunk photos, a loss that goes down', () => {
+        // Stand-in photos (nothing is downloaded): each class lights up its own patch.
+        const part = (n: number, seed: number) => {
+            const rng = C.rngFrom(seed), x = new Uint8Array(n * 784), y = Uint8Array.from({ length: n }, (_, i) => i % 10)
+            for (let i = 0; i < n; i++) for (let p = 0; p < 784; p++) {
+                const r = Math.floor(p / 28), c = p % 28, k = y[i]
+                x[i * 784 + p] = (Math.floor(r / 6) === k % 5 && Math.floor(c / 14) === Math.floor(k / 5) ? 200 : 20) + rng() * 40
+            }
+            return { x, y, n, H: 28, W: 28 }
+        }
+        const names = C.REMOTE.fashion.classNames
+        const t = C.buildTemplate('jepa-fashion')
+        const data = C.makeData({ ...t.data, seed: 7 }, { H: 28, W: 28, classNames: names, train: part(300, 1), test: part(100, 2) })
+        const net = C.compile(t.graph, data, C.rngFrom(3))
+        expect(errorsOf(net)).toEqual([])
+        expect([data.raw.H, data.raw.W, data.classes, net.outputLoss]).toEqual([14, 14, 10, 'softmax'])
+        const out = t.graph.nodes.find((n: any) => n.type === 'output')
+        expect(t.graph.edges.filter((e: any) => e.to === out.id).map((e: any) => t.graph.nodes.find((n: any) => n.id === e.from).cfg.label)).toEqual(names)
+        expect(net.follows.length).toBe(12)
+        const tr = new C.Trainer(1), before = tr.evaluate(net, data)
+        for (let i = 0; i < 150; i++) expect(Number.isFinite(tr.step(net, data, t.train))).toBe(true)
+        const after = tr.evaluate(net, data)
+        expect(after.train).toBeLessThan(before.train * 0.6)
+        expect(after.testAcc).toBeGreaterThan(0.5)
+    }, 30000)
+
+    it('learns more about digits without labels than an encoder that stays random', () => {
+        const probe = (weight: number) => {
+            const { data, net, train, graph } = build(weight)
+            expect(errorsOf(net)).toEqual([])
+            const conv = graph.edges.find((e: any) => e.params.k && e.to === graph.nodes.find((n: any) => n.type === 'conv').id).params.k.data
+            const before = [...conv], tr = new C.Trainer(1)
+            for (let i = 0; i < 1200; i++) tr.step(net, data, train)
+            return { acc: tr.evaluate(net, data).testAcc, moved: before.some((v, i) => v !== conv[i]) }
+        }
+        const jepa = probe(1), random = probe(0)
+        expect([jepa.moved, random.moved]).toEqual([true, false])
+        expect(jepa.acc).toBeGreaterThan(0.85)
+        expect(jepa.acc).toBeGreaterThan(random.acc + 0.05)
+    }, 60000)
+})
+
+describe('resizing a picture', () => {
+    const at = (t: any, r: number, c: number) => t.data[r * t.shape[2] + c]
+
+    it('has the right gradient, smaller and larger, for every fit', () => {
+        const img = Array.from({ length: 2 * 5 * 7 }, (_, i) => Math.sin(i * 1.3))
+        for (const fit of ['fit', 'crop', 'stretch']) for (const [H, W] of [[3, 3], [8, 6], [5, 7]]) gradCheck((x: any) => C.resizeMap(x, H, W, fit), [img], [[2, 5, 7]])
+    })
+
+    it('averages when it shrinks, keeps flat areas flat, and pads or cuts to keep proportions', () => {
+        const flat = C.tensor(new Array(20 * 40).fill(0.6), [1, 20, 40])
+        for (const fit of ['stretch', 'crop']) for (const v of C.resizeMap(flat, 8, 8, fit).data) expect(v).toBeCloseTo(0.6, 9)
+        // Twice as wide as high: padded above and below.
+        const padded = C.resizeMap(flat, 8, 8, 'fit')
+        expect([at(padded, 0, 4), at(padded, 1, 4), at(padded, 2, 4), at(padded, 5, 4), at(padded, 6, 4)].map((v) => +v.toFixed(9))).toEqual([0, 0, 0.6, 0.6, 0])
+        // One-pixel stripes average to grey instead of vanishing.
+        const stripes = C.resizeMap(C.tensor(Array.from({ length: 32 * 32 }, (_, i) => i % 2), [1, 32, 32]), 8, 8, 'stretch')
+        for (const v of stripes.data) expect(Math.abs(v - 0.5)).toBeLessThan(0.07)
+        // Cut: the left and right quarters are gone.
+        const sides = C.tensor(Array.from({ length: 16 * 32 }, (_, i) => (i % 32 < 6 || i % 32 >= 26 ? 1 : 0)), [1, 16, 32])
+        expect(Math.max(...C.resizeMap(sides, 8, 8, 'crop').data)).toBe(0)
+        expect(Math.max(...C.resizeMap(sides, 8, 8, 'fit').data)).toBe(1)
+    })
+
+    // Image → (Resize) → a neuron per class → output.
+    const network = (size: string | null) => {
+        const g: any = { nodes: [], edges: [] }
+        const add = (type: string, cfg = {}) => { const n = { id: `n${g.nodes.length + 1}`, type, x: 0, y: 0, cfg: C.defaultCfg(type, cfg), params: {} as any }; g.nodes.push(n); return n }
+        const link = (from: any, to: any) => g.edges.push({ id: `e${g.edges.length + 1}`, from: from.id, to: to.id, fn: 'linear', cfg: {}, params: {} })
+        const inp = add('input', { feature: 'image' }), rz = size ? add('resize', { size, fit: 'fit' }) : null
+        const cells = [0, 1, 2].map(() => add('neuron', { act: 'linear' })), out = add('output')
+        if (rz) link(inp, rz)
+        for (const c of cells) { link(rz || inp, c); link(c, out) }
+        return { g, inp, rz, out }
+    }
+
+    it('lets a picture of any size in through a Resize node; without one it is resized first', () => {
+        const data = C.makeData({ problem: 'image', dataset: 'shapes', n: 60, seed: 7 })
+        const pic = { H: 40, W: 40, data: Float32Array.from({ length: 1600 }, (_, i) => (i % 40) / 40) }
+        for (const size of [null, 'input']) {
+            const { g, inp, rz } = network(size), net = C.compile(g, data, C.rngFrom(3))
+            expect([...net.info].filter(([, v]: any) => v.error)).toEqual([])
+            expect(net.anySize.has(inp.id)).toBe(!!size)
+            const res = net.run(C.imageBatch(data, net, pic, 'fit'))
+            expect(res.outs.get(inp.id).shape).toEqual(size ? [1, 40, 40] : [1, 8, 8])
+            if (rz) expect(res.outs.get(rz.id).shape).toEqual([1, 8, 8])
+            const p = C.readPrediction(net, data, res)
+            expect(p.probs.length).toBe(3)
+            expect(p.probs.reduce((a: number, b: number) => a + b, 0)).toBeCloseTo(1, 9)
+            expect(p.probs[p.best]).toBe(Math.max(...p.probs))
+        }
+    })
+})
+
+describe('data loaders', () => {
+    it('runs every example: a list, a window of a signal, an image, the rows of a file', async () => {
+        const make = async (id: string, files: any[] = []) => C.makeData({ problem: 'code', dataset: 'loader', seed: 7 }, await runLoader(loaderCode(id), files))
+        const rings = await make('rings')
+        expect([rings.N, rings.kind, rings.task, rings.classNames, rings.features]).toEqual([600, 'table', 'classify', ['lying', 'standing'], ['x1', 'x2', 'x3']])
+        const signal = await make('signal')
+        expect([signal.task, signal.features.length, signal.raw.K]).toEqual(['regression', 16, 16])
+        const images = await make('images')
+        expect([images.kind, images.raw.H, images.raw.W, images.classNames]).toEqual(['image', 16, 16, ['disc', 'square']])
+        const csv = await make('csv', [{ name: 'p.csv', bytes: bytes('a,b,kind\n' + Array.from({ length: 12 }, (_, i) => `${i},${i * 2},${i % 2 ? 'odd' : 'even'}`).join('\n')) }])
+        expect([csv.N, csv.features.length, csv.classNames]).toEqual([12, 2, ['even', 'odd']])
+    })
+
+    it('gives the same items for the same seed, and stops at null without a length', async () => {
+        const [a, b, c] = await Promise.all([runLoader(loaderCode('rings')), runLoader(loaderCode('rings')), runLoader(loaderCode('rings'), [], 8)])
+        expect(a.x).toEqual(b.x)
+        expect(a.x).not.toEqual(c.x)
+        const open = await runLoader('class A extends Dataset { index(i) { return i < 9 ? [i, i % 2 ? "b" : "a"] : null } }')
+        expect([open.n, open.shape, open.y[1]]).toEqual([9, [], 'b'])
+        const none = C.makeData({ problem: 'code', dataset: 'loader' }, await runLoader('class A extends Dataset { init() { this.length = 20 } index(i) { return { x: [i, 1] } } }'))
+        expect([none.task, none.N]).toEqual(['none', 20])
+    })
+
+    it('says what is wrong and on which line', async () => {
+        const fails = async (body: string) => runLoader(body).then(() => 'ran', (e) => e.message)
+        expect(await fails('const a = 1')).toMatch(/Write a class/)
+        expect(await fails('class A extends Dataset { init( { } }')).toMatch(/SyntaxError/)
+        expect(await fails('class A extends Dataset {\n  init() {\n    nope()\n  }\n}')).toMatch(/^line 3: ReferenceError: nope/)
+        const item = (x: string) => `class A extends Dataset { init() { this.length = 8 } index(i) { return ${x} } }`
+        expect(await fails(item('undefined'))).toMatch(/index\(0\) returns nothing/)
+        expect(await fails(item('{ x: "hi", y: 1 }'))).toMatch(/a string/)
+        expect(await fails(item('{ x: [1, NaN], y: 1 }'))).toMatch(/every value must be a number/)
+        expect(await fails(item('{ x: i ? [1, 2] : [1], y: 1 }'))).toMatch(/needs the same shape/)
+        expect(await fails(item('{ x: [this.text("no.csv")], y: 1 }'))).toMatch(/no file no\.csv/)
+        expect(await fails('class A extends Dataset { init() { this.length = -1 } }')).toMatch(/this\.length is -1/)
+    })
+
+    it('believes nothing the sandbox sends back', () => {
+        const ok = { ok: true, n: 2, shape: [2], x: Float32Array.of(1, 2, 3, 4).buffer, y: ['a', 'b'], logs: ['hi', 5, {}], cut: 0, ms: 3 }
+        expect(S.readOutcome(ok)).toMatchObject({ n: 2, shape: [2], y: ['a', 'b'], logs: ['hi'] })
+        const bad: any[] = [
+            { n: 3 }, { n: 1e9 }, { n: '2' }, { shape: [2, 2, 2] }, { shape: [-1] }, { shape: 'x' }, { shape: [1e9] }, { x: 'abc' }, { x: null }, { y: ['a'] }, { y: 'ab' }, { y: [{}, 1] },
+            { x: Float32Array.of(1, 2, 3, Infinity).buffer },
+        ]
+        for (const b of bad) expect(() => S.readOutcome({ ...ok, ...b }), JSON.stringify(b)).toThrow()
+        for (const b of [null, 5, {}, { ok: false }, { ok: 'yes' }]) expect(() => S.readOutcome(b)).toThrow()
+        expect(() => S.readOutcome({ ok: false, error: 'x'.repeat(9999), line: '<b>' })).toThrow(/^x{500}$/)
+    })
+
+    it('wants enough items, and images of a size it can use', async () => {
+        const make = (n: number, x: string) => runLoader(`class A extends Dataset { init() { this.length = ${n} } index(i) { return { x: ${x}, y: i % 2 ? "a" : "b" } } }`).then((s) => C.makeData({ problem: 'code', dataset: 'loader' }, s))
+        await expect(make(3, '[i]')).rejects.toThrow(/only 3 items: 4 at least/)
+        await expect(make(8, '[[1, 2, 3]]')).rejects.toThrow(/1×3/)
+        // Pixels from 0 to 255 are scaled to 0–1.
+        expect((await make(8, '[[0, 255], [128, 64]]')).raw.scale).toBeCloseTo(1 / 255, 9)
+    })
+
+    it('keeps the code and the files in a saved network, capped, and only absolute paths', () => {
+        const g = C.readGraph({ nodes: [{ id: 'n1', type: 'loader', cfg: { code: 'x'.repeat(30000), files: ['/a.csv', 'b.csv', 5, ...Array.from({ length: 20 }, (_, i) => `/f${i}`)] } }], edges: [] })
+        expect(g.nodes[0].cfg.code.length).toBe(20000)
+        expect(g.nodes[0].cfg.files.slice(0, 2)).toEqual(['/a.csv', '/f0'])
+        expect(g.nodes[0].cfg.files.length).toBe(8)
+    })
+})
+
+describe('trying a network on typed values', () => {
+    it('fills the fields from a sample and gives back that very sample', () => {
+        for (const cfg of [{ problem: 'regression', dataset: 'sine' }, { problem: 'classify', dataset: 'circle' }, { problem: 'table', dataset: 'fruit' }, { problem: 'table', dataset: 'prices' }]) {
+            const data = C.makeData({ ...cfg, seed: 7, n: 80 }), fields = C.tryFields(data)
+            for (const i of [0, 5, 40]) {
+                const values = C.sampleValues(data, i)
+                expect(fields.every((f: any) => f.key in values)).toBe(true)
+                const one = C.tryBatch(data, values), many = C.batchOf(data, Int32Array.of(i))
+                for (const id of data.features) expect(one.feature(id).data[0], `${data.dataset} ${id}`).toBeCloseTo(many.feature(id).data[0], 6)
+            }
+        }
+    })
+
+    it("offers a text column's own values, and nothing to type for pictures and text", () => {
+        const rows = Array.from({ length: 30 }, (_, i) => [i, ['red', 'green', 'blue'][i % 3], i * 2])
+        const data = C.makeData({ problem: 'table', dataset: 'file', target: 'price', task: 'regression' }, C.tableFromRows([['size', 'color', 'price'], ...rows], 't'))
+        const fields = C.tryFields(data)
+        expect(fields.map((f: any) => [f.key, f.cats && [...f.cats].sort()])).toEqual([['size', undefined], ['color', ['blue', 'green', 'red']]])
+        expect(C.tryFields(C.makeData({ problem: 'image', dataset: 'bars' }))).toBeNull()
+        expect(C.tryFields(C.makeData({ problem: 'text', dataset: 'verse' }))).toBeNull()
+    })
+
+    it("answers in the data's own units", () => {
+        const built = C.buildTemplate('line'), data = C.makeData({ ...built.data, noise: 0 }), net = C.compile(built.graph, data, C.rngFrom(3)), tr = new C.Trainer(1)
+        for (let i = 0; i < 2500; i++) tr.step(net, data, { ...built.train, lr: 0.05 })
+        const say = (x: any) => C.readPrediction(net, data, net.run(C.tryBatch(data, { x }))).values[0].value
+        for (const x of [-2, 0.5, 2]) expect(say(String(x))).toBeCloseTo(data.truth(x), 1)
+        expect(say('')).toBeCloseTo(data.truth(0), 1)
+    })
+})
+
+describe('a latent space in 3-D', () => {
+    // Points spread 5, 2 and 0.5 along three known directions of a 6-number space.
+    const rng = C.rngFrom(5), dirs = [[1, 1, 0, 0, 0, 0], [0, 0, 1, -1, 0, 0], [0, 0, 0, 0, 1, 0]].map((v) => v.map((x) => x / Math.hypot(...v)))
+    const cloud = (n: number, spread: number[]) => {
+        const X = new Float64Array(n * 6)
+        for (let i = 0; i < n; i++) dirs.forEach((d, k) => { const s = rng.normal() * spread[k]; d.forEach((v, j) => { X[i * 6 + j] += s * v + (k ? 0 : 3) }) })
+        return X
+    }
+
+    it('finds the directions of the largest spread, in order, and their shares', () => {
+        const X = cloud(400, [5, 2, 0.5]), r = C.pca(X, 400, 6)
+        dirs.forEach((d, k) => expect(Math.abs(d.reduce((s, v, j) => s + v * r.comps[k][j], 0))).toBeGreaterThan(0.99))
+        expect(r.share[0] + r.share[1] + r.share[2]).toBeCloseTo(1, 6)
+        expect(r.share[0]).toBeGreaterThan(r.share[1])
+        expect(r.share[1]).toBeGreaterThan(r.share[2])
+        expect(r.scores.length).toBe(1200)
+        expect(Math.abs(r.scores.filter((_: number, i: number) => i % 3 === 0).reduce((a: number, b: number) => a + b, 0) / 400)).toBeLessThan(1e-9)
+    })
+
+    it('keeps facing the same way when the points move a little', () => {
+        const X = cloud(300, [5, 2, 0.5]), a = C.pca(X, 300, 6), moved = X.map((v) => v + 0.01 * rng.normal())
+        const flipped = a.comps.map((c: any) => c.map((v: number) => -v)), b = C.pca(moved, 300, 6, 3, flipped)
+        for (let k = 0; k < 3; k++) expect(b.comps[k].reduce((s: number, v: number, j: number) => s + v * flipped[k][j], 0)).toBeGreaterThan(0.99)
+    })
+
+    it('copes with one number, identical points and very few of them', () => {
+        const one = C.pca(Float64Array.of(1, 2, 3, 4), 4, 1)
+        expect([one.comps.length, one.share[0]]).toEqual([1, 1])
+        const same = C.pca(new Float64Array(30).fill(2), 10, 3)
+        expect([...same.share, ...same.scores].every((v) => v === 0)).toBe(true)
+        expect(C.pca(Float64Array.of(1, 2, 3, 4, 5, 6), 2, 3).comps.length).toBe(1)
+    })
+
+    it('reads any node: numbers, maps, several together, a point per character', () => {
+        const values = (id: string, pick: (g: any, net: any) => string[]) => {
+            const built = C.buildTemplate(id), data = C.makeData({ ...built.data, seed: 7 }), net = C.compile(built.graph, data, C.rngFrom(3))
+            const batch = C.latentBatch(data), res = net.run(batch), L = C.latentOf(net, res, pick(built.graph, net), batch.B)
+            return { L, B: batch.B, data }
+        }
+        const type = (t: string) => (g: any) => g.nodes.filter((n: any) => n.type === t).map((n: any) => n.id)
+        const layer = values('mlp-circle', (g) => type('neuron')(g).slice(0, 3))
+        expect([layer.L.n, layer.L.d]).toEqual([layer.B, 3])
+        const maps = values('digits', (g) => type('conv')(g).slice(0, 2))
+        expect([maps.L.n, maps.L.d, maps.L.full]).toEqual([maps.B, 128, 128])
+        const text = values('tiny-gpt', (g) => type('attention')(g).slice(0, 1))
+        expect(text.L.n).toBe(text.B * text.data.T)
+        expect(text.L.n).toBeLessThanOrEqual(400)
+        expect(values('mlp-circle', (_g, net) => [net.output]).L).toBeNull()
     })
 })

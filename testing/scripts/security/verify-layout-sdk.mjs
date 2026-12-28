@@ -103,11 +103,6 @@ try {
   check('cross-origin popup from a window has no opener', popupOpener === 'null', popupOpener);
   await page.evaluate(() => window.top.__sdkProps.close());
 
-  // ── model-builder uses props.proxyFs (mkdir/exists/writeText)
-  await page.evaluate(() => window.platform.host.openWindow('ui.model-builder'));
-  let log = false;
-  for (let i = 0; i < 40 && !log; i++) { await page.waitForTimeout(250); log = await page.evaluate(() => window.fs.existsSync('/home/user1/.local/share/model-builder/model-builder.log')); }
-  check('model-builder creates its log through the facade', log);
   await page.evaluate(() => window.platform.host.callCommand('process.list').forEach((p) => window.platform.host.callCommand('process.kill', p.pid)));
   await page.waitForTimeout(400);
 

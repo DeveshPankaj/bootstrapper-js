@@ -15,7 +15,7 @@ await page.waitForTimeout(4000);
 // This verifies the SW injection works independently of the iframe
 const swHtmlCheck = await page.evaluate(async () => {
   try {
-    const res = await fetch('/(sw)/opt/apps/model-builder/main.html');
+    const res = await fetch('/(sw)/opt/apps/trainboard/main.html');
     const text = await res.text();
     return {
       status: res.status,
@@ -24,13 +24,13 @@ const swHtmlCheck = await page.evaluate(async () => {
     };
   } catch (e) { return { error: String(e) }; }
 });
-console.log('SW fetch /opt/apps/model-builder/main.html:', JSON.stringify(swHtmlCheck));
+console.log('SW fetch /opt/apps/trainboard/main.html:', JSON.stringify(swHtmlCheck));
 
 // 2. All frames before opening anything
 console.log('Frames before open:', page.frames().length, page.frames().map(f => f.url().slice(0, 60)));
 
-// 3. Open model-builder
-await page.evaluate(() => window.platform.host.callCommand('ui.model-builder'));
+// 3. Open trainboard
+await page.evaluate(() => window.platform.host.callCommand('ui.trainboard'));
 await page.waitForTimeout(4000);
 
 // 4. Frames after opening
@@ -43,17 +43,17 @@ for (const f of allFrames) {
   }
 }
 
-// 5. Find model-builder frame and show its head
-const mbFrame = allFrames.find(f => f.url().includes('model-builder'));
-if (mbFrame) {
-  const head = await mbFrame.evaluate(() => ({
+// 5. Find trainboard frame and show its head
+const tbFrame = allFrames.find(f => f.url().includes('trainboard'));
+if (tbFrame) {
+  const head = await tbFrame.evaluate(() => ({
     headHtml: document.head?.innerHTML?.slice(0, 600) || '(no head)',
     hasAppSDK: typeof window.AppSDK,
     bodyText: document.body?.innerText?.slice(0, 100) || '(no body)',
   }));
-  console.log('model-builder frame head:', JSON.stringify(head));
+  console.log('trainboard frame head:', JSON.stringify(head));
 } else {
-  console.log('model-builder frame: NOT FOUND in page.frames()');
+  console.log('trainboard frame: NOT FOUND in page.frames()');
 }
 
 // 6. Check sandbox attribute on the iframe element in parent doc
@@ -64,7 +64,7 @@ const sandbox = await page.evaluate(() => {
     return res;
   };
   for (const f of collect(document)) {
-    if ((f.src || '').includes('model-builder')) return { src: f.src, sandbox: f.getAttribute('sandbox') };
+    if ((f.src || '').includes('trainboard')) return { src: f.src, sandbox: f.getAttribute('sandbox') };
   }
   return null;
 });

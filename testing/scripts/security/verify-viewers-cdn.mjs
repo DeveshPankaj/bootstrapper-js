@@ -100,7 +100,7 @@ const DYNAMIC = [
   ['opt/apps/dashboard/dashboard.html', 'https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js'],
   ['opt/apps/robot-sim/main.html', 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.15.0/dist/tf.min.js'],
   ['opt/apps/sqlite-charts/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js'],
-  ['opt/apps/model-builder/main.html', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js'],
+  ['opt/apps/nn-builder/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js'],
   ['opt/apps/dev-utils/main.js', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js'],
   ['opt/apps/dev-utils/main.js', 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'],
   ['opt/apps/dev-utils/main.js', 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js'],

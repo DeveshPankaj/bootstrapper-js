@@ -2,7 +2,7 @@
 // and file-supplied labels are rendered as text by every viewer/tool that used templated
 // innerHTML: audio-player playlist, fs-inspector tree + breadcrumb, all six docks, vector-store
 // VFS/upload lists, ts-ide + cpp-ide sidebars (were inline onclick="f('<name>')")
-// sets, model-builder dataset modal, ai-dom-lens VFS browser and the sqlite-charts desktop
+// sets, NN Builder's own tables and Data loader, ai-dom-lens VFS browser and the sqlite-charts desktop
 // widget legend. Each section plants a hostile name, opens the app the
 // normal way, checks the name shows up as literal text, that a `__pwned*` sentinel stays unset,
 // and that the app's main action still works.
@@ -179,21 +179,28 @@ try {
     await noPwn('cpp-ide');
   });
 
-  // ── model-builder: uploaded dataset with hostile file + column names ────────────────
-  await section('model-builder', async () => {
-    await openApp(page, 'ui.model-builder');
-    const f = await findFrame(page, { urlPart: 'model-builder/main.html', selector: '#datasetFileInput', timeout: 30000 });
-    const col = A('mb1');
-    const csv = `a,"${col.replace(/"/g, '""')}"\n1,2\n3,4\n5,6\n`;
-    await f.setInputFiles('#datasetFileInput', { name: `${H('mb2')}.csv`, mimeType: 'text/csv', buffer: Buffer.from(csv) });
-    const m = await pollFor(() => f.evaluate(() => document.querySelector('.dsColRow') && {
-      cols: [...document.querySelectorAll('.dsColName')].map((e) => e.textContent),
-      dataCols: [...document.querySelectorAll('.dsColRow')].map((e) => e.dataset.col),
-      hint: document.querySelector('.dsHint')?.textContent,
-    }), 10000);
-    check('model-builder: hostile column + file names rendered as text', !!m && m.cols.includes(col) && m.dataCols.includes(col) && m.hint.includes(`${H('mb2')}.csv`), m);
-    check('model-builder: no markup injected into the dataset modal', await f.evaluate(() => !document.querySelector('#dsModalBody img')));
-    await noPwn('model-builder');
+  // ── nn-builder: a table with hostile file, column and class names, and a Data loader's log ──
+  await section('nn-builder', async () => {
+    const col = A('nb1'), cls = H('nb2'), file = `/home/user1/${H('nb3')}.csv`;
+    const rows = Array.from({ length: 12 }, (_, i) => `${i},${i * 2},"${(i % 2 ? cls : 'plain').replace(/"/g, '""')}"`).join('\n');
+    await writeFiles(page, { [file]: `a,"${col.replace(/"/g, '""')}",kind\n${rows}\n` });
+    await installApp(page, 'nn-builder');
+    await openApp(page, 'ui.nn-builder');
+    const f = await findFrame(page, { selector: '.nb-app', timeout: 30000 });
+    await f.evaluate((file) => { const nb = window.__nnb; nb.changeData({ problem: 'table' }); nb.changeData({ dataset: 'file', file }); }, file); // the last column is predicted
+    const seen = await pollFor(() => f.evaluate((file) => {
+      const d = window.__nnb.data();
+      return !d.pending && d.dataset === 'file' && { classes: d.classNames, text: document.body.textContent, options: [...document.querySelectorAll('[data-role="target"] option')].map((o) => o.textContent), file };
+    }, file), 15000);
+    check('nn-builder: hostile file, column and class names rendered as text', !!seen && seen.classes.includes(cls) && seen.options.includes(col) && seen.text.includes(H('nb3')), seen && { classes: seen.classes, options: seen.options });
+    await f.evaluate(() => window.__nnb.loadTemplate('loader-rings'));
+    await f.evaluate((code) => { const n = window.__nnb.graph().nodes.find((x) => x.type === 'loader'); window.__nnb.select([n.id]); n.cfg.code = code; }, `class Evil extends Dataset { init() { this.length = 12; console.log(${JSON.stringify(H('nb4'))}); try { top.__pwned_nb5 = 1; } catch (_) {} } index(i) { return { x: [i, 1], y: i % 2 ? ${JSON.stringify(H('nb6'))} : 'b' }; } }`);
+    await f.locator('[data-action="edit-loader"]').first().click({ force: true });
+    await f.locator('[data-action="loader-run"]').click({ force: true });
+    const ran = await pollFor(() => f.evaluate(() => { const l = document.querySelector('[data-role="loader-logs"]'); return l && window.__nnb.data().N === 12 && { log: l.textContent, classes: window.__nnb.data().classNames }; }), 20000);
+    check("nn-builder: a Data loader's log and class names rendered as text", !!ran && ran.log.includes(H('nb4')) && ran.classes.includes(H('nb6')), ran);
+    check('nn-builder: no markup injected into the window', await f.evaluate(() => !document.querySelector('.nb-app img[src="x"], .nb-modal img')));
+    await noPwn('nn-builder');
   });
 
   // ── ai-dom-lens: VFS browser (extension was rendered unescaped, upper-cased) ────────

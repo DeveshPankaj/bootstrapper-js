@@ -7,12 +7,14 @@
 //   - Edge functions: what an edge does to the value it carries before the neuron adds it up
 //     (w·x as usual, or a spline as in KAN, a sine, a polynomial, a formula…).
 //   - A small formula language for user-written functions with learnable parameters.
-//   - Datasets (1-D regression, 2-D classification, 8×8 images), the graph compiler, the
-//     trainer (SGD, momentum, Adam) and the example networks.
+//   - Datasets (1-D regression, 2-D classification, 8×8 images, files, a Data loader's items), the
+//     graph compiler, the trainer (SGD, momentum, Adam) and the example networks.
+//   - One sample of the user's own (tryBatch, imageBatch, readPrediction) and PCA of any nodes' values.
 //
 // SECURITY: formulas are parsed here into a tree of whitelisted operations and evaluated with
 // the tensor ops below. Nothing typed by the user, or read from a saved network, reaches eval or
-// new Function. Saved networks are data: readGraph() checks every field and caps every size.
+// new Function. A Data loader's code is only a string here: sandbox.js runs it. Saved networks are
+// data: readGraph() checks every field and caps every size.
 
 // ── Random numbers (seeded, so a network and its data come out the same every time) ─────────
 function rngFrom(seed) {
@@ -317,6 +319,62 @@ function pool2(x, mode) {
       for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
         const iy = oy * 2 + dy, ix = ox * 2 + dx;
         if (iy < H && ix < W) gx[b * H * W + iy * W + ix] += g[o] / cnt[o];
+      }
+    }
+  });
+}
+
+// Resizing a map (the Resize node). Each output row or column is a weighted mix of the input ones
+// under a triangle as wide as the step between outputs, so shrinking averages (no dropped lines) and
+// growing interpolates. fit: 'stretch' fills the size; 'fit' keeps the proportions and pads with
+// zeros; 'crop' keeps them too and cuts off what sticks out.
+const FITS = [{ id: 'fit', label: 'Fit inside (pad)' }, { id: 'crop', label: 'Fill (crop)' }, { id: 'stretch', label: 'Stretch' }];
+function axisWeights(nIn, nOut, d0, dn, s0, sn) {
+  const scale = sn / dn, r = Math.max(1, scale), rows = [];
+  for (let i = 0; i < nOut; i++) {
+    if (i < d0 || i >= d0 + dn) { rows.push(null); continue; }
+    const c = s0 + (i - d0 + 0.5) * scale - 0.5;
+    const lo = Math.max(0, Math.ceil(c - r)), hi = Math.min(nIn - 1, Math.floor(c + r)), w = [];
+    let sum = 0;
+    for (let j = lo; j <= hi; j++) { const v = Math.max(0, 1 - Math.abs(j - c) / r); w.push(v); sum += v; }
+    if (sum > 0) rows.push({ from: lo, w: w.map((v) => v / sum) });
+    else rows.push({ from: Math.max(0, Math.min(nIn - 1, Math.round(c))), w: [1] });
+  }
+  return rows;
+}
+function resizeMap(x, Ho, Wo, fit = 'fit') {
+  const [B, H, W] = x.shape;
+  if (H === Ho && W === Wo) return x;
+  let dh = Ho, dw = Wo, sh = H, sw = W;
+  if (fit === 'fit') { const k = Math.min(Ho / H, Wo / W); dh = Math.max(1, Math.round(H * k)); dw = Math.max(1, Math.round(W * k)); }
+  else if (fit === 'crop') { const k = Math.max(Ho / H, Wo / W); sh = Ho / k; sw = Wo / k; }
+  const rows = axisWeights(H, Ho, Math.floor((Ho - dh) / 2), dh, (H - sh) / 2, sh);
+  const cols = axisWeights(W, Wo, Math.floor((Wo - dw) / 2), dw, (W - sw) / 2, sw);
+  const mid = new Float64Array(B * Ho * W), out = new Float64Array(B * Ho * Wo), X = x.data;
+  for (let b = 0; b < B; b++) {
+    for (let i = 0; i < Ho; i++) {
+      const r = rows[i], o = (b * Ho + i) * W;
+      if (!r) continue;
+      for (let k = 0; k < r.w.length; k++) { const w = r.w[k], p = (b * H + r.from + k) * W; for (let j = 0; j < W; j++) mid[o + j] += w * X[p + j]; }
+    }
+    for (let j = 0; j < Wo; j++) {
+      const c = cols[j];
+      if (!c) continue;
+      for (let i = 0; i < Ho; i++) { const p = (b * Ho + i) * W + c.from; let v = 0; for (let k = 0; k < c.w.length; k++) v += c.w[k] * mid[p + k]; out[(b * Ho + i) * Wo + j] = v; }
+    }
+  }
+  return result(out, [B, Ho, Wo], [x], (g) => {
+    const gx = gradOf(x), gm = new Float64Array(B * Ho * W);
+    for (let b = 0; b < B; b++) {
+      for (let j = 0; j < Wo; j++) {
+        const c = cols[j];
+        if (!c) continue;
+        for (let i = 0; i < Ho; i++) { const p = (b * Ho + i) * W + c.from, v = g[(b * Ho + i) * Wo + j]; for (let k = 0; k < c.w.length; k++) gm[p + k] += c.w[k] * v; }
+      }
+      for (let i = 0; i < Ho; i++) {
+        const r = rows[i], o = (b * Ho + i) * W;
+        if (!r) continue;
+        for (let k = 0; k < r.w.length; k++) { const w = r.w[k], p = (b * H + r.from + k) * W; for (let j = 0; j < W; j++) gx[p + j] += w * gm[o + j]; }
       }
     }
   });
@@ -834,7 +892,8 @@ function edgeApply(fn, x, P, formula, isMap) {
 }
 
 // ── Node types ──────────────────────────────────────────────────────────────────────────────
-// input: a dataset feature. neuron: edge functions → aggregate → + bias → activation.
+// input: a dataset feature. loader: the user's own dataset, written in code (its x; see "Your own
+// data" below). resize: a map in another size. neuron: edge functions → aggregate → + bias → activation.
 // conv: one learnable kernel slice per incoming map (a k×k×C kernel) → sum → + bias → activation.
 // pool: 2×2 max / mean. gpool: a whole map → one number. formula: any formula of its inputs.
 // gate: g = σ(Σ wᵢcᵢ + c) of its condition inputs (bottom port). Outside a loop it lets its value
@@ -843,8 +902,11 @@ function edgeApply(fn, x, P, formula, isMap) {
 // add: adds its inputs up (a residual connection), whatever their shape.
 // output: the prediction, where the loss is measured. plot: draws what it's connected to.
 // note: text.
-const NODE_TYPES = ['input', 'neuron', 'conv', 'pool', 'gpool', 'formula', 'gate', 'embed', 'attention', 'dense', 'norm', 'add', 'output', 'plot', 'note'];
-const COMPUTE = new Set(['input', 'neuron', 'conv', 'pool', 'gpool', 'formula', 'gate', 'embed', 'attention', 'dense', 'norm', 'add', 'output']);
+const NODE_TYPES = ['input', 'loader', 'resize', 'neuron', 'conv', 'pool', 'gpool', 'formula', 'gate', 'embed', 'attention', 'dense', 'norm', 'add', 'latent', 'output', 'plot', 'note'];
+const COMPUTE = new Set(['input', 'loader', 'resize', 'neuron', 'conv', 'pool', 'gpool', 'formula', 'gate', 'embed', 'attention', 'dense', 'norm', 'add', 'latent', 'output']);
+// Nodes with two in-ports: an edge with cfg.port 'if' goes to the lower one (a gate's conditions,
+// a latent loss's targets).
+const TWO_PORTS = new Set(['gate', 'latent']);
 const AGGREGATES = [
   { id: 'sum', label: 'Sum  Σ' }, { id: 'mean', label: 'Mean' }, { id: 'product', label: 'Product  Π' },
   { id: 'max', label: 'Max' }, { id: 'min', label: 'Min' },
@@ -853,7 +915,8 @@ const AGGREGATES = [
 // What an edge into this node is: 'fn' (an edge function), 'kernel' (a conv slice), 'cond' (a
 // gate's condition, a weight), 'probe' (into a plot) or 'wire' (passes the value as it is).
 const edgeRole = (targetType, edge) => (targetType === 'neuron' ? 'fn' : targetType === 'conv' ? 'kernel' : targetType === 'plot' ? 'probe'
-  : targetType === 'gate' && edge && (edge.cfg || {}).port === 'if' ? 'cond' : 'wire');
+  : targetType === 'gate' && edge && (edge.cfg || {}).port === 'if' ? 'cond'
+  : targetType === 'latent' ? (edge && (edge.cfg || {}).port === 'if' ? 'target' : 'prediction') : 'wire');
 const MAX_PASSES = 20, DEFAULT_PASSES = 4;
 
 // ── Datasets ────────────────────────────────────────────────────────────────────────────────
@@ -868,6 +931,7 @@ const PROBLEMS = [
   { id: 'image', label: 'Images', title: 'Image classification', kind: 'image', task: 'classify', n: 300 },
   { id: 'table', label: 'Tables', title: 'Tables: rows of numbers (CSV, spreadsheets, NumPy)', kind: 'table', task: 'auto', n: 400 },
   { id: 'text', label: 'Text', title: 'Text: predict the next character', kind: 'text', task: 'text', n: 2000 },
+  { id: 'code', label: 'Code', title: 'Your own data: a Data loader node, written in JavaScript', kind: 'table', task: 'auto', n: 1000 },
 ];
 const PROBLEM = Object.fromEntries(PROBLEMS.map((p) => [p.id, p]));
 const DIGIT_NAMES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -901,7 +965,7 @@ const DATASETS = {
     { id: 'prices', label: 'Prices', math: 'Made-up house prices from size, rooms, age and distance (regression)' },
     { id: 'fruit', label: 'Fruit', math: 'Made-up fruit measurements, four kinds (classification)' },
     { id: 'housing', label: 'California', remote: true, math: 'California housing (1990 census): median house value of 20,640 districts' },
-    { id: 'file', label: 'Your table', custom: true, math: 'A CSV, TSV, JSON, Excel (.xlsx) or NumPy (.npz) file' },
+    { id: 'file', label: 'Your table', custom: true, math: 'A CSV, TSV, JSON, Excel (.xlsx), NumPy (.npz) or SQLite (.db) file' },
   ],
   text: [
     { id: 'tales', label: 'Tales', math: 'Little made-up stories from a small grammar' },
@@ -909,6 +973,7 @@ const DATASETS = {
     { id: 'reverse', label: 'Reverse', math: 'abcde>edcba: write the letters backwards' },
     { id: 'file', label: 'Your text', custom: true, math: 'Any text file' },
   ],
+  code: [{ id: 'loader', label: 'Data loader', custom: true, math: 'A Dataset class in JavaScript: init() and index(i)' }],
 };
 
 // Downloads. Keras's own bucket sends no CORS header, so a browser can't read it; these are
@@ -962,6 +1027,11 @@ const FEATURES = [
   { id: 'sin(x1)', label: 'sin(x₁)', kind: '2d', type: 'num', f: (r, i) => Math.sin(r.x1[i]) },
   { id: 'sin(x2)', label: 'sin(x₂)', kind: '2d', type: 'num', f: (r, i) => Math.sin(r.x2[i]) },
   { id: 'image', label: 'Image', kind: 'image', type: 'map' },
+  // Two views for self-supervised learning (JEPA): the image with one quarter blanked out, and
+  // which quarter that is (a 2×2 map). A new quarter is drawn for every sample of every training
+  // batch; measuring and drawing use a fixed one per sample. extra: not one of a new network's inputs.
+  { id: 'masked', label: 'Image, a quarter hidden', kind: 'image', type: 'map', extra: true },
+  { id: 'hidden', label: 'Which quarter is hidden', kind: 'image', type: 'map', extra: true, quarters: true },
   { id: 'tokens', label: 'Text', kind: 'text', type: 'tokens' },
 ];
 const FEATURE = Object.fromEntries(FEATURES.map((f) => [f.id, f]));
@@ -1143,6 +1213,7 @@ function makeData(cfg = {}, src = null) {
   const rng = rngFrom(cfg.seed || 7);
   const data = { problem: prob.id, dataset: ds.id, kind: prob.kind, task: prob.task, classes: 0, classNames: [], N: 0, label: ds.label };
   if ((ds.remote || ds.custom) && !src) return pendingData(data, ds);
+  if (prob.id === 'code') return fromLoader(data, src, cfg, rng);
   if (prob.id === 'image' && src) return fromImages(data, src, cfg, rng);
   if (prob.id === 'table') return fromTable(data, src || builtinTable(ds.id, cfg, rng), cfg, rng);
   if (prob.id === 'text') return fromText(data, src || (ds.id === 'tales' ? { text: makeTales(rng), name: 'tales' } : { text: VERSE, name: 'verse' }), cfg, rng, ds.id === 'reverse');
@@ -1257,19 +1328,17 @@ function columnInfo(col) {
   const ints = numeric && [...distinct.keys()].every((k) => Number.isInteger(Number(k)));
   return { numeric, distinct, ints };
 }
-function fromTable(data, src, cfg, rng) {
-  const cols = (src.columns || []).filter((c) => c && typeof c.name === 'string' && Array.isArray(c.values)).slice(0, MAX_COLUMNS);
-  if (cols.length < 2) throw new Error('A table needs at least two columns: inputs and a target');
-  const rows = Math.min(MAX_ROWS, Math.max(...cols.map((c) => c.values.length)));
-  const names = cols.map((c) => c.name);
-  const targetName = names.includes(cfg.target) ? cfg.target : names.includes(src.target) ? src.target : names[names.length - 1];
-  const tcol = cols[names.indexOf(targetName)], tinfo = columnInfo(tcol);
+// What to predict, from its raw values (rows of them; targetName is for messages): the rows that have
+// one (keep), and y. A text target, or a whole-number one with at most 10 values, is a classification
+// (cfg.task forces either). A number is standardized on the training rows once data is split.
+function setTarget(data, values, rows, targetName, cfg, rng) {
+  const tinfo = columnInfo({ values });
   let task = cfg.task === 'regression' || cfg.task === 'classify' ? cfg.task : !tinfo.numeric || (tinfo.ints && tinfo.distinct.size <= 10) ? 'classify' : 'regression';
   if (task === 'regression' && !tinfo.numeric) task = 'classify';
   // The rows with a target.
   const keep = [];
   for (let i = 0; i < rows; i++) {
-    const v = tcol.values[i];
+    const v = values[i];
     if (isBlank(v)) continue;
     if (task === 'regression' && !Number.isFinite(cellNum(v))) continue;
     keep.push(i);
@@ -1280,27 +1349,37 @@ function fromTable(data, src, cfg, rng) {
   if (task === 'classify') {
     const keyOf = (v) => { const n = cellNum(v); return Number.isFinite(n) ? String(n) : String(v).trim(); };
     const counts = new Map();
-    for (const i of keep) { const k = keyOf(tcol.values[i]); counts.set(k, (counts.get(k) || 0) + 1); }
+    for (const i of keep) { const k = keyOf(values[i]); counts.set(k, (counts.get(k) || 0) + 1); }
     if (counts.size > MAX_CLASSES) throw new Error(`${targetName} has ${counts.size} different values: too many classes (${MAX_CLASSES} at most)${tinfo.numeric ? '. Predict it as a number instead (Task: regression)' : ''}`);
     if (counts.size < 2) throw new Error(`${targetName} has only one value: nothing to tell apart`);
     classNames = [...counts.keys()].sort((a, b) => (tinfo.numeric ? Number(a) - Number(b) : a.localeCompare(b)));
     const cls = new Map(classNames.map((k, c) => [k, c]));
-    labels = Int32Array.from(keep, (i) => cls.get(keyOf(tcol.values[i])));
+    labels = Int32Array.from(keep, (i) => cls.get(keyOf(values[i])));
     y = Float64Array.from(labels);
-  } else y = Float64Array.from(keep, (i) => cellNum(tcol.values[i]));
-  Object.assign(data, { N, task, classes: classNames.length, classNames: classNames.map((s) => s.slice(0, 40)), y, labels, target: targetName, tableColumns: names });
+  } else y = Float64Array.from(keep, (i) => cellNum(values[i]));
+  Object.assign(data, { N, task, classes: classNames.length, classNames: classNames.map((s) => s.slice(0, 40)), y, labels, target: targetName });
   splitAll(data, N, cfg.trainPct, rng);
-  const trainRows = data.train;
-  let yScale = null;
+  data.yScale = null;
   if (task === 'regression') {
     let m = 0, s = 0;
-    for (const i of trainRows) m += y[i];
-    m /= trainRows.length;
-    for (const i of trainRows) s += (y[i] - m) ** 2;
-    s = Math.sqrt(s / trainRows.length) || 1;
+    for (const i of data.train) m += y[i];
+    m /= data.train.length;
+    for (const i of data.train) s += (y[i] - m) ** 2;
+    s = Math.sqrt(s / data.train.length) || 1;
     for (let i = 0; i < N; i++) y[i] = (y[i] - m) / s;
-    yScale = { mean: m, sd: s };
+    data.yScale = { mean: m, sd: s };
   }
+  return keep;
+}
+function fromTable(data, src, cfg, rng) {
+  const cols = (src.columns || []).filter((c) => c && typeof c.name === 'string' && Array.isArray(c.values)).slice(0, MAX_COLUMNS);
+  if (cols.length < 2) throw new Error('A table needs at least two columns: inputs and a target');
+  const rows = Math.min(MAX_ROWS, Math.max(...cols.map((c) => c.values.length)));
+  const names = cols.map((c) => c.name);
+  const targetName = names.includes(cfg.target) ? cfg.target : names.includes(src.target) ? src.target : names[names.length - 1];
+  const tcol = cols[names.indexOf(targetName)];
+  const keep = setTarget(data, tcol.values, rows, targetName, cfg, rng), N = keep.length, trainRows = data.train;
+  data.tableColumns = names;
   // Inputs.
   const feats = new Map(), out = [], columns = [];
   for (const col of cols) {
@@ -1337,7 +1416,6 @@ function fromTable(data, src, cfg, rng) {
   data.feats = feats;
   data.features = [...feats.keys()];
   data.columns = columns;
-  data.yScale = yScale;
   data.source = src.name || '';
   return data;
 }
@@ -1374,6 +1452,139 @@ function builtinTable(id, cfg, rng) {
     cols.area_m2.push(area.toFixed(0)); cols.rooms.push(String(rooms)); cols.age_years.push(age.toFixed(0)); cols.distance_km.push(dist.toFixed(1)); cols.price_k.push(price.toFixed(1));
   }
   return { name: 'prices', target: 'price_k', columns: Object.entries(cols).map(([name, values]) => ({ name, values })) };
+}
+
+// ── Your own data (the Data loader node) ──
+// The node holds a class in JavaScript, like a PyTorch Dataset: init() prepares, index(i) gives item
+// i as { x, y }. sandbox.js runs it away from the OS and gives back every item once:
+//   src: { n, shape: [] a number | [K] a list | [H, W] an image, x: Float32Array (n × shape),
+//          y: [string | number] or null }
+// An image dataset then looks like any other image data. Numbers look like a table with columns
+// x1…xK (standardized), and the node hands on all of them at once: a number, or a 1×K map, so one
+// edge into a neuron carries K weights. Without y there's nothing to predict, only a latent loss.
+const MAX_LOADER_LIST = 4096, LOADER_VECTOR = '@x';
+const LOADER_EXAMPLES = [
+  { id: 'rings', label: 'Two linked rings (3 numbers)', code: `// Two rings linked like a chain: points in space.
+class Rings extends Dataset {
+  init() {
+    this.length = 600;
+  }
+
+  index(i) {
+    const a = this.random() * 2 * Math.PI;
+    const standing = i % 2 === 1;
+    const p = standing ? [1 + Math.cos(a), 0, Math.sin(a)] : [Math.cos(a), Math.sin(a), 0];
+    return {
+      x: p.map((v) => v + 0.1 * this.randn()),
+      y: standing ? 'standing' : 'lying',
+    };
+  }
+}
+` },
+  { id: 'signal', label: 'Windows of a signal (16 numbers)', code: `// A noisy signal cut into windows: 16 values in, the next one to predict.
+class Windows extends Dataset {
+  init() {
+    this.signal = [];
+    for (let t = 0; t < 1500; t++) {
+      this.signal.push(Math.sin(t / 5) + 0.5 * Math.sin(t / 13) + 0.05 * this.randn());
+    }
+    this.size = 16;
+    this.length = this.signal.length - this.size;
+  }
+
+  index(i) {
+    return {
+      x: this.signal.slice(i, i + this.size),
+      y: this.signal[i + this.size],
+    };
+  }
+}
+` },
+  { id: 'images', label: 'Drawn images (16×16)', code: `// Discs and squares of any size, anywhere in a 16×16 image.
+class Drawings extends Dataset {
+  init() {
+    this.length = 800;
+  }
+
+  index(i) {
+    const disc = i % 2 === 0;
+    const r = 3 + 3 * this.random();
+    const cx = r + this.random() * (15 - 2 * r), cy = r + this.random() * (15 - 2 * r);
+    const image = [];
+    for (let y = 0; y < 16; y++) {
+      const row = [];
+      for (let x = 0; x < 16; x++) {
+        const dx = Math.abs(x - cx), dy = Math.abs(y - cy);
+        const inside = disc ? Math.hypot(dx, dy) < r : Math.max(dx, dy) < r * 0.85;
+        row.push(inside ? 1 : 0.1 * this.random());
+      }
+      image.push(row);
+    }
+    return { x: image, y: disc ? 'disc' : 'square' };
+  }
+}
+` },
+  { id: 'csv', label: 'Rows of a CSV file', code: `// The rows of a CSV file. Add the file under Files first.
+class Rows extends Dataset {
+  init() {
+    this.rows = this.csv(this.files[0]);
+    this.columns = Object.keys(this.rows[0]);
+    this.target = this.columns.pop();
+    this.length = this.rows.length;
+    console.log('Predicts', this.target, 'from', this.columns.join(', '));
+  }
+
+  index(i) {
+    const row = this.rows[i];
+    return { x: this.columns.map((c) => Number(row[c])), y: row[this.target] };
+  }
+}
+` },
+];
+const loaderNode = (graph) => graph.nodes.find((n) => n.type === 'loader') || null;
+function fromLoader(data, src, cfg, rng) {
+  const n = src.n, shape = src.shape, size = shape.reduce((a, b) => a * b, 1), X = src.x;
+  if (!(Number.isInteger(n) && n > 0) || !X || X.length !== n * size) throw new Error('The Data loader gave no items');
+  if (n < 4) throw new Error(`The Data loader gave only ${n} item${n === 1 ? '' : 's'}: 4 at least`);
+  const image = shape.length === 2;
+  if (image && (shape[0] < 2 || shape[1] < 2 || shape[0] > MAX_IMAGE_SIDE || shape[1] > MAX_IMAGE_SIDE)) throw new Error(`Its images are ${shape[0]}×${shape[1]}: 2×2 to ${MAX_IMAGE_SIDE}×${MAX_IMAGE_SIDE} pixels can be used`);
+  if (!image && size > MAX_LOADER_LIST) throw new Error(`Its x has ${size} numbers: ${MAX_LOADER_LIST} at most`);
+  let keep = null;
+  if (src.y) keep = setTarget(data, src.y, n, 'y', cfg, rng);
+  else { Object.assign(data, { N: n, task: 'none', classes: 0, classNames: [], y: new Float64Array(0), labels: null, target: '', yScale: null }); splitAll(data, n, cfg.trainPct, rng); }
+  const N = data.N, x = new Float32Array(N * size), from = (i) => (keep ? keep[i] : i);
+  for (let i = 0; i < N; i++) { const o = from(i) * size; for (let j = 0; j < size; j++) x[i * size + j] = X[o + j]; }
+  data.source = 'Data loader';
+  data.xShape = shape.slice();
+  if (image) {
+    // Pixels end up between 0 and 1 like every image here: 0–255 ones are scaled down.
+    let hi = 0;
+    for (const v of x) if (Math.abs(v) > hi) hi = Math.abs(v);
+    data.kind = 'image';
+    data.raw = { img: x, H: shape[0], W: shape[1], scale: hi > 1 ? 1 / hi : 1 };
+    data.feats = featureMap('image');
+    data.features = ['image'];
+    data.loader = 'image';
+    return data;
+  }
+  const names = shape.length ? Array.from({ length: size }, (_, j) => `x${j + 1}`) : ['x'];
+  const feats = new Map(), columns = [];
+  for (let j = 0; j < size; j++) {
+    let m = 0, sd = 0;
+    for (const i of data.train) m += x[i * size + j];
+    m /= data.train.length;
+    for (const i of data.train) sd += (x[i * size + j] - m) ** 2;
+    sd = Math.sqrt(sd / data.train.length) || 1;
+    for (let i = 0; i < N; i++) x[i * size + j] = (x[i * size + j] - m) / sd;
+    if (j < MAX_TABLE_FEATURES) {
+      feats.set(names[j], { id: names[j], label: names[j], type: 'num', f: (r, i) => r.vec[i * r.K + j] });
+      columns.push({ id: names[j], name: names[j], col: names[j], mean: m, sd });
+    }
+  }
+  data.features = [...feats.keys()];
+  feats.set(LOADER_VECTOR, shape.length ? { id: LOADER_VECTOR, label: 'x', type: 'map', vector: true, K: size, extra: true } : { ...feats.get('x'), id: LOADER_VECTOR, extra: true });
+  Object.assign(data, { kind: 'table', raw: { vec: x, K: size }, feats, columns, loader: LOADER_VECTOR });
+  return data;
 }
 
 // ── Text ──
@@ -1668,8 +1879,28 @@ function copyParams(from, to) {
 // ── Batches ──
 // A feature's tensor for the samples idx: [B] for a number, [B, H, W] for an image, [B, T] for
 // text (token ids).
-function featureTensor(def, raw, idx) {
+// The quarter a sample hides when nothing random picks one: fixed, so measuring is repeatable.
+const fixedQuarter = (i) => ((Math.imul(i + 1, 2654435761) >>> 0) >>> 13) & 3;
+function featureTensor(def, raw, idx, quarters) {
   const B = idx.length;
+  if (def.quarters) {
+    const d = new Float64Array(B * 4), q = quarters();
+    for (let b = 0; b < B; b++) d[b * 4 + q[b]] = 1;
+    return new Tensor(d, [B, 2, 2]);
+  }
+  if (def.vector) {
+    const K = raw.K, d = new Float64Array(B * K);
+    for (let b = 0; b < B; b++) { const o = idx[b] * K; for (let j = 0; j < K; j++) d[b * K + j] = raw.vec[o + j]; }
+    return new Tensor(d, [B, 1, K]);
+  }
+  if (def.type === 'map' && def.id === 'masked') {
+    const t = featureTensor(FEATURE.image, raw, idx), q = quarters(), H = raw.H, W = raw.W, h = Math.ceil(H / 2), w = Math.ceil(W / 2);
+    for (let b = 0; b < B; b++) {
+      const r0 = q[b] & 2 ? h : 0, c0 = q[b] & 1 ? w : 0;
+      for (let r = r0; r < Math.min(H, r0 + h); r++) t.data.fill(0, b * H * W + r * W + c0, b * H * W + r * W + Math.min(W, c0 + w));
+    }
+    return t;
+  }
   if (def.type === 'map') {
     const m = raw.H * raw.W, d = new Float64Array(B * m), s = raw.scale || 1, src = raw.img;
     for (let b = 0; b < B; b++) { const o = idx[b] * m, w = b * m; for (let j = 0; j < m; j++) d[w + j] = src[o + j] * s; }
@@ -1688,15 +1919,18 @@ function featureTensor(def, raw, idx) {
 // A batch: the samples idx of src (a dataset, or anything with kind, raw and feats).
 // feature(id) gives that feature's tensor, made once. With targets: y and labels (or, for text,
 // targets: the next character at each position, -1 where it doesn't count; for several
-// outputs, ys: one array per output).
-function makeBatch(src, idx) {
+// outputs, ys: one array per output). rng: picks the hidden quarters (training), drawn only when a
+// feature needs them, so networks without them train exactly as before.
+function makeBatch(src, idx, rng) {
   const B = idx.length, memo = new Map(), raw = src.raw, feats = src.feats || featureMap(src.kind);
+  let q = null;
+  const quarters = () => q || (q = Int8Array.from(idx, (i) => (rng ? rng.int(4) : fixedQuarter(i))));
   const batch = {
-    B, idx, kind: src.kind,
+    B, idx, kind: src.kind, quarters,
     feature(id) {
       if (memo.has(id)) return memo.get(id);
       const def = feats.get(id);
-      const t = def && raw ? featureTensor(def, raw, idx) : null;
+      const t = def && raw ? featureTensor(def, raw, idx, quarters) : null;
       memo.set(id, t);
       return t;
     },
@@ -1718,7 +1952,7 @@ function makeBatch(src, idx) {
   }
   return batch;
 }
-const batchOf = (data, idx) => makeBatch(data, idx);
+const batchOf = (data, idx, rng) => makeBatch(data, idx, rng);
 
 // A batch of one text, for generating: the last T token ids of ids (no targets).
 function textBatch(data, ids) {
@@ -1727,6 +1961,152 @@ function textBatch(data, ids) {
   list.forEach((v, i) => { d[i] = v; });
   const t = new Tensor(d, [1, L]);
   return { B: 1, idx: Int32Array.of(0), kind: 'text', L, feature: (id) => (id === 'tokens' ? t : null) };
+}
+
+// ── Trying the network on one sample of the user's own ──
+// The values to type for this data: [{ key, label, cats? }] (cats: the values a text column can
+// have). null when there's nothing to type (images, text) or too much (a loader's long list).
+function tryFields(data) {
+  if (data.pending) return null;
+  if (data.kind === '1d') return [{ key: 'x', label: 'x' }];
+  if (data.kind === '2d') return [{ key: 'x1', label: 'x₁' }, { key: 'x2', label: 'x₂' }];
+  if (data.kind !== 'table' || !data.columns || (data.raw.K || 0) > MAX_TABLE_FEATURES) return null;
+  const out = new Map();
+  for (const c of data.columns) {
+    if (!out.has(c.col)) out.set(c.col, { key: c.col, label: c.col, ...(c.cat != null ? { cats: [] } : {}) });
+    if (c.cat != null) out.get(c.col).cats.push(c.cat);
+  }
+  return [...out.values()];
+}
+// Sample i in the user's units, by field key: what tryFields' fields would hold for it.
+function sampleValues(data, i) {
+  if (data.kind === '1d') return { x: data.raw.x[i] };
+  if (data.kind === '2d') return { x1: data.raw.x1[i], x2: data.raw.x2[i] };
+  const out = {};
+  for (const c of data.columns) {
+    const v = data.feats.get(c.id).f(data.raw, i);
+    if (c.cat == null) out[c.col] = v * c.sd + c.mean;
+    else if (v > 0.5) out[c.col] = c.cat;
+    else if (!(c.col in out)) out[c.col] = '';
+  }
+  return out;
+}
+// Typed values → a batch of one. A blank or unreadable number counts as the column's mean.
+function tryBatch(data, values) {
+  const num = (v) => { const n = cellNum(v); return Number.isFinite(n) ? n : 0; };
+  if (data.kind === '1d') return makeBatch({ kind: '1d', raw: { x: [num(values.x)] } }, Int32Array.of(0));
+  if (data.kind === '2d') return makeBatch({ kind: '2d', raw: { x1: [num(values.x1)], x2: [num(values.x2)] } }, Int32Array.of(0));
+  const x = encodeRow(data, values);
+  if (data.raw.vec) return makeBatch({ kind: 'table', raw: { vec: x, K: data.raw.K }, feats: data.feats }, Int32Array.of(0));
+  return rowsBatch(data, [x]);
+}
+// A picture (values 0–1, H×W, any size) → a batch of one. An input that only feeds Resize nodes
+// gets the picture as it is; any other one gets it already resized to the dataset's size.
+function imageBatch(data, net, pic, fit = 'fit') {
+  const big = new Tensor(Float64Array.from(pic.data), [1, pic.H, pic.W]), H = data.raw.H, W = data.raw.W;
+  const small = resizeMap(big, H, W, fit);
+  const batch = makeBatch({ kind: 'image', raw: { img: small.data, H, W, scale: 1 }, feats: data.feats }, Int32Array.of(0));
+  batch.single = true;
+  batch.input = (id, feature) => (feature === 'image' && net.anySize.has(id) ? big : batch.feature(feature));
+  return batch;
+}
+// What a run predicts for sample i, in the user's units: { probs, best } (classes) or
+// { values: [{ name, value }] } (numbers). null without a working output.
+function readPrediction(net, data, res, i = 0) {
+  if (net.outputLoss === 'mse' && res.preds) {
+    const outs = data.outputs || [{ name: data.target || 'y', mean: data.yScale ? data.yScale.mean : 0, sd: data.yScale ? data.yScale.sd : 1 }];
+    return { values: res.preds.map((t, k) => ({ name: outs[k].name, value: at(t, i) * outs[k].sd + outs[k].mean })) };
+  }
+  let probs = null;
+  if (net.outputLoss === 'bce' && res.logits) { const p = sigmoidN(at(res.logits[0], i)); probs = [1 - p, p]; } else if (net.outputLoss === 'softmax' && res.probs) probs = Array.from(res.probs[i]);
+  return probs ? { probs, best: probs.indexOf(Math.max(...probs)) } : null;
+}
+
+// ── A latent space in 3-D (PCA) ──
+// The samples a latent space is drawn from: up to n of the data's own, test ones first. For text a
+// point is a position in a window, so fewer windows make n points.
+function latentBatch(data, n = 400) {
+  if (data.kind === 'text') return batchOf(data, data.test.slice(0, Math.max(1, Math.min(data.test.length, Math.floor(n / data.T)))));
+  const te = data.test.slice(0, n), tr = data.train.slice(0, n - te.length), idx = new Int32Array(te.length + tr.length);
+  idx.set(te, 0); idx.set(tr, te.length);
+  return Object.assign(batchOf(data, idx), { nTest: te.length });
+}
+// The values of the nodes ids for each point, side by side: { n, d, X (n × d), full }. A number
+// adds one column, a map all its cells, a sequence its features (a point per position). Past
+// MAX_LATENT columns every k-th one is used. null when they don't fit together or have no values.
+const MAX_LATENT = 2048;
+function latentOf(net, res, ids, B) {
+  const parts = [];
+  let seq = null, full = 0;
+  for (const id of ids) {
+    const t = res.outs.get(id), inf = net.info.get(id);
+    if (!t || !inf || inf.error || inf.kind === 'tokens' || id === net.output) continue;
+    const isSeq = inf.kind === 'seq';
+    if (seq === null) seq = isSeq; else if (seq !== isSeq) return null;
+    const n = isSeq ? t.shape[0] * t.shape[1] : B, d = t.size === 1 && n > 1 ? 1 : t.size / n;
+    parts.push({ t, d, one: t.size === 1 }); full += d;
+  }
+  if (!parts.length) return null;
+  const n = seq ? parts[0].t.shape[0] * parts[0].t.shape[1] : B, step = Math.ceil(full / MAX_LATENT), d = Math.ceil(full / step), X = new Float64Array(n * d);
+  if (parts.some((p) => !p.one && p.t.size !== n * p.d)) return null;
+  for (let i = 0; i < n; i++) {
+    let c = 0, o = i * d;
+    for (const p of parts) for (let j = 0; j < p.d; j++, c++) if (c % step === 0) { const v = p.one ? p.t.data[0] : p.t.data[i * p.d + j]; X[o++] = Number.isFinite(v) ? v : 0; }
+  }
+  return { n, d, X, full };
+}
+// The first k principal components of X (n × d): { comps (k arrays of d), scores (n × k), share
+// (of the variance, each) }. Orthogonal iteration, which starts from prev's components when there
+// are any: a network in training moves a little at a time, so the picture turns with it rather
+// than jumping or flipping sign.
+function pca(X, n, d, k = 3, prev = null) {
+  const K = Math.min(k, d, Math.max(1, n - 1)), mean = new Float64Array(d), A = Float64Array.from(X);
+  for (let i = 0; i < n; i++) for (let j = 0; j < d; j++) mean[j] += X[i * d + j] / n;
+  let total = 0;
+  for (let i = 0; i < n; i++) for (let j = 0; j < d; j++) { const v = X[i * d + j] - mean[j]; A[i * d + j] = v; total += v * v; }
+  const rng = rngFrom(11), warm = !!(prev && prev.length === K && prev[0].length === d);
+  // Two extra directions make close components settle quickly.
+  const M = Math.min(d, K + 2), Q = Array.from({ length: M }, (_, c) => (warm && c < K ? Float64Array.from(prev[c]) : Float64Array.from({ length: d }, () => rng.normal())));
+  const tidy = () => {
+    for (let c = 0; c < M; c++) {
+      for (let pass = 0; pass < 2; pass++) for (let e = 0; e < c; e++) { let s = 0; for (let j = 0; j < d; j++) s += Q[c][j] * Q[e][j]; for (let j = 0; j < d; j++) Q[c][j] -= s * Q[e][j]; }
+      let s = 0;
+      for (let j = 0; j < d; j++) s += Q[c][j] ** 2;
+      s = Math.sqrt(s);
+      if (s < 1e-12) { Q[c].fill(0); continue; }
+      for (let j = 0; j < d; j++) Q[c][j] /= s;
+    }
+  };
+  tidy();
+  const score = new Float64Array(n * M);
+  const project = () => {
+    score.fill(0);
+    for (let i = 0; i < n; i++) for (let c = 0; c < M; c++) { const q = Q[c]; let s = 0; for (let j = 0, o = i * d; j < d; j++) s += A[o + j] * q[j]; score[i * M + c] = s; }
+  };
+  const lens = () => { const v = new Float64Array(M); for (let i = 0; i < n; i++) for (let c = 0; c < M; c++) v[c] += score[i * M + c] ** 2; return v; };
+  let last = null;
+  if (total > 1e-18) for (let it = 0; it < (warm ? 5 : 40); it++) {
+    project();
+    const v = lens();
+    // Enough once each component's share stands still.
+    if (last && v.every((x, c) => c >= K || Math.abs(x - last[c]) < 1e-5 * total) && it > 2) break;
+    last = v;
+    for (let c = 0; c < M; c++) { const q = Q[c]; q.fill(0); for (let i = 0; i < n; i++) { const s = score[i * M + c]; if (s) for (let j = 0, o = i * d; j < d; j++) q[j] += s * A[o + j]; } }
+    tidy();
+  }
+  project();
+  // Biggest first (a warm start can hold two in the wrong order), keeping the sign it had.
+  const v = lens(), order = Array.from({ length: M }, (_, c) => c).sort((a, b) => v[b] - v[a]).slice(0, K);
+  const comps = [], scores = new Float64Array(n * k), share = new Float64Array(k);
+  order.forEach((c, o) => {
+    let sign = 1;
+    if (warm) { let s = 0; for (let j = 0; j < d; j++) s += Q[c][j] * prev[o][j]; if (s < 0) sign = -1; }
+    comps.push(Q[c].map((x) => x * sign));
+    if (total <= 1e-18) return; // all one point: what's left is rounding
+    for (let i = 0; i < n; i++) scores[i * k + o] = score[i * M + c] * sign;
+    share[o] = v[c] / total;
+  });
+  return { comps, scores, share, k };
 }
 
 // The points where the network is drawn: a line of x for 1-D data, a res×res grid (top row
@@ -1773,8 +2153,8 @@ const EVAL_CAP = { '1d': 1000, '2d': 1000, image: 500, table: 1000, text: 96 };
 // A loop edge (loop: true, cfg.passes) closes a cycle: it carries its source's value from the
 // previous pass. An edge into a gate has cfg.port 'in' (its value) or 'if' (a condition).
 const NODE_SIZE = {
-  input: [84, 108], neuron: [84, 108], conv: [84, 128], pool: [84, 108], gpool: [84, 108], formula: [120, 108],
-  gate: [84, 112], embed: [84, 108], attention: [84, 108], dense: [84, 108], norm: [84, 108], add: [84, 108],
+  input: [84, 108], loader: [96, 108], resize: [84, 108], neuron: [84, 108], conv: [84, 128], pool: [84, 108], gpool: [84, 108], formula: [120, 108],
+  gate: [84, 112], latent: [96, 112], embed: [84, 108], attention: [84, 108], dense: [84, 108], norm: [84, 108], add: [84, 108],
   output: [96, 112], plot: [300, 230], note: [180, 72],
 };
 const nodeSize = (n) => (n.type === 'plot' || n.type === 'note' ? [n.w || NODE_SIZE[n.type][0], n.h || NODE_SIZE[n.type][1]] : NODE_SIZE[n.type] || [84, 104]);
@@ -1782,6 +2162,8 @@ const nodeSize = (n) => (n.type === 'plot' || n.type === 'note' ? [n.w || NODE_S
 const defaultCfg = (type, extra = {}) => {
   const base = {
     input: { feature: 'x' },
+    loader: { code: LOADER_EXAMPLES[0].code, files: [] },
+    resize: { size: 'input', fit: 'fit' },
     neuron: { act: 'tanh', agg: 'sum', bias: true, edgeFn: 'linear' },
     conv: { k: 3, pad: 'same', stride: 1, act: 'relu', bias: true },
     pool: { mode: 'max' },
@@ -1793,11 +2175,12 @@ const defaultCfg = (type, extra = {}) => {
     dense: { units: 32, out: 'units', act: 'linear', bias: true },
     norm: {},
     add: { mode: 'sum' },
+    latent: { weight: 1, norm: true, spread: 0 },
     output: {},
     plot: { mode: 'auto' },
     note: { text: 'Note' },
   }[type] || {};
-  return { ...base, ...extra };
+  return { ...base, ...(base.files ? { files: [] } : {}), ...extra };
 };
 
 // Initial values. fanIn: how many values the neuron adds up.
@@ -1959,6 +2342,29 @@ const EMPTY = Object.freeze(Object.create(null));
 const KIND_LABEL = { num: 'a number', map: 'a feature map', tokens: 'text', seq: 'a sequence' };
 const shapeText = (k, s) => (k === 'num' ? '1' : s ? s.join('×') : '?');
 
+// The values of each sample as one vector, scaled to length 1 (a tiny floor keeps 0 finite).
+function unitVector(xs) {
+  let s = null;
+  for (const x of xs) { const sq = mul(x, x); s = s ? add(s, sq) : sq; }
+  const len = F.sqrt(add(s, scalar(1e-8)));
+  return xs.map((x) => div(x, len));
+}
+
+// What keeps an embedding from collapsing (VICReg's variance and covariance terms): each number
+// should vary by about 1 over the batch, and no two should say the same.
+function spreadLoss(xs) {
+  const B = xs[0].size, n = xs.length;
+  const mid = xs.map((x) => sub(x, mul(sumAll(x), scalar(1 / B))));
+  let loss = null;
+  const plus = (t) => { loss = loss ? add(loss, t) : t; };
+  for (const m of mid) plus(F.relu(sub(scalar(1), F.sqrt(add(mul(sumAll(mul(m, m)), scalar(1 / (B - 1))), scalar(1e-4))))));
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    const cov = mul(sumAll(mul(mid[i], mid[j])), scalar(1 / (B - 1)));
+    plus(mul(mul(cov, cov), scalar(2 / n)));
+  }
+  return loss;
+}
+
 // Checks the graph against the data, gives every node and edge its parameters, and returns
 // the network: { order, groups, info, params, output, outputLoss, formulas, ins, delayed, run }.
 // info per node: { kind: 'num' | 'map' | 'tokens' | 'seq', shape (null, [H, W], [T] or [T, D]),
@@ -1980,6 +2386,7 @@ function compile(graph, data, rng) {
   const specTags = (specs) => Object.fromEntries(specs.map((s) => [s.key, s.tag]));
   const kindOf = (e) => info.get(e.from).kind, shapeOf = (e) => info.get(e.from).shape;
   let output = null;
+  const latents = [], followers = [];
 
   const compileNode = (id, inc, grp) => {
     const n = byId.get(id), inf = info.get(id), c = n.cfg || (n.cfg = defaultCfg(n.type));
@@ -2006,7 +2413,7 @@ function compile(graph, data, rng) {
       return true;
     };
     try {
-      if (n.type !== 'input' && inc.some((e) => info.get(e.from).error)) return fail('An input has a problem');
+      if (n.type !== 'input' && n.type !== 'loader' && inc.some((e) => info.get(e.from).error)) return fail('An input has a problem');
       switch (n.type) {
         case 'input': {
           const f = data.feats.get(c.feature);
@@ -2017,7 +2424,26 @@ function compile(graph, data, rng) {
                 : c.feature ? `This dataset has no input “${String(c.feature).slice(0, 40)}”` : 'Pick a feature');
           }
           inf.kind = f.type;
-          inf.shape = f.type === 'map' ? [data.raw.H, data.raw.W] : f.type === 'tokens' ? [data.T] : null;
+          inf.shape = f.quarters ? [2, 2] : f.type === 'map' ? [data.raw.H, data.raw.W] : f.type === 'tokens' ? [data.T] : null;
+          return;
+        }
+        case 'loader': {
+          if (data.problem !== 'code') return fail(`The network reads other data now (${data.label || data.problem}). Pick Code under Data to use this loader`);
+          if (data.pending) return fail(data.note || 'Running its code…');
+          if (data.loaderNode && data.loaderNode !== id) return fail('Another Data loader gives this network its data: one is used at a time');
+          const f = data.feats.get(data.loader);
+          inf.kind = f.type;
+          inf.shape = f.vector ? [1, f.K] : f.type === 'map' ? [data.raw.H, data.raw.W] : null;
+          return;
+        }
+        case 'resize': {
+          if (inc.length !== 1) return fail(inc.length ? 'Resize takes one image or map' : 'Connect an image or a feature map');
+          if (kinds[0] !== 'map') return fail('Resize reads an image or a feature map');
+          const side = Number(c.size);
+          if (Number.isInteger(side) && side >= 1) inf.shape = [Math.min(side, MAX_IMAGE_SIDE), Math.min(side, MAX_IMAGE_SIDE)];
+          else if (data.kind === 'image') inf.shape = [data.raw.H, data.raw.W];
+          else return fail('“Input size” is the size of the images in an image dataset. Pick a size');
+          inf.kind = 'map';
           return;
         }
         case 'neuron': {
@@ -2034,6 +2460,7 @@ function compile(graph, data, rng) {
           });
           addParams(n, nodeSpecs(n, { formula }));
           if (formula) formulas.set(id, formula);
+          if (c.follow) followers.push(id);
           return;
         }
         case 'conv': {
@@ -2049,6 +2476,7 @@ function compile(graph, data, rng) {
           let formula = null;
           if (c.act === 'formula') { formula = parseFormula(c.expr || 'z', ['z', 'x']); formulas.set(id, formula); }
           addParams(n, nodeSpecs(n, { formula }));
+          if (c.follow) followers.push(id);
           return;
         }
         case 'pool': case 'gpool': {
@@ -2126,9 +2554,23 @@ function compile(graph, data, rng) {
           sameAs(inc.map((_, i) => i), 'inputs');
           return;
         }
+        case 'latent': {
+          // Predictions in the top port, their targets in the bottom one, paired in order.
+          const preds = [], tgts = [];
+          inc.forEach((e, i) => ((e.cfg || {}).port === 'if' ? tgts : preds).push(i));
+          if (!preds.length || !tgts.length) return fail('Connect predictions to the top port and what they should match to the bottom one');
+          if (preds.length !== tgts.length) return fail(`${preds.length} prediction${preds.length === 1 ? '' : 's'} but ${tgts.length} target${tgts.length === 1 ? '' : 's'}: they pair up in order`);
+          if (kinds.some((k) => k !== 'num')) return fail('It compares numbers. Pool feature maps first');
+          if (inf.inLoop) return fail("A latent loss can't be inside a loop");
+          for (const e of inc) addParams(e, []);
+          inf.loss = 'latent';
+          latents.push(id);
+          return;
+        }
         case 'output': {
           if (output) return fail('Only one output node is used');
           if (!inc.length) return fail('Connect what the network predicts');
+          if (data.task === 'none') return fail('The Data loader gives no y, so there is nothing to predict. Return { x, y }, or train with a Latent loss');
           if (data.task === 'text') {
             if (inc.length !== 1 || kinds[0] !== 'seq') return fail('Connect the last layer: a Dense layer with one value per character');
             if (shapes[0][1] !== data.vocab.length) return fail(`The last layer gives ${shapes[0][1]} values per position; the text has ${data.vocab.length} characters. Set its size to “Vocabulary”`);
@@ -2167,7 +2609,47 @@ function compile(graph, data, rng) {
   });
 
   const order = groups.flatMap((g) => g.nodes);
+  // Neurons that follow another (cfg.follow): their parameters, and their edges' in order, are an
+  // exponential moving average of the other's (cfg.ema per step; 0 copies it), not trained. A JEPA's
+  // target encoder follows its context encoder like this.
+  const follows = [], followed = new Set();
+  for (const id of followers) {
+    const n = byId.get(id), c = n.cfg, s = byId.get(c.follow), inf = info.get(id);
+    if (inf.error) continue;
+    const mine = ins.get(id), theirs = s ? ins.get(s.id) : [];
+    const pairs = [];
+    const pair = (a, b) => {
+      for (const [k, rec] of Object.entries(a.params || {})) {
+        const src = (b.params || {})[k];
+        if (!src || !src.data || !rec.data || src.data.length !== rec.data.length) return false;
+        pairs.push([rec, src]);
+      }
+      return Object.keys(a.params || {}).length === Object.keys(b.params || {}).length;
+    };
+    const why = !s ? 'It follows a node that is gone'
+      : s.id === id ? "It can't follow itself"
+        : s.type !== n.type ? `It can only follow a ${n.type === 'conv' ? 'conv neuron' : 'neuron'}`
+          : s.cfg.follow ? 'The node it follows follows another one itself'
+            : info.get(s.id).error ? 'The node it follows has a problem'
+              : (s.cfg.act !== c.act || (s.cfg.agg || 'sum') !== (c.agg || 'sum') || (s.cfg.bias !== false) !== (c.bias !== false)
+                || (n.type === 'conv' && ['k', 'pad', 'stride'].some((k) => String(s.cfg[k]) !== String(c[k])))) ? `Give it the same settings as the node it follows (activation, ${n.type === 'conv' ? 'kernel, padding, stride' : 'sum'} and bias)`
+                : mine.length !== theirs.length || mine.some((e, i) => (e.fn || 'linear') !== (theirs[i].fn || 'linear')) ? `It has ${mine.length} input${mine.length === 1 ? '' : 's'}, the node it follows ${theirs.length}: they pair up in order, with the same edge functions`
+                  : !pair(n, s) || mine.some((e, i) => !pair(e, theirs[i])) ? "Its inputs' sizes differ from the node it follows"
+                    : '';
+    if (why) { inf.error = why; continue; }
+    for (const [rec, src] of pairs) rec.data.set(src.data);
+    follows.push({ id, pairs, m: Math.max(0, Math.min(0.9999, Number.isFinite(Number(c.ema)) ? Number(c.ema) : 0.99)) });
+    followed.add(id);
+    for (const e of mine) followed.add(e.id);
+  }
+  if (followers.length) for (const id of order) {
+    const inf = info.get(id);
+    if (!inf.error && ins.get(id).some((e) => info.get(e.from).error)) inf.error = 'An input has a problem';
+  }
+  if (output && info.get(output).error) output = null;
+  for (let i = latents.length - 1; i >= 0; i--) if (info.get(latents[i]).error) latents.splice(i, 1);
   const params = order.flatMap((id) => nodeParams.get(id) || []);
+  for (const p of params) if (followed.has(p.owner)) { p.t.rg = false; p.follows = true; }
   const own = new Map();
   for (const p of params) { let o = own.get(p.owner); if (!o) own.set(p.owner, (o = Object.create(null))); o[p.key] = p.t; }
   const prefixed = new Map();
@@ -2200,7 +2682,9 @@ function compile(graph, data, rng) {
   const evalNode = (id, xs, batch, res, opts) => {
     const n = byId.get(id), inf = info.get(id), c = n.cfg, inc = ins.get(id);
     switch (n.type) {
-      case 'input': return batch.feature(c.feature);
+      case 'input': return batch.input ? batch.input(id, c.feature) : batch.feature(c.feature);
+      case 'loader': return batch.input ? batch.input(id, data.loader) : batch.feature(data.loader);
+      case 'resize': return resizeMap(xs[0], inf.shape[0], inf.shape[1], c.fit);
       case 'neuron': {
         const a = ACT[c.act] || ACT.linear, me = P(id);
         let z = PLAIN_SUMS && plainSum(id, c, inc) ? weightedSum(xs, inc.map((e) => P(e.id).w)) : null;
@@ -2260,6 +2744,24 @@ function compile(graph, data, rng) {
       }
       case 'norm': { const me = P(id); return layerNorm(xs[0], me.g, me.b); }
       case 'add': return aggregate(xs, c.mode);
+      case 'latent': {
+        // How far each prediction is from its target, per sample. Targets get no gradient: the
+        // network learns to predict them, not to move them (with normalizing, 2 − 2·cos per pair set).
+        const pr = [], tg = [];
+        inc.forEach((e, i) => ((e.cfg || {}).port === 'if' ? tg : pr).push(xs[i]));
+        let ps = pr, ts = tg.map((t) => new Tensor(t.data, t.shape));
+        if (c.norm !== false) { ps = unitVector(ps); ts = unitVector(ts); }
+        let d = null;
+        for (let i = 0; i < ps.length; i++) { const diff = sub(ps[i], ts[i]), sq = mul(diff, diff); d = d ? add(d, sq) : sq; }
+        if (opts.loss) {
+          const w = Number.isFinite(Number(c.weight)) ? Number(c.weight) : 1, sp = Number(c.spread) || 0;
+          const miss = mul(sumAll(d), scalar(1 / batch.B));
+          const term = mul(sp > 0 && batch.B > 1 ? add(miss, mul(spreadLoss(pr), scalar(sp))) : miss, scalar(w));
+          res.latent = res.latent ? add(res.latent, term) : term;
+          res.latentMiss = (res.latentMiss || 0) + miss.data[0];
+        }
+        return d;
+      }
       case 'output': {
         if (id !== output) return null;
         // Several outputs (an app's model): the loss counts them all (weighted, for an agent);
@@ -2337,11 +2839,27 @@ function compile(graph, data, rng) {
         if (cost > 0 && opts.loss) { const term = mul(sumAll(used), scalar(cost / used.size)); extra = extra ? add(extra, term) : term; }
       }
     }
+    if (res.latent) { res.loss = res.loss ? add(res.loss, res.latent) : res.latent; }
     if (res.loss && extra) res.loss = add(res.loss, extra);
     return res;
   };
 
-  return { order, groups, info, params, output, outputLoss: output ? info.get(output).loss : null, formulas, ins, delayed, run };
+  // What training follows the steps with: moving the followers' parameters toward their sources.
+  const afterStep = () => {
+    for (const f of follows) for (const [rec, src] of f.pairs) {
+      const a = rec.data, b = src.data, m = f.m;
+      for (let i = 0; i < a.length; i++) a[i] = m * a[i] + (1 - m) * b[i];
+    }
+  };
+
+  // The inputs that only feed Resize nodes: they take a picture of any size (imageBatch).
+  const anySize = new Set(ids.filter((id) => {
+    if (!['input', 'loader'].includes(byId.get(id).type)) return false;
+    const to = ids.filter((t) => ins.get(t).some((e) => e.from === id));
+    return to.length > 0 && to.every((t) => byId.get(t).type === 'resize');
+  }));
+
+  return { order, groups, info, params, anySize, output, outputLoss: output ? info.get(output).loss : null, latents, follows, afterStep, trainable: !!output || latents.length > 0, formulas, ins, delayed, run };
 }
 
 function aggregate(terms, agg) {
@@ -2355,9 +2873,9 @@ function aggregate(terms, agg) {
 
 // Accuracy and loss of a batch, without a tape.
 function measure(net, batch) {
-  if (!batch.B) return { loss: NaN, acc: NaN };
+  if (!batch.B) return { loss: NaN, acc: NaN, latent: NaN };
   const res = net.run(batch, { loss: true });
-  if (!res.loss) return { loss: NaN, acc: NaN };
+  if (!res.loss) return { loss: NaN, acc: NaN, latent: NaN };
   let acc = NaN;
   if (net.outputLoss === 'bce') {
     const p = res.outs.get(net.output);
@@ -2375,7 +2893,7 @@ function measure(net, batch) {
     for (let r = 0; r < tg.length; r++) { if (tg[r] < 0) continue; n++; if (best[r] === tg[r]) ok++; }
     acc = n ? ok / n : NaN;
   }
-  return { loss: res.loss.data[0], acc };
+  return { loss: res.loss.data[0], acc, latent: res.latentMiss != null ? res.latentMiss : NaN };
 }
 
 // Text from a trained network: start from prompt ids, append `length` sampled characters.
@@ -2437,15 +2955,15 @@ class Trainer {
   // One step on a minibatch of data's training samples. Returns its loss (NaN when the network
   // diverged), or null when there's nothing to train.
   step(net, data, cfg = DEFAULT_TRAIN) {
-    if (!net.output || !data.train.length) return null;
+    if (!(net.output || (net.latents && net.latents.length)) || !data.train.length) return null;
     const size = Math.max(1, Math.min(clampInt(cfg.batch, 1, 1000, 16), data.train.length));
-    return this.stepBatch(net, batchOf(data, this.nextIdx(data, size)), cfg);
+    return this.stepBatch(net, batchOf(data, this.nextIdx(data, size), this.rng), cfg);
   }
 
   // One step on a batch made elsewhere (makeBatch, or an app's: { B, feature(id), y | ys, ws?,
   // labels? }).
   stepBatch(net, batch, cfg = DEFAULT_TRAIN) {
-    if (!net.output || !batch.B) return null;
+    if (!(net.output || (net.latents && net.latents.length)) || !batch.B) return null;
     const size = batch.B;
     const live = net.params.filter((p) => p.t.rg);
     for (const p of live) p.t.grad = null;
@@ -2485,6 +3003,7 @@ class Trainer {
         }
       }
     }
+    if (net.afterStep) net.afterStep();
     this.steps++;
     this.seen += size;
     return loss;
@@ -2492,7 +3011,7 @@ class Trainer {
 
   // Loss and accuracy on the whole training and test sets; kept in history.
   evaluate(net, data) {
-    if (!net.output) return null;
+    if (!(net.output || (net.latents && net.latents.length))) return null;
     if (!data._trainBatch) {
       const cap = EVAL_CAP[data.kind] || 1000;
       data._trainBatch = batchOf(data, data.train.slice(0, cap));
@@ -2500,6 +3019,7 @@ class Trainer {
     }
     const tr = measure(net, data._trainBatch), te = measure(net, data._testBatch);
     const point = { step: this.steps, epoch: data.train.length ? this.seen / data.train.length : 0, train: tr.loss, test: te.loss, trainAcc: tr.acc, testAcc: te.acc };
+    if (net.latents && net.latents.length) { point.trainLatent = tr.latent; point.testLatent = te.latent; }
     const last = this.history[this.history.length - 1];
     if (!last || last.step !== point.step) this.history.push(point);
     if (this.history.length > 600) this.history = this.history.filter((_, i) => i % 2 === 0);
@@ -2787,7 +3307,7 @@ function idxImages(trainX, trainY, testX, testY, classNames) {
 }
 
 // ── Saving ──────────────────────────────────────────────────────────────────────────────────
-const LIMITS = { nodes: 400, edges: 3000, paramSize: 65536, paramDim: 4096, text: 2000 };
+const LIMITS = { nodes: 400, edges: 3000, paramSize: 65536, paramDim: 4096, text: 2000, code: 20000, files: 8 };
 const ID_RE = /^[ne][0-9]{1,6}$/;
 const round = (v) => (Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : 0);
 
@@ -2828,6 +3348,15 @@ function readGraph(json) {
       else out[k] = str(c[k], d[k]);
     }
     for (const k of ['label', 'expr', 'text']) if (typeof c[k] === 'string') out[k] = str(c[k]);
+    if (type === 'loader') {
+      if (typeof c.code === 'string') out.code = c.code.slice(0, LIMITS.code);
+      out.files = (Array.isArray(c.files) ? c.files : []).filter((f) => typeof f === 'string' && f.startsWith('/')).map((f) => f.slice(0, 1000)).slice(0, LIMITS.files);
+    }
+    if (type === 'plot') for (const k of ['yaw', 'pitch']) if (typeof c[k] === 'number' && Number.isFinite(c[k])) out[k] = Math.max(-100, Math.min(100, c[k]));
+    if ((type === 'neuron' || type === 'conv') && typeof c.follow === 'string' && ID_RE.test(c.follow) && c.follow[0] === 'n') {
+      out.follow = c.follow;
+      out.ema = Math.max(0, Math.min(0.9999, num(c.ema, 0.99)));
+    }
     return out;
   };
   const ids = new Set();
@@ -2884,7 +3413,7 @@ function canConnect(graph, from, to) {
   const s = graph.nodes.find((n) => n.id === from), t = graph.nodes.find((n) => n.id === to);
   if (!s || !t) return 'Nothing to connect';
   if (s.type === 'plot' || s.type === 'note') return `A ${s.type === 'plot' ? 'graph' : 'note'} has no output`;
-  if (t.type === 'input') return 'Inputs come from the dataset; nothing connects into them';
+  if (t.type === 'input' || t.type === 'loader') return `${t.type === 'input' ? 'Inputs come' : 'A Data loader comes'} from the dataset; nothing connects into ${t.type === 'input' ? 'them' : 'it'}`;
   if (t.type === 'note') return 'Notes take no connections';
   if (s.type === 'output' && t.type !== 'plot') return 'The output only feeds graphs';
   if (from === to && ['embed', 'output'].includes(t.type)) return "This node can't feed itself";
@@ -2909,6 +3438,48 @@ function builder() {
   };
   return b;
 }
+// The JEPA examples. Two encoders of the same shape: `maps` conv filters, pooled, into `dim` numbers. The
+// context one sees the image with a quarter hidden; a predictor of `hidden` neurons guesses what the target
+// one, its moving average, makes of the whole image. A linear probe per class reads the target's numbers.
+// The sizes and settings were picked with testing/scripts/sweep-nn-jepa.mjs, over several seeds and against
+// an encoder that stays random.
+function jepaNetwork(b, o) {
+  const { X } = o, yC = 420, yT = yC + o.down;
+  const rows = (n, y, h) => Array.from({ length: n }, (_, j) => y + (j - (n - 1) / 2) * h);
+  const encoder = (input, y, name, twin) => {
+    const as = (cfg, k) => (twin ? { ...cfg, follow: twin[k], ema: o.ema } : cfg);
+    const own = [], ys = rows(o.maps, y, 138);
+    const convs = ys.map((r, j) => { const id = b.node('conv', X[1], r, as({ act: o.filter }, j)); own.push(id); b.edge(input, id); return id; });
+    const pools = convs.map((c, j) => { const id = b.node(o.pool, X[2], ys[j] + 10, { mode: 'max' }); b.edge(c, id); return id; });
+    const out = rows(o.dim, y, o.pitch).map((r, j) => { const id = b.node('neuron', X[3], r, as({ act: o.act, label: `${name} ${j + 1}` }, o.maps + j)); own.push(id); return id; });
+    b.dense(pools, out);
+    return { own, out };
+  };
+  const reach = ((o.dim - 1) / 2) * o.pitch; // from the middle of the embedding to its last neuron
+  const seen = b.node('input', X[0], yC, { feature: 'masked', label: 'seen part' });
+  const where = b.node('input', X[3], yC + reach + 143, { feature: 'hidden', label: 'which part' });
+  const whole = b.node('input', X[0], yT, { feature: 'image', label: o.whole });
+  const ctx = encoder(seen, yC, 'context');
+  const tgt = encoder(whole, yT, 'target', ctx.own);
+  // More than eight predictor neurons stand in two columns, so the canvas stays readable.
+  const two = o.hidden > 8, py = rows(o.hidden, yC, two ? 66 : 124);
+  const pred = py.map((y, j) => b.node('neuron', X[4] + (two && j % 2 ? 104 : 0), y, { act: 'tanh', label: 'predictor' }));
+  const guess = rows(o.dim, yC, o.pitch).map((y, j) => b.node('neuron', X[5], y, { act: 'linear', label: `guess ${j + 1}` }));
+  const loss = b.node('latent', X[6], yC + o.down / 2 - 10, { norm: false, spread: 1, label: 'JEPA loss' });
+  const probe = rows(o.probes.length, yT, o.probePitch).map((y, j) => b.node('neuron', X[5], y, { act: 'linear', label: o.probes[j] }));
+  const out = b.node('output', X[6], yT);
+  b.dense([...ctx.out, where], pred);
+  b.dense(pred, guess);
+  guess.forEach((id) => b.edge(id, loss));
+  tgt.out.forEach((id) => b.edge(id, loss, 'linear', { port: 'if' }));
+  b.dense(tgt.out, probe);
+  b.dense(probe, [out]);
+  b.edge(out, b.node('plot', X[7], yT - 60, {}, { w: 300, h: 250 }));
+  b.node('plot', X[7], yC + 330, { mode: 'loss' }, { w: 300, h: 230 });
+  b.node('note', X[7], yC - 330, { text: o.about }, { w: 300, h: 220 });
+  b.node('note', X[7], yC + 40, { text: o.compare }, { w: 300, h: 200 });
+}
+
 const COL = (i) => 40 + i * 190, ROW = (j, n = 1, h = 130) => 220 + (j - (n - 1) / 2) * h;
 
 const TEMPLATES = [
@@ -3086,6 +3657,32 @@ const TEMPLATES = [
     },
   },
   {
+    id: 'jepa', name: 'JEPA · learn digits without labels', summary: 'A joint-embedding predictive architecture: from a digit with a quarter hidden, predict the embedding of the whole digit. No label reaches the encoder; a probe shows what it learned.',
+    data: { problem: 'image', dataset: 'digits', noise: 0.1, n: 600 }, train: { optimizer: 'adam', lr: 0.01, batch: 32, speed: 1 },
+    build(b) {
+      jepaNetwork(b, {
+        maps: 6, filter: 'relu', pool: 'gpool', dim: 4, act: 'tanh', hidden: 6, ema: 0.95, probes: [0, 1, 2, 3, 4].map((d) => `probe ${d}`), whole: 'whole digit',
+        X: [40, 250, 370, 500, 700, 850, 1010, 1190], down: 860, pitch: 138, probePitch: 124,
+        about: 'Top: the context encoder sees a digit with a quarter hidden. The predictor, told which quarter, guesses what the target encoder (below) makes of the whole digit.\n\nThe target encoder is a moving average of the context encoder and gets no gradient. The loss also asks the guesses to vary, or both encoders could agree on saying nothing.',
+        compare: 'The probe learns to read the digit from the target’s 4 numbers. It uses labels but can’t change the encoder, so its accuracy shows what was learned without them.\n\nTo compare: set the JEPA loss’s weight to 0 and press Reset. The encoder then stays random.',
+      });
+    },
+  },
+  {
+    id: 'jepa-fashion', name: 'JEPA · Fashion-MNIST', summary: 'The same idea on 6,000 clothing photos, shrunk to 14×14: four filters and eight numbers per photo, learned without labels, then read by a probe for ten kinds of clothes.',
+    data: { problem: 'image', dataset: 'fashion', size: 'half', n: 6000 }, train: { optimizer: 'adam', lr: 0.01, batch: 32, speed: 1 },
+    build(b) {
+      jepaNetwork(b, {
+        // 2×2 pooling, not global: a garment is told by where its parts are. A linear embedding: tanh
+        // squeezes the numbers to about ±1, which loses detail that ten classes need.
+        maps: 4, filter: 'tanh', pool: 'pool', dim: 8, act: 'linear', hidden: 12, ema: 0.99, probes: REMOTE.fashion.classNames, whole: 'whole photo',
+        X: [40, 230, 350, 580, 780, 1010, 1180, 1370], down: 1080, pitch: 114, probePitch: 110,
+        about: 'Top: the context encoder sees a photo with a quarter hidden. The predictor, told which quarter, guesses the 8 numbers the target encoder (below) makes of the whole photo.\n\nThe target encoder is a moving average of the context encoder and gets no gradient. The loss also asks the guesses to vary, so the two can’t agree on saying nothing.',
+        compare: 'The probe reads the kind of clothing from the target’s 8 numbers and can’t change the encoder. Expect about 69% after 1,500 steps; guessing gives 10%.\n\nWith the JEPA loss’s weight at 0 (then Reset) the encoder stays random: about 62%. Trained on the labels, one this size gets about 82%.',
+      });
+    },
+  },
+  {
     id: 'loop-neuron', name: 'Loop · one neuron, two passes', summary: 'A neuron fed its own output: h = tanh(w·x + u·h + b), run twice. One pass can only draw an S; the second bends it into a V.',
     data: { problem: 'regression', dataset: 'abs', noise: 0.05 }, train: { optimizer: 'adam', lr: 0.03, batch: 16 },
     build(b) {
@@ -3204,6 +3801,22 @@ const TEMPLATES = [
       b.edge(o, p);
     },
   },
+  {
+    id: 'loader-rings', name: 'Your own data · two linked rings', summary: 'A Data loader node holds a Dataset class in JavaScript (double-click it): points on two linked rings. In the 3-D graphs, watch two layers of neurons pull the rings apart. Drag a graph to turn it.',
+    data: { problem: 'code', dataset: 'loader' }, train: { optimizer: 'adam', lr: 0.01, batch: 32 },
+    build(b) {
+      const x = b.node('loader', COL(0) - 10, ROW(0));
+      const h1 = [0, 1, 2, 3, 4, 5].map((j) => b.node('neuron', COL(1), ROW(j, 6, 122), { act: 'tanh' }));
+      const h2 = [0, 1, 2].map((j) => b.node('neuron', COL(2), ROW(j, 3), { act: 'tanh' }));
+      const y = b.node('neuron', COL(3), ROW(0), { act: 'linear', label: 'standing?' });
+      const o = b.node('output', COL(4) - 30, ROW(0));
+      b.dense([x], h1); b.dense(h1, h2); b.dense(h2, [y]); b.edge(y, o);
+      const p = b.node('plot', COL(5) - 20, ROW(0) - 310, { mode: 'pca', label: 'The data in 3-D' }, { w: 340, h: 300 });
+      b.edge(x, p);
+      const q = b.node('plot', COL(5) - 20, ROW(0) + 10, { mode: 'pca', label: 'The last hidden layer in 3-D' }, { w: 340, h: 300 });
+      b.dense(h2, [q]);
+    },
+  },
 ];
 
 // A template's graph (fresh ids, no parameters yet: compile() creates them).
@@ -3219,12 +3832,16 @@ function buildTemplate(id) {
 function defaultInputs(data) {
   if (data.kind === '1d') return ['x'];
   if (data.kind === '2d') return ['x1', 'x2'];
-  return data.features.slice(0, 8);
+  return data.features.filter((f) => !(data.feats && data.feats.get(f) && data.feats.get(f).extra)).slice(0, 8);
 }
 
 // An empty network for the data: its inputs and an output.
 function blankGraph(data) {
   const b = builder();
+  if (data === 'code' || data.problem === 'code') {
+    b.node('loader', COL(0), ROW(0)); b.node('output', COL(3), ROW(0));
+    return { nodes: b.nodes, edges: b.edges };
+  }
   const feats = defaultInputs(typeof data === 'string' ? { kind: (PROBLEM[data] || PROBLEMS[0]).kind, features: FEATURES.filter((f) => f.kind === (PROBLEM[data] || PROBLEMS[0]).kind).map((f) => f.id) } : data);
   feats.forEach((f, j) => b.node('input', COL(0), ROW(j, feats.length, feats.length > 5 ? 108 : 130), { feature: f }));
   b.node('output', COL(3), ROW(0));
@@ -3235,9 +3852,10 @@ function blankGraph(data) {
 Object.assign(exports, {
   rngFrom, Tensor, tensor, scalar, record, backward, add, sub, mul, div, pow, max2, min2, neg, F,
   sumAll, rowReduce, weightedSum, usePlainSums, dotMap, conv2d, pool2, spline, splineKnots, mse, bceLogits, softmaxCE, softmaxProbs,
+  resizeMap, FITS, LOADER_EXAMPLES, LOADER_VECTOR, loaderNode, tryFields, sampleValues, tryBatch, imageBatch, readPrediction, latentBatch, latentOf, pca,
   hardStep, linearLast, layerNorm, attend, embedTokens, sinusoid, softmaxLast, seqCE,
   parseFormula, evalFormula, FORMULA_FNS, FORMULA_INPUTS, ACTIVATIONS, ACT, activate, EDGE_FNS, EDGE_FN, edgeApply,
-  AGGREGATES, NODE_TYPES, COMPUTE, edgeRole, MAX_PASSES, DEFAULT_PASSES, PROBLEMS, PROBLEM, DATASETS, REMOTE, FEATURES, FEATURE, DOMAIN, IMG, CONTEXTS,
+  AGGREGATES, NODE_TYPES, COMPUTE, TWO_PORTS, unitVector, fixedQuarter, edgeRole, MAX_PASSES, DEFAULT_PASSES, PROBLEMS, PROBLEM, DATASETS, REMOTE, FEATURES, FEATURE, DOMAIN, IMG, CONTEXTS,
   makeData, makeBatch, batchOf, textBatch, vizBatch, plotRows, encodeText, decodeText, showChar, EVAL_CAP,
   parseCSV, parseDelimited, parseJSONTable, tableFromRows, makeTales, parseXlsxSheet, xlsxSharedStrings, zipEntries, zipRead, parseNPY, parseIDX, tableFromNpz, imagesFromNpz, idxImages,
   NODE_SIZE, nodeSize, defaultCfg, compile, loopGroups, measure, generate, ensureParams, mseMulti,

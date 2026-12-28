@@ -1152,7 +1152,7 @@
     "path": "/etc/settings/21-architecture.js",
     "file": "/etc/settings/21-architecture.js",
     "force_reload": true,
-    "sha256": "06f0bb3a6a21e09404908fc82a1bcd66a479760f2b4b3757a9ecda54035dfa5a",
+    "sha256": "409cf7795cd3b1f2b815473683ec6f6b6e079647a5e2b2d18acd04028aeb1d3d",
     "when": "background"
   },
   {

@@ -27,8 +27,8 @@ export type AclEntry = {
 
 export type NamespaceOpts = {
     pid: number
-    id: string        // app id, e.g. 'model-builder' (a window's id is its command name)
-    appDir?: string   // e.g. '/opt/apps/model-builder'
+    id: string        // app id, e.g. 'vector-store' (a window's id is its command name)
+    appDir?: string   // e.g. '/opt/apps/vector-store'
     extraAcl?: AclEntry[]
 }
 
@@ -36,8 +36,8 @@ export const APP_DATA_ROOT = '/home/user1/.local/share'
 export const APP_TMP_ROOT = '/tmp'
 
 // TrainBoard's shared cross-app metrics log: any app writes {run,step,metric,value}
-// rows to log.jsonl there so TrainBoard can chart them (nn-ide, model-builder,
-// snake-lstm, robot-sim). Every app may read and
+// rows to log.jsonl there so TrainBoard can chart them (nn-ide, snake-lstm,
+// robot-sim). Every app may read and
 // write it — the one deliberate exception to "own data dir only".
 export const SHARED_APP_DATA: readonly string[] = Object.freeze([`${APP_DATA_ROOT}/trainboard`])
 
