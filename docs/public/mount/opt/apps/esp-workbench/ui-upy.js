@@ -6,6 +6,9 @@
 //     board (SHA-256 on both sides); Upload sends the selected file; Run runs it on the board
 //     without saving it there and streams what it prints; Stop sends Ctrl-C. Files can be renamed
 //     and deleted (buttons, right-click, F2 / Delete); the board's copies are left alone.
+//     A click shows the file in the pane beside the list (CodeEdit: a textarea over the
+//     highlighted text), where it can be edited; ⌘S saves, and unsaved edits are saved before
+//     Run, Upload, Sync and Compare, and when the window closes. A double click opens Notepad.
 //   - Examples: the programs in examples/ (index.json lists them; examples.js reads it). Each
 //     offers settings (pins, Wi-Fi name…) that rewrite single lines of its code, and can be run
 //     on the board, added to the project, or saved as the board's main.py. Settings are kept in
@@ -21,6 +24,8 @@ const { useState, useEffect, useRef, useMemo } = React;
 
 const MAX_FILE = 1 << 20; // per upload
 const MAX_LOCAL = 500;
+const SHOW_MAX = 512 * 1024; // the pane beside the project list shows files up to this size
+const HIGHLIGHT_MAX = 200 * 1024; // and highlights them up to this size
 const STARTER = `# main.py runs every time the board starts (after boot.py).
 # Run sends this file to the board and runs it once; Sync saves it there.
 import time
@@ -59,6 +64,60 @@ const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) || '/' : 
 const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
 const hexOf = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 
+// A code editor without a library: a textarea whose text is transparent, over the same text
+// highlighted (both with the same font, padding and no wrapping), and line numbers. The
+// highlighted copy and the numbers follow the textarea's scrolling. Edits go through the
+// document's insertText command, so ⌘Z undoes Tab and Enter too.
+function CodeEdit({ value, onChange, onSave, highlight, label }) {
+  const ta = useRef(null), hl = useRef(null), gut = useRef(null);
+  const lines = useMemo(() => (highlight && value.length <= HIGHLIGHT_MAX ? highlight(value)
+    : value.split('\n').map((l) => (l ? [['', l]] : []))), [value, highlight]);
+  const follow = () => {
+    const t = ta.current;
+    if (!t) return;
+    if (hl.current) hl.current.style.transform = `translate(${-t.scrollLeft}px, ${-t.scrollTop}px)`;
+    if (gut.current) gut.current.style.transform = `translateY(${-t.scrollTop}px)`;
+  };
+  useEffect(follow, [value]);
+  const insert = (text) => { const t = ta.current; t.ownerDocument.execCommand('insertText', false, text); };
+  const keys = (e) => {
+    const t = e.currentTarget;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); onSave(); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const v = t.value, a = t.selectionStart, b = t.selectionEnd;
+      const from = v.lastIndexOf('\n', a - 1) + 1;
+      if (!e.shiftKey && a === b) { insert('    '); return; }
+      // A selection (or Shift-Tab): indent or dedent its whole lines.
+      const to = b > a && v[b - 1] === '\n' ? b - 1 : b;
+      const block = v.slice(from, to);
+      const next = block.split('\n').map((l) => (e.shiftKey ? l.replace(/^( {1,4}|\t)/, '') : `    ${l}`)).join('\n');
+      t.setSelectionRange(from, to);
+      insert(next);
+      t.setSelectionRange(from, from + next.length);
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      const v = t.value, a = t.selectionStart;
+      const line = v.slice(v.lastIndexOf('\n', a - 1) + 1, a);
+      const indent = line.match(/^[ \t]*/)[0];
+      insert(`\n${indent}${/:\s*(#.*)?$/.test(line) ? '    ' : ''}`);
+    }
+  };
+  return (
+    <div className="ew-edit">
+      <div className="ew-edit-gutter" aria-hidden="true"><div ref={gut}>{lines.map((_, i) => <div key={i}>{i + 1}</div>)}</div></div>
+      <div className="ew-edit-code">
+        <pre className="ew-edit-hl" ref={hl} aria-hidden="true">{lines.map((l, i) => (
+          <React.Fragment key={i}>{l.map(([c, t], j) => (c ? <span key={j} className={`hl-${c}`}>{t}</span> : <React.Fragment key={j}>{t}</React.Fragment>))}{'\n'}</React.Fragment>
+        ))}</pre>
+        <textarea ref={ta} className="ew-edit-ta" value={value} wrap="off" spellCheck={false} autoCapitalize="off" autoComplete="off" autoCorrect="off"
+          aria-label={label} data-role="file-editor" onChange={(e) => onChange(e.target.value)} onScroll={follow} onKeyDown={keys} />
+      </div>
+    </div>
+  );
+}
+
 function UpyTab({ ctx, active }) {
   const fs = ctx.fs, host = ctx.platform.host, device = ctx.device, E = ctx.load('esp');
   const saved = ctx.readState().upy || {};
@@ -66,6 +125,10 @@ function UpyTab({ ctx, active }) {
   const [local, setLocal] = useState([]); // [{ rel, path, size }]
   const [status, setStatus] = useState({}); // rel → 'same' | 'changed' | 'new'
   const [selLocal, setSelLocal] = useState(null);
+  const [shown, setShown] = useState(null); // the selected file in the pane: { rel, path, kind: 'text' | 'binary' | 'big' | 'error', text, size }
+  const [drafts, setDrafts] = useState({}); // rel → edited text not saved yet
+  const draftsRef = useRef(drafts);
+  draftsRef.current = drafts;
   const [board, setBoard] = useState(null); // { info, files: [[path, isDir, size]] }
   const [selBoard, setSelBoard] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -114,7 +177,7 @@ function UpyTab({ ctx, active }) {
         const p = `${dir}/${n}`, r = rel ? `${rel}/${n}` : n;
         let st;
         try { st = fs.statSync(p); } catch (_) { continue; }
-        if (st.isDirectory()) walk(p, r); else list.push({ rel: r, path: p, size: st.size });
+        if (st.isDirectory()) walk(p, r); else list.push({ rel: r, path: p, size: st.size, mtime: +st.mtime });
       }
     };
     if (fs.existsSync(project)) walk(project, '');
@@ -151,6 +214,51 @@ function UpyTab({ ctx, active }) {
     try { ctx.mkdirp(dirOf(p)); if (!fs.existsSync(p)) fs.writeFileSync(p, ''); ctx.announce(dirOf(p)); host.openWindow('ui.notepad', p); scan(); } catch (e) { ctx.toast(ctx.errMsg(e), 'error'); }
   };
   const edit = (path) => host.openWindow('ui.notepad', path);
+
+  // ── The file beside the list ────────────────────────────────────────────────────────────
+  // Read again when another file is selected or this one changes on disk (Notepad, a download).
+  const selFile = local.find((x) => x.rel === selLocal);
+  const selKey = selFile ? `${selFile.path}\n${selFile.size}\n${selFile.mtime}` : '';
+  useEffect(() => {
+    if (!selFile) { setShown(null); return; }
+    const { rel, path, size } = selFile;
+    if (size > SHOW_MAX) { setShown({ rel, path, kind: 'big', size }); return; }
+    try {
+      const bytes = fs.readFileSync(path);
+      let text = null;
+      try { text = new ctx.win.TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (_) { text = null; }
+      setShown(text == null || text.includes('\u0000') ? { rel, path, kind: 'binary', size } : { rel, path, kind: 'text', text, size });
+    } catch (e) { setShown({ rel, path, kind: 'error', size, text: ctx.errMsg(e) }); }
+  }, [selKey]);
+  const setDraft = (rel, text) => setDrafts((d) => {
+    const n = { ...d };
+    if (shown && shown.rel === rel && shown.text === text) delete n[rel]; else n[rel] = text;
+    return n;
+  });
+  // Writes edited files (all, or one); quiet when nothing was edited. Returns false on a failure.
+  const saveDrafts = (only) => {
+    const d = draftsRef.current;
+    const rels = Object.keys(d).filter((r) => !only || r === only);
+    if (!rels.length) return true;
+    let ok = true;
+    const left = { ...d };
+    for (const rel of rels) {
+      const path = `${project}/${rel}`;
+      try {
+        fs.writeFileSync(path, d[rel]);
+        ctx.announce(dirOf(path));
+        delete left[rel];
+        setStatus((st) => { if (!st[rel]) return st; const n = { ...st }; delete n[rel]; return n; });
+      } catch (e) { ok = false; ctx.toast(`${rel}: ${ctx.errMsg(e)}`, 'error'); }
+    }
+    draftsRef.current = left;
+    setDrafts(left);
+    scan();
+    return ok;
+  };
+  const revert = (rel) => setDrafts((d) => { const n = { ...d }; delete n[rel]; return n; });
+  // Closing the window keeps the edits: they're written then.
+  useEffect(() => () => { saveDrafts(); }, [project]);
   // Deletes a project file (the board's copy stays). Folders it leaves empty go too, since the list
   // shows files only; the project folder itself is never removed.
   const removeLocal = (rel = selLocal) => {
@@ -158,6 +266,7 @@ function UpyTab({ ctx, active }) {
     if (!f || !ctx.win.confirm(`Delete ${f.rel} from the project folder?${status[f.rel] === 'same' || status[f.rel] === 'changed' ? ' The copy on the board stays there.' : ''}`)) return;
     try {
       fs.unlinkSync(f.path);
+      revert(f.rel);
       for (let d = dirOf(f.path); d.startsWith(`${project}/`); d = dirOf(d)) {
         if (fs.readdirSync(d).length) break;
         fs.rmdirSync(d);
@@ -182,6 +291,7 @@ function UpyTab({ ctx, active }) {
       fs.renameSync(f.path, to);
       ctx.announce(dirOf(f.path));
       const toRel = dirOf(f.rel) ? `${dirOf(f.rel)}/${name}` : name;
+      setDrafts((d) => { if (d[f.rel] == null) return d; const n = { ...d, [toRel]: d[f.rel] }; delete n[f.rel]; return n; });
       setStatus((s) => { const n = { ...s }; delete n[f.rel]; return n; });
       scan();
       setSelLocal(toRel);
@@ -261,7 +371,7 @@ function UpyTab({ ctx, active }) {
     await mp.write(target, bytes, (done, total) => setBusy(`Uploading ${f.rel} (${Math.round((done / total) * 100)}%)`));
     return bytes.length;
   };
-  const sync = () => withBoard('Syncing', async (mp) => {
+  const sync = () => saveDrafts() && withBoard('Syncing', async (mp) => {
     const list = scan();
     if (!list.length) throw new Error('The project folder has no files.');
     const made = new Set(), next = {};
@@ -280,7 +390,7 @@ function UpyTab({ ctx, active }) {
     await refreshBoard(mp);
     note(sent ? `Synced: ${sent} file${sent === 1 ? '' : 's'} uploaded (${E.sizeText(bytes)}).` : 'Synced: the board already has every file.', 'ok');
   });
-  const compare = () => withBoard('Comparing', async (mp) => {
+  const compare = () => saveDrafts() && withBoard('Comparing', async (mp) => {
     const next = {};
     for (const f of scan()) {
       setBusy(`Comparing ${f.rel}`);
@@ -291,7 +401,7 @@ function UpyTab({ ctx, active }) {
   });
   const upload = (rel = selLocal) => {
     const f = local.find((x) => x.rel === rel);
-    if (!f) return undefined;
+    if (!f || !saveDrafts(rel)) return undefined;
     return withBoard(`Uploading ${f.rel}`, async (mp) => {
       const n = await uploadOne(mp, f, new Set());
       setStatus((s) => ({ ...s, [f.rel]: 'same' }));
@@ -320,7 +430,7 @@ function UpyTab({ ctx, active }) {
   });
   const run = (rel = selLocal) => {
     const f = local.find((x) => x.rel === rel);
-    if (!f) return undefined;
+    if (!f || !saveDrafts(rel)) return undefined;
     let code;
     try { code = fs.readFileSync(f.path, 'utf8'); } catch (e) { ctx.toast(ctx.errMsg(e), 'error'); return undefined; }
     return runCode(f.rel, code);
@@ -694,6 +804,7 @@ function UpyTab({ ctx, active }) {
             <button className="ew-btn small" onClick={() => setOut([])} disabled={!out.length}>Clear</button>
           </div>
         </> : <>
+        <div className="ew-proj"><div className="ew-proj-row">
         <div className="ew-local" data-role="project-files" tabIndex={0} onKeyDown={localKeys}>
           {!exists ? (
             <div className="ew-empty">
@@ -707,7 +818,7 @@ function UpyTab({ ctx, active }) {
               <tbody>
                 {local.map((f) => (
                   <tr key={f.rel} className={selLocal === f.rel ? 'selected' : ''} data-rel={f.rel} onClick={() => setSelLocal(f.rel)} onDoubleClick={() => edit(f.path)} onContextMenu={(e) => localMenu(e, f)}>
-                    <td><span className="ms ew-file-icon">{/\.py$/.test(f.rel) ? 'code' : 'description'}</span>{f.rel}</td>
+                    <td><span className="ms ew-file-icon">{/\.py$/.test(f.rel) ? 'code' : 'description'}</span>{f.rel}{drafts[f.rel] != null ? <span className="ew-edited" title="Edited, not saved yet" data-status="edited">●</span> : null}</td>
                     <td className="mono">{E.sizeText(f.size)}</td>
                     <td>{status[f.rel] ? <span className={`ew-badge ${status[f.rel] === 'same' ? 'ok' : 'warn'}`}>{status[f.rel] === 'same' ? 'same' : status[f.rel] === 'new' ? 'not there' : 'differs'}</span> : <span className="ew-dim">—</span>}</td>
                   </tr>
@@ -716,6 +827,27 @@ function UpyTab({ ctx, active }) {
             </table>
           )}
         </div>
+        <div className="ew-proj-file" data-role="project-file" data-file={shown ? shown.rel : undefined}>
+          {!shown ? <div className="ew-empty">{local.length ? 'Select a file to see it here. A double click opens it in Notepad.' : ''}</div> : <>
+            <div className="ew-proj-head">
+              <span className="ms ew-file-icon">{/\.py$/.test(shown.rel) ? 'code' : 'description'}</span>
+              <span className="mono ew-proj-name" title={shown.path}>{shown.rel}</span>
+              {drafts[shown.rel] != null ? <span className="ew-badge warn" data-status="file-edited">Edited</span> : null}
+              <span className="ew-spacer" />
+              {drafts[shown.rel] != null ? <button className="ew-btn small" data-action="revert-file" onClick={() => revert(shown.rel)} title="Back to the saved file">Revert</button> : null}
+              {shown.kind === 'text' ? <button className="ew-btn small primary" data-action="save-file" onClick={() => saveDrafts(shown.rel)} disabled={drafts[shown.rel] == null} title="Save (⌘S)"><span className="ms">save</span>Save</button> : null}
+              <button className="ew-btn small icon" data-action="open-notepad" onClick={() => edit(shown.path)} title="Open in Notepad"><span className="ms">open_in_new</span></button>
+            </div>
+            {shown.kind === 'text' ? (
+              <CodeEdit key={shown.rel} value={drafts[shown.rel] != null ? drafts[shown.rel] : shown.text} label={shown.rel}
+                highlight={/\.py$/i.test(shown.rel) ? X.highlight : null} onChange={(v) => setDraft(shown.rel, v)} onSave={() => saveDrafts(shown.rel)} />
+            ) : (
+              <div className="ew-empty" data-status="file-note">{shown.kind === 'big' ? `${shown.rel} is ${E.sizeText(shown.size)}: too big to show here. Open it in Notepad.`
+                : shown.kind === 'binary' ? `${shown.rel} isn’t a text file (${E.sizeText(shown.size)}).` : `${shown.rel} couldn’t be read: ${shown.text}`}</div>
+            )}
+          </>}
+        </div>
+        </div></div>
         <div className="ew-upy-actions">
           <span className="ew-sel">{selected ? selected.rel : 'Select a file'}</span>
           <button className="ew-btn small" onClick={() => selected && edit(selected.path)} disabled={!selected}><span className="ms">edit</span>Edit</button>
@@ -760,6 +892,28 @@ exports.css = `
 .ew-path .ms { font-size: 16px; color: var(--accent); }
 .ew-path .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
 .ew-local { flex: 1; min-height: 0; overflow: auto; outline: none; }
+/* The project: the file list, and the selected file beside it (below it in a narrow window). */
+.ew-proj { flex: 1; min-height: 0; container-type: inline-size; }
+.ew-proj-row { display: flex; height: 100%; }
+.ew-proj .ew-local { flex: none; width: 38%; min-width: 230px; max-width: 420px; border-right: 1px solid var(--vs-separator); }
+.ew-proj-file { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ew-proj-head { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 5px 10px 5px 12px; border-bottom: 1px solid var(--vs-separator); }
+.ew-proj-head .ew-file-icon { margin-right: 0; }
+.ew-proj-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; font-weight: 600; }
+.ew-edited { margin-left: 6px; color: var(--accent); font-size: 10px; vertical-align: 1px; }
+@container (max-width: 560px) {
+  .ew-proj-row { flex-direction: column; }
+  .ew-proj .ew-local { width: auto; max-width: none; min-width: 0; flex: 0 0 42%; border-right: 0; border-bottom: 1px solid var(--vs-separator); }
+}
+.ew-edit { flex: 1; min-height: 0; display: flex; overflow: hidden; font: 11.5px/1.55 var(--mono); background: var(--vs-recessed); }
+.ew-edit-gutter { flex: none; min-width: 3.4em; padding: 8px 0.9em 8px 0.6em; overflow: hidden; text-align: right; color: var(--vs-text-3); user-select: none; font-variant-numeric: tabular-nums; }
+.ew-edit-code { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.ew-edit-hl, .ew-edit-ta { margin: 0; padding: 8px 12px 24px; border: 0; font: inherit; letter-spacing: normal; tab-size: 4; white-space: pre; }
+.ew-edit-hl { position: absolute; top: 0; left: 0; min-width: 100%; pointer-events: none; color: var(--vs-text); will-change: transform; }
+/* Same width for every glyph as the textarea: no bold keywords or italic comments here. */
+.ew-edit-hl .hl-k { font-weight: inherit; } .ew-edit-hl .hl-c { font-style: normal; }
+.ew-edit-ta { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; resize: none; overflow: auto; outline: none; background: transparent; color: transparent; caret-color: var(--vs-text); -webkit-text-fill-color: transparent; }
+.ew-edit-ta::selection { background: var(--row-sel); }
 .ew-local .ew-table td { max-width: none; }
 .ew-local tr.selected td { background: var(--row-sel); }
 .ew-local tr { cursor: default; }

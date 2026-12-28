@@ -1213,7 +1213,7 @@
       "id": "esp-workbench",
       "name": "ESP Workbench",
       "description": "ESP32 boards over USB, from the browser, several at once in side-by-side panes: flash MicroPython in one click or your own firmware (.bin, an ESP-IDF build, an ESP Web Tools manifest), a serial console, and the board's MicroPython files beside a project folder. Radio: a spectrum and waterfall from an ESP32 running ESP-SDR or an RTL-SDR dongle, with Bluetooth LE, ADS-B and remote-control decoders and a Wireshark-style packet view (pcapng). Devices: what the air carries, as devices (phones, watches, headphones, thermometers, beacons, Wi-Fi networks), with makers, decoded readings and a warning for trackers that follow you; a board running MicroPython scans with its own radio. MicroPython examples to run as they are or start from: LEDs, buttons, sensors, Wi-Fi, a web server, a web file manager with a Python terminal for updates without USB, ESP-NOW, Bluetooth beacons, a Bluetooth keyboard and mouse on an OLED, a Mini OS with apps, deep sleep. MicroPython boards also connect over Wi-Fi (WebREPL): sync, run and the console without a cable. Needs Chrome or Edge on a computer (Web Serial, WebUSB).",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "icon": "developer_board",
       "category": "Dev",
       "author": "bootstrapper-js",
@@ -1237,7 +1237,7 @@
         {
           "dest": "ui-upy.js",
           "src": "/public/mount/opt/apps/esp-workbench/ui-upy.js",
-          "sha256": "95860b6f3a24d814ddbc37db72172a93df7b8363392d820b39929469605663ae"
+          "sha256": "51306537e8cf1145762493424c2d7ad96a3db6ef8f7650334564e32647073bc8"
         },
         {
           "dest": "ui-radio.js",

@@ -200,6 +200,18 @@ otherwise plain raw mode. File operations are small Python snippets, each starti
   the desktop: Edit, Run, Upload, Reveal in Files, Rename, Delete) and keys on the list (↑ ↓, Enter
   edits, Delete or ⌘⌫ deletes, F2 renames). The board's copies are left alone; a folder that a delete
   leaves empty goes too.
+- **The file beside the list** (`data-role=project-file`): a click (or ↑ ↓) shows the selected file there,
+  Python highlighted (`examples.js`' `highlight`), to edit. A double click or Enter opens Notepad, as before.
+  - `CodeEdit` (in `ui-upy.js`) is a textarea with transparent text over the highlighted copy and line
+    numbers, which follow its scrolling. Both use the same font, padding and no wrapping; keywords aren't
+    bold and comments aren't italic there, so every glyph keeps the textarea's width.
+  - Tab indents 4 spaces (a selection: its lines; Shift-Tab dedents), Enter keeps the line's indent (4 more
+    after a `:`). Both go through `insertText`, so ⌘Z undoes them.
+  - Edits are drafts (marked ● in the list, Edited in the pane): ⌘S or Save writes them, Revert drops
+    them. Run, Upload, Sync and Compare save first, so the board gets what is shown. Closing the window
+    writes any left.
+  - A file changed on disk is read again when it has no draft. Over 512 KB or binary: a note instead of
+    the editor; highlighting stops over 200 KB.
 - **Stop** shows "Stopped." whether the program let the KeyboardInterrupt through or caught it to
   tidy up.
 

@@ -7,7 +7,9 @@
 //   - Console: the boot banner, a line sent to the REPL and its answer, Save log;
 //   - MicroPython: read the board, create the project, Sync (SHA-256 on both sides), Run with
 //     output and an error, Stop (Ctrl-C) a loop, Download, Delete; project files renamed and deleted
-//     (button, Delete key, right-click); Examples: chip-aware settings
+//     (button, Delete key, right-click); the file beside the list (a click shows it, highlighted;
+//     edit, Enter indents, ⌘S, Run saves first, Revert, changes on disk, a binary file's note,
+//     double click → Notepad); Examples: chip-aware settings
 //     rewriting their lines (and refused when out of range), Run on board, Make it main.py, Add to
 //     project, search, settings saved without passwords;
 //   - Radio: ESP-SDR with Bluetooth LE adverts in the snapshots (decoded, in Heard, spectrum drawn),
@@ -155,6 +157,62 @@ await click('[data-action=run]');
 check('a loop streams its output', await until(async () => /tick 3/.test(await text('[data-role=upy-output]')), 8000));
 await click('[data-action=stop]');
 check('Stop interrupts it (Ctrl-C)', await until(async () => /Stopped\.|KeyboardInterrupt/.test(await text('[data-role=upy-output]')), 8000));
+// The file beside the list: a click shows it there, to read and edit.
+const pane = '[data-role=project-file]';
+const editorValue = () => app.locator(`${pane} [data-role=file-editor]`).inputValue().catch(() => null);
+const diskFile = (rel) => vfs(([p, r]) => { const fs = window.platform.host.getFS(); return fs.existsSync(`${p}/${r}`) ? fs.readFileSync(`${p}/${r}`, 'utf8') : null; }, [project, rel]);
+const typeAtEnd = async (t) => {
+  await app.locator(`${pane} [data-role=file-editor]`).evaluate((el) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+  await page.keyboard.type(t);
+};
+await app.locator('[data-rel="test.py"]').click({ force: true });
+check('a click shows the file beside the list', await until(async () => (await $(pane).getAttribute('data-file')) === 'test.py' && (await editorValue()) === 'print("hello from test")\nraise ValueError("boom")\n', 5000), await editorValue());
+check('…highlighted as Python', (await app.locator(`${pane} .ew-edit-hl .hl-k`).count()) >= 1 && (await app.locator(`${pane} .ew-edit-hl .hl-s`).count()) >= 2);
+// The highlighted copy must line up with the textarea's text: same line height, same glyph widths
+// (keywords bold or comments italic would drift). A long file: their scroll sizes match.
+await vfs((p) => window.platform.host.getFS().writeFileSync(`${p}/long.py`, Array.from({ length: 300 }, (_, i) => `def f${i}(x):  # ${'comment '.repeat(12)}\n    return "${'s'.repeat(80)}" + str(${i}) if x else None`).join('\n')), project);
+await until(async () => /long\.py/.test(await text('[data-role=project-files]')), 5000);
+await app.locator('[data-rel="long.py"]').click({ force: true });
+await until(async () => (await $(pane).getAttribute('data-file')) === 'long.py' && (await app.locator(`${pane} .ew-edit-hl .hl-k`).count()) > 100, 5000);
+const geom = await app.locator(`${pane} [data-role=file-editor]`).evaluate((ta) => {
+  const hl = ta.parentElement.querySelector('.ew-edit-hl');
+  ta.scrollTop = 99999; ta.scrollLeft = 99999; ta.dispatchEvent(new Event('scroll'));
+  // Chrome leaves a textarea's right padding out of its scrollWidth.
+  return { ta: [ta.scrollWidth + parseFloat(getComputedStyle(ta).paddingRight), ta.scrollHeight], hl: [hl.offsetWidth, hl.offsetHeight], moved: hl.style.transform, gutter: ta.closest('.ew-edit').querySelector('.ew-edit-gutter > div').style.transform };
+});
+check('the highlighted text lines up with what is typed (a long file scrolls the same)', Math.abs(geom.ta[0] - geom.hl[0]) <= 1 && Math.abs(geom.ta[1] - geom.hl[1]) <= 1 && /translate\(-\d+/.test(geom.moved) && /translateY\(-\d+/.test(geom.gutter), JSON.stringify(geom));
+await shot('micropython-file-dark');
+await vfs((p) => window.platform.host.getFS().unlinkSync(`${p}/long.py`), project);
+await vfs((p) => window.platform.host.getFS().writeFileSync(`${p}/pane.py`, 'print("one")\n'), project);
+await until(async () => /pane\.py/.test(await text('[data-role=project-files]')), 5000);
+await app.locator('[data-rel="pane.py"]').click({ force: true });
+await until(async () => (await editorValue()) === 'print("one")\n', 5000);
+await typeAtEnd('if True:\nprint("two")');
+check('typing edits it; Enter after a colon indents', await until(async () => (await editorValue()) === 'print("one")\nif True:\n    print("two")', 3000), JSON.stringify(await editorValue()));
+check('…marked Edited, in the list too', (await $('[data-status=file-edited]').count()) === 1 && (await app.locator('[data-rel="pane.py"] [data-status=edited]').count()) === 1);
+check('…and nothing is saved yet', (await diskFile('pane.py')) === 'print("one")\n');
+await page.keyboard.press('ControlOrMeta+s');
+check('⌘S saves it', await until(async () => (await diskFile('pane.py')) === 'print("one")\nif True:\n    print("two")' && !(await $('[data-status=file-edited]').count()), 5000), JSON.stringify(await diskFile('pane.py')));
+await typeAtEnd('\nprint("three")');
+await click('[data-action=run]');
+check('Run saves the edits first, and runs them', await until(async () => /three/.test(await text('[data-role=upy-output]')), 10000) && /print\("three"\)/.test(await diskFile('pane.py') || ''), (await text('[data-role=upy-output]')).slice(-200));
+await until(async () => !(await $('[data-action=connect]').isDisabled()), 10000);
+await typeAtEnd('\n# not wanted');
+await until(async () => (await $('[data-action=revert-file]').count()) === 1, 3000);
+await click('[data-action=revert-file]');
+check('Revert goes back to the saved file', await until(async () => !/not wanted/.test(await editorValue() || '') && !(await $('[data-status=file-edited]').count()), 3000));
+await vfs((p) => window.platform.host.getFS().writeFileSync(`${p}/pane.py`, 'print("changed elsewhere")\n'), project);
+check('a change on disk shows (no edits pending)', await until(async () => (await editorValue()) === 'print("changed elsewhere")\n', 6000), await editorValue());
+await vfs((p) => window.platform.host.getFS().writeFileSync(`${p}/data.bin`, window.Buffer.from([0, 1, 2, 255, 0])), project);
+await until(async () => /data\.bin/.test(await text('[data-role=project-files]')), 5000);
+await app.locator('[data-rel="data.bin"]').click({ force: true });
+check('a binary file gets a note, not the editor', await until(async () => /isn’t a text file/.test(await text('[data-status=file-note]')), 5000), await text(pane));
+const notepads = await page.locator('.window[data-name="ui.notepad"]').count();
+await app.locator('[data-rel="pane.py"]').dblclick({ force: true });
+check('a double click still opens Notepad', await until(async () => (await page.locator('.window[data-name="ui.notepad"]').count()) > notepads, 10000));
+await page.evaluate(() => document.querySelectorAll('.window[data-name="ui.notepad"]').forEach((w) => w.remove()));
+await vfs((p) => { const fs = window.platform.host.getFS(); fs.unlinkSync(`${p}/pane.py`); fs.unlinkSync(`${p}/data.bin`); }, project);
+await app.locator('[data-rel="test.py"]').click({ force: true });
 await shot('micropython-dark');
 await vfs((p) => window.platform.host.getFS().unlinkSync(`${p}/test.py`), project);
 await app.locator('[data-role=board-files] [data-path="/test.py"]').click({ force: true });
