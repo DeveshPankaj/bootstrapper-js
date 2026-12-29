@@ -64,7 +64,7 @@ platform.host.registerCommand('ui.notepad', (body: HTMLBodyElement, props: UICal
     const root = createRoot(container)
     root.render(<App platform={platform} props={props} win={win} launch={launch} />)
     props.onDestroy(() => { setTimeout(() => root.unmount(), 0) })
-}, { icon: 'edit_note', title: 'Notepad', fullScreen: false, fileExtensions: ['*'], reuseWindow: (target?: FileType | string) => reuseWindow(target) })
+}, { icon: 'edit_note', title: 'Notepad', description: 'Text and code editor: write notes, edit any text file, work in a folder as a project, search in files.', fullScreen: false, fileExtensions: ['*'], reuseWindow: (target?: FileType | string) => reuseWindow(target) })
 
 // Opening Notepad when it's already open uses the window you were working in, like an
 // editor does (the window manager brings it to the front; src/core/window-manager.ts):

@@ -16,7 +16,7 @@ if (!file) {
     return;
 }
 
-const filePath = `${pwd}/${file}`;
+const filePath = file.startsWith('/') ? file : `${pwd}/${file}`;
 if (!fs.existsSync(filePath)) {
     write(`${colors.red}head: file does not exist${colors.reset}\n`);
     return;

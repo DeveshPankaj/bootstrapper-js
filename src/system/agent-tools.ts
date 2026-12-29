@@ -7,8 +7,8 @@
 //     viewer, apps open as from the App Drawer.
 //   - System folders are never written, and only the home folder, /tmp and /mnt are.
 //   - Hidden files are refused unless the user allows them: apps keep keys and tokens there.
-//   - Changes wait for the user. What could carry data out always does, whatever the setting: a web
-//     address, and any file on another computer (mounted machines and shared folders).
+//   - Changes wait for the user. Some things always do, whatever the setting: what could carry data
+//     out (a web address, any file on another computer) and new software.
 import type { PathPolicy } from '../kernel/path-policy'
 
 export const HOME = '/home/user1'
@@ -44,8 +44,9 @@ export type ToolSpec = {
 
 export type DiffLine = readonly [' ' | '+' | '-' | '…', string]
 export type Plan = {
-    /** What the user is asked about; undefined when it runs at once. 'outside': data could leave the OS. */
-    ask?: 'change' | 'delete' | 'outside'
+    /** What the user is asked about; undefined when it runs at once. Asked about whatever the setting:
+        'outside' (data could leave the OS) and 'always' (an app's tool says so, e.g. installing). */
+    ask?: 'change' | 'delete' | 'outside' | 'always'
     title: string
     detail?: string
     diff?: DiffLine[] | null
@@ -70,6 +71,8 @@ export type Env = {
     windowText: (pid: number) => { text: string; note?: string } | null
     browser: () => string
     settingsSections: () => string[]
+    /** The tool that searches the apps that aren't installed, when it's on offer. */
+    findMore: () => string | undefined
     notify: (title: string, body: string) => void
     sleep: (ms: number) => Promise<void>
 }
@@ -97,7 +100,7 @@ export const TOOLS: readonly ToolSpec[] = Object.freeze([
     {
         name: 'list_apps', title: 'List the apps', access: 'read',
         description: 'The apps installed in this web OS, each with the command that opens it and what it is for. Use it to find the right app for open_app.',
-        inputSchema: object({ query: str('Only apps whose name or description contains this.') }),
+        inputSchema: object({ query: str('What the app is for, in a few words, e.g. text editor. The best match comes first.') }),
     },
     {
         name: 'open_app', title: 'Open an app', access: 'open',
@@ -116,7 +119,7 @@ export const TOOLS: readonly ToolSpec[] = Object.freeze([
     },
     {
         name: 'list_directory', title: 'List a folder', access: 'read', untrusted: true,
-        description: 'The files and folders in a folder of this web OS, with sizes and dates. The user\'s own files are in ~ (/home/user1), big ones in /mnt/objects.',
+        description: 'The files and folders in a folder of this web OS, with sizes and when they changed (the user\'s local time). The user\'s own files are in ~ (/home/user1), big ones in /mnt/objects.',
         inputSchema: object({ path: str(PATH), offset: { type: 'integer', minimum: 0, description: 'Entries to skip, for a folder with more than one page of them.' } }, ['path']),
     },
     {
@@ -193,9 +196,9 @@ export function readSettings(v: unknown): AgentSettings {
     }
 }
 
-/** Whether the user is asked, given their setting. What leaves the OS is always asked about. */
+/** Whether the user is asked, given their setting. What leaves the OS and new software always are. */
 export const mustAsk = (ask: Plan['ask'], mode: AskMode): boolean =>
-    ask === 'outside' || (ask === 'change' && mode === 'changes') || (ask === 'delete' && mode !== 'never')
+    ask === 'outside' || ask === 'always' || (ask === 'change' && mode === 'changes') || (ask === 'delete' && mode !== 'never')
 
 /** Agents don't have to follow the schema, so it's checked here. The problem in words, or null. */
 export function checkInput(schema: Schema | undefined, input: unknown, at = 'input'): string | null {
@@ -265,7 +268,11 @@ const statOf = (env: Env, p: string) => { try { return env.fs.statSync(p) } catc
 const mustStat = (env: Env, p: string) => { const st = statOf(env, p); if (!st) throw new ToolError(`${p} doesn't exist.`); return st }
 
 export const formatSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`)
-const day = (t: unknown) => { try { return new Date(t as number).toISOString().slice(0, 16).replace('T', ' ') } catch (_) { return '' } }
+/** When a file changed, by the user's clock: an agent repeats it to them. */
+const localTime = (t: unknown) => {
+    const d = new Date(t as number), two = (n: number) => String(n).padStart(2, '0')
+    return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
 
 /** The text of a file's bytes, or null when they aren't text (a NUL in the first 8 KB). */
 function decode(bytes: any): string | null {
@@ -321,6 +328,27 @@ export const appOf = (owner: string): string => /\/opt\/apps\/([^/]+)\//.exec(ow
 export const exposedName = (owner: string, name: string): string => `${appOf(owner).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}_${name}`.slice(0, 64)
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
+// ── Finding an app ───────────────────────────────────────────────────────────
+// Words that say nothing about which app is meant.
+const FILLER = new Set('a an and app apps application for i in is it me my of on open or program some something that the this to ui use want which with'.split(' '))
+const wordsOf = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
+/** "editor" finds "edits", and "note" finds "notes": the same start, for most of the shorter word. */
+const alike = (a: string, b: string) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return a === b || (n >= 4 && n >= 0.65 * Math.min(a.length, b.length)) }
+/** The apps that fit the words, best first. A word in the name counts most; far weaker matches are left out. */
+export function findApps(apps: readonly AppInfo[], query: string): AppInfo[] {
+    const phrase = query.trim().toLowerCase()
+    if (!phrase) return [...apps]
+    const all = wordsOf(phrase), some = all.filter((w) => !FILLER.has(w)), words = some.length ? some : all
+    const scored = apps.map((app) => {
+        const name = wordsOf(`${app.name} ${app.command}`), about = wordsOf(app.description || '')
+        let score = `${app.name} ${app.command}`.toLowerCase().includes(phrase) ? 6 : (app.description || '').toLowerCase().includes(phrase) ? 3 : 0
+        for (const w of words) score += name.some((x) => alike(w, x)) ? 3 : about.some((x) => alike(w, x)) ? 1 : 0
+        return { app, score }
+    }).filter((x) => x.score)
+    const best = Math.max(...scored.map((x) => x.score))
+    return scored.filter((x) => x.score * 3 >= best).sort((a, b) => b.score - a.score || a.app.name.localeCompare(b.app.name)).map((x) => x.app)
+}
+
 // ── The tools ────────────────────────────────────────────────────────────────
 type Input = Record<string, any>
 const needWindow = (env: Env, pid: number): WindowInfo => {
@@ -357,9 +385,12 @@ async function planOne(name: string, input: Input, env: Env, signal?: AbortSigna
         case 'list_apps': return {
             title: 'List the apps',
             run: () => {
-                const q = String(input.query || '').trim().toLowerCase()
-                const all = env.apps().filter((a) => !q || `${a.name} ${a.command} ${a.description || ''}`.toLowerCase().includes(q))
-                return { apps: all.slice(0, LIMITS.apps).map((a) => ({ command: a.command, name: a.name, ...(a.description ? { about: a.description.slice(0, 120) } : {}) })), ...(all.length > LIMITS.apps ? { more: all.length - LIMITS.apps } : {}) }
+                const all = findApps(env.apps(), input.query || ''), more = env.findMore()
+                return {
+                    apps: all.slice(0, LIMITS.apps).map((a) => ({ command: a.command, name: a.name, ...(a.description ? { about: a.description.slice(0, 120) } : {}) })),
+                    ...(all.length > LIMITS.apps ? { more: all.length - LIMITS.apps } : {}),
+                    ...(all.length ? {} : { note: `No installed app matches. ${more ? `${more} searches the ones that can be installed.` : 'Without a query, list_apps gives them all.'}` }),
+                }
             },
         }
         case 'open_app': {
@@ -395,7 +426,7 @@ async function planOne(name: string, input: Input, env: Env, signal?: AbortSigna
                     const from = input.offset || 0, page = all.slice(from, from + LIMITS.entries)
                     return {
                         path: p, total: all.length,
-                        entries: page.map((n) => { const st = statOf(env, join(p, n)); return !st ? { name: n } : st.isDirectory() ? { name: `${n}/` } : { name: n, size: formatSize(st.size), changed: day(st.mtime) } }),
+                        entries: page.map((n) => { const st = statOf(env, join(p, n)); return !st ? { name: n } : st.isDirectory() ? { name: `${n}/` } : { name: n, size: formatSize(st.size), changed: localTime(st.mtime) } }),
                         ...(from + page.length < all.length ? { next_offset: from + page.length } : {}),
                     }
                 },

@@ -281,11 +281,14 @@ export type AgentToolDef = {
   inputSchema?: Record<string, unknown>;
   /** 'read' only looks, 'open' changes what's on screen, 'change' and 'delete' may ask the user first. */
   access: 'read' | 'open' | 'change' | 'delete';
+  /** Ask every time, whatever the user's setting, and never as part of "Allow changes until reload". For what a yes to changes doesn't cover, such as installing software. */
+  alwaysAsk?: boolean;
   /** The result holds text from elsewhere (the web, files), which the agent shouldn't trust. */
   untrusted?: boolean;
   /**
-   * What the user is asked, for 'change' and 'delete'. Plain text. Default: the title.
-   * It throws when the call can't work anyway, so the user isn't asked for nothing.
+   * What the user is asked, for 'change', 'delete' and alwaysAsk. Plain text. Default: the title.
+   * It throws when the call can't work anyway, so the user isn't asked for nothing. It has 20 s, and
+   * may run more than once for a call, so it may not change anything itself.
    */
   describe?: (input: any) => { title: string; detail?: string } | Promise<{ title: string; detail?: string }>;
   /** Does it. Returns something JSON can hold; an error's message goes to the agent. */

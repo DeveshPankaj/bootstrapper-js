@@ -15,7 +15,7 @@ let failed = 0;
 
 async function boot(part, { flag = true } = {}) {
   const browser = await chromium.launch({ args: flag ? ['--enable-features=WebMCP'] : [] });
-  const page = await (await browser.newContext({ viewport: { width: 1360, height: 860 } })).newPage(), errors = [];
+  const page = await (await browser.newContext({ viewport: { width: 1360, height: 860 }, timezoneId: 'Asia/Kolkata' })).newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (/\[webmcp\]/.test(m.text())) errors.push(m.text()); });
   // executeTool takes the input as JSON text in older Chromium versions (153 here), as an object later.
@@ -32,7 +32,8 @@ async function boot(part, { flag = true } = {}) {
     return typeof r === 'string' ? JSON.parse(r) : r;
   }, [name, input]);
   const ask = page.locator('.wos-agent-ask');
-  const answer = async (action) => { await ask.waitFor({ timeout: 10000 }); await sleep(500); await ask.locator(`[data-action="${action}"]`).click(); await until(async () => !(await ask.count())); };
+  // Waits for that question to go, not for none to be open: the next one may follow at once.
+  const answer = async (action) => { await ask.waitFor({ timeout: 10000 }); const it = await ask.elementHandle(); await sleep(500); await ask.locator(`[data-action="${action}"]`).click(); await until(() => it.evaluate((e) => !e.isConnected)); };
   const text = (p) => page.evaluate((p) => { try { return String(window.platform.host.getFS().readFileSync(p, 'utf8')); } catch (_) { return null; } }, p);
   const put = (p, t) => page.evaluate(([p, t]) => { const fs = window.platform.host.getFS(); let c = ''; for (const s of p.split('/').slice(1, -1)) { c += `/${s}`; if (!fs.existsSync(c)) fs.mkdirSync(c); } fs.writeFileSync(p, t); }, [p, t]);
   const frameWith = (sel) => until(async () => { for (const f of page.frames()) if (await f.locator(sel).count().catch(() => 0)) return f; return null; });
@@ -55,6 +56,10 @@ const parts = {
 
     const apps = await call('list_apps');
     say('lists the apps as the launcher does', apps.apps?.some((a) => a.command === 'ui.terminal') && apps.apps.some((a) => a.command === 'ui.notepad') && !apps.apps.some((a) => /^(process|systemd|webmcp|pkg)\./.test(a.command)), apps);
+    const wanted = { 'text editor': 'ui.notepad', 'write a note': 'ui.notepad', 'command line': 'ui.terminal', 'file manager': 'explorer', 'web browser': 'ui.iframe' }, got = {};
+    for (const query of Object.keys(wanted)) got[query] = (await call('list_apps', { query })).apps[0]?.command;
+    say('finds an app by what it is for', JSON.stringify(got) === JSON.stringify(wanted), got);
+    say('and says where to look when none fits', /pkg_manager_find_apps/.test((await call('list_apps', { query: 'spreadsheet' })).note), await call('list_apps', { query: 'spreadsheet' }));
     const opened = await call('open_app', { command: 'ui.settings' });
     say('opens an app and gives its window', opened.opened === 'Settings' && Number.isInteger(opened.window), opened);
     const desktop = await call('get_desktop');
@@ -77,6 +82,10 @@ const parts = {
     say('finds files by name and text', JSON.stringify((await call('search_files', { query: 'line TWO' })).matches) === '["/home/user1/hello.md:3: line two"]', await call('search_files', { query: 'line TWO' }));
     const list = await call('list_directory', { path: '~' });
     say('lists a folder without its hidden files', list.entries?.some((e) => e.name === 'hello.md') && !list.entries.some((e) => e.name.startsWith('.')), list);
+
+    const clock = await page.evaluate(() => { const d = new Date(), two = (n) => String(n).padStart(2, '0'); return [`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, d.getHours() * 60 + d.getMinutes()]; });
+    const [day, time] = list.entries.find((e) => e.name === 'hello.md').changed.split(' '), [h, m] = time.split(':').map(Number);
+    say('with times by the user\'s clock', day === clock[0] && Math.abs(h * 60 + m - clock[1]) <= 2, [day, time, clock]);
 
     // What an agent may not do.
     await t.put('/home/user1/.config/app/token.json', '{"token":"s3cret"}');
@@ -133,6 +142,38 @@ const parts = {
     const w = call('open_web_page', { url: 'https://example.com/?q=my+notes' });
     say('and so does a web address, shown whole', await until(async () => /example\.com\/\?q=my\+notes/.test(await ask.innerText()))); await t.answer('deny'); await w;
 
+    await page.evaluate(() => window.platform.host.callCommand('webmcp.configure', { changesAllowed: false }));
+
+    // Several changes sent together: each question shows the file as the one before left it.
+    await t.put('/home/user1/list.txt', 'one\ntwo\nthree\n');
+    const edit = (old_text, new_text) => call('edit_file', { path: '~/list.txt', old_text, new_text });
+    const three = [edit('one', '1'), edit('two', '2'), edit('three', '3')], asked = [];
+    for (let i = 0; i < 3; i++) { await ask.waitFor(); asked.push((await ask.locator('.aa-diff').innerText()).replace(/\s+/g, ' ')); await t.answer('allow'); }
+    say('three edits to one file, sent together, are all made', (await Promise.all(three)).every((r) => r.changed) && (await t.text('/home/user1/list.txt')) === '1\n2\n3\n', [await Promise.all(three), await t.text('/home/user1/list.txt')]);
+    say('and each question shows what the ones before did', /- one \+ 1/.test(asked[0]) && /1 - two \+ 2/.test(asked[1]) && /1 2 - three \+ 3/.test(asked[2]), asked);
+    const two = [edit('1', 'uno'), edit('2', 'dos'), edit('3', 'tres')];
+    await t.answer('allow'); await t.answer('deny'); await t.answer('allow');
+    say('a no to one leaves the others alone', (await t.text('/home/user1/list.txt')) === 'uno\n2\ntres\n' && /said no/.test((await two[1]).error) && !!(await two[2]).changed, [await t.text('/home/user1/list.txt'), await Promise.all(two)]);
+    // One that needs the one before it, and one that can't work any more.
+    const chain = [call('make_directory', { path: '~/box' }), call('move_path', { from: '~/list.txt', to: '~/box/list.txt' }), call('edit_file', { path: '~/list.txt', old_text: 'uno', new_text: 'x' })];
+    await t.answer('allow'); await t.answer('allow');
+    const linked = await Promise.all(chain);
+    say('a change can build on the one before it', !!linked[1].moved && (await t.text('/home/user1/box/list.txt')) === 'uno\n2\ntres\n', linked);
+    say('and one that can\'t work any more isn\'t asked about', /doesn.t exist/.test(linked[2].error) && !(await ask.count()), linked[2]);
+    const many = ['a', 'b', 'c', 'd'].map((s) => call('write_file', { path: '~/letters.txt', content: `${s}\n`, mode: 'append' }).catch(String));
+    await t.answer('session');
+    say('"until reload" on the first of several lets them all through', (await Promise.all(many)).every((r) => r.created || r.changed) && (await t.text('/home/user1/letters.txt')) === 'a\nb\nc\nd\n', [await Promise.all(many), await t.text('/home/user1/letters.txt')]);
+    // With questions only for deleting, the write needs none, but it was sent second.
+    await page.evaluate(() => window.platform.host.callCommand('webmcp.configure', { ask: 'deletes' }));
+    const gone = call('delete_path', { path: '~/letters.txt' }); await ask.waitFor();
+    const again = call('write_file', { path: '~/letters.txt', content: 'new\n', mode: 'replace' });
+    await sleep(400); const meanwhile = await t.text('/home/user1/letters.txt');
+    await t.answer('allow'); const both = [await gone, await again];
+    say('a write doesn\'t overtake a delete that is still being asked about', meanwhile === 'a\nb\nc\nd\n' && !!both[0].deleted && !!both[1].created && (await t.text('/home/user1/letters.txt')) === 'new\n', [meanwhile, both, await t.text('/home/user1/letters.txt')]);
+    await page.evaluate(() => window.platform.host.callCommand('webmcp.configure', { ask: 'changes' }));
+    const wrong = await call('edit_file', { path: '~/letters.txt', old_text: 'nope', new_text: 'x' });
+    say('what can\'t work is said at once', /isn't in/.test(wrong.error) && !(await ask.count()), wrong);
+
     // An agent that gives up takes its question away.
     await page.evaluate(async () => { const tool = (await document.modelContext.getTools()).find((x) => x.name === 'delete_path'); window.__stop = new AbortController(); window.__gone = window.__exec(tool, { path: '~/two' }, { signal: window.__stop.signal }).then(() => 'done', (e) => e.name); });
     await ask.waitFor(); await page.evaluate(() => window.__stop.abort());
@@ -174,6 +215,15 @@ const parts = {
     await t.ready();
     const found = await call('pkg_manager_find_apps', { query: 'markdown' });
     say('App Manager finds an app', found.apps?.some((a) => a.id === 'markdown-reader' && !a.installed), found);
+    // A yes to changes, for now or in Settings, isn't a yes to new software.
+    const folder = call('make_directory', { path: '~/for-now' }); await t.answer('session'); await folder;
+    await page.evaluate(() => window.platform.host.callCommand('webmcp.configure', { ask: 'never' }));
+    const refused = call('pkg_manager_install_app', { id: 'markdown-reader' });
+    await t.ask.waitFor();
+    say('installing asks even when changes are allowed', /Install Markdown/.test(await t.ask.innerText()) && !(await t.ask.locator('[data-action="session"]').count()), await t.ask.innerText());
+    await t.answer('deny');
+    say('and a no installs nothing', /said no/.test((await refused).error) && !(await page.evaluate(() => window.platform.host.getFS().existsSync('/opt/apps/markdown-reader'))), await refused);
+    await page.evaluate(() => window.platform.host.callCommand('webmcp.configure', { ask: 'changes', changesAllowed: false }));
     const install = call('pkg_manager_install_app', { id: 'markdown-reader' });
     await t.ask.waitFor(); const q = await t.ask.innerText(); await t.answer('allow');
     const done = await install;
@@ -191,6 +241,12 @@ const parts = {
     await page.evaluate(() => window.__t.remove());
     say('and can be taken away', await until(async () => !(await t.names()).includes('pkg_manager_echo')));
     say('a bad definition is refused', await page.evaluate(() => { try { window.platform.host.registerAgentTool({ name: 'Bad Name', description: 'x', access: 'read', execute() {} }); return false; } catch (_) { return true; } }));
+    await from(`platform.host.registerAgentTool({ name: 'hang', title: 'Hang', description: 'Never answers.', access: 'change', describe: () => new Promise(() => {}), execute: () => ({ ok: true }) })`);
+    await until(async () => (await t.names()).includes('pkg_manager_hang'));
+    const stuck = call('pkg_manager_hang'), next = call('make_directory', { path: '~/after' });
+    say('an app that never answers is given up on', /took too long/.test((await stuck).error), await stuck);
+    await t.answer('allow');
+    say('and the change after it goes on', !!(await next).created, await next);
     say('no page errors', !t.errors.filter((e) => !/pkg_manager_(fail|install_app) failed/.test(e)).length, t.errors);
     await t.browser.close();
   },

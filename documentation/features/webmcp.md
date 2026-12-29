@@ -24,7 +24,7 @@ WebMCP is a Chrome trial (from version 149). Without it the OS starts as always 
 | Tool | Does | Asks |
 |---|---|---|
 | `get_desktop` | Open windows, light or dark, main folders | |
-| `list_apps`, `open_app` | The launcher's apps, and opening one | |
+| `list_apps`, `open_app` | The launcher's apps, found by name or by what they are for, and opening one | |
 | `manage_window` | Focus, minimize, maximize, close | |
 | `read_window` | The visible text of a window | |
 | `list_directory`, `read_file`, `search_files` | Files, in pages | |
@@ -33,11 +33,19 @@ WebMCP is a Chrome trial (from version 149). Without it the OS starts as always 
 | `write_file`, `edit_file`, `make_directory`, `move_path` | Changes, shown as a diff | yes |
 | `delete_path` | A file or a whole folder | yes, each time |
 | `set_appearance`, `open_settings`, `show_notification` | | |
-| `pkg_manager_find_apps`, `pkg_manager_install_app` | App Manager: the built-in app list | installing |
+| `pkg_manager_find_apps`, `pkg_manager_install_app` | App Manager: the built-in app list | installing, always |
 
 Any file on another computer (a mounted machine or a shared folder) asks every time, for reading and writing.
 
-A tool returns an object. A problem comes back as `{ "error": "…" }` in words the agent can act on.
+A tool returns an object. A problem comes back as `{ "error": "…" }` in words the agent can act on. File times are in
+the user's local time.
+
+**Several changes sent together** are made one at a time, in the order they came, also those nobody is asked about. Each
+is worked out in its turn, so the question shows the file as the change before left it. The next one waits until the
+change is made, at most 20 seconds.
+
+`list_apps` searches the title, the command and the `description` in a command's meta, so give an app a description
+that says what it is for.
 
 ## What an agent can't do
 
@@ -48,7 +56,8 @@ An agent acts on text it reads, and somebody else may have written that text (pr
   keep keys and pairing codes there.
 - **Nothing runs:** no scripts, no Terminal, no command strings. `open_app` takes only launcher apps, without arguments.
 - **What could carry data out asks every time**, whatever the setting: web addresses, and files on other computers.
-- **"Allow changes until reload"** covers changes, never deleting or web addresses.
+- **Installing an app asks every time** too: a yes to changes isn't a yes to new software.
+- **"Allow changes until reload"** covers changes, never deleting, installing or web addresses.
 - A file that changed while the user was deciding isn't touched.
 - The question ignores keys and clicks for its first 0.45 s, shows hidden and reordering characters as �, and says no
   when the agent gives up.
@@ -74,7 +83,9 @@ tool.remove();
 ```
 
 - `access` decides the hints and the question: `change` and `delete` ask as the user set it.
-- `describe` is what the user reads. It may be async, and throws when the call can't work anyway.
+- `alwaysAsk: true` asks every time, whatever the setting, and is never part of "Allow changes until reload".
+- `describe` is what the user reads. It may be async (it has 20 seconds), and throws when the call can't work anyway. It
+  can run more than once for a call, so it may not change anything itself.
 - `untrusted: true` marks results with text from elsewhere (the web, files).
 - The input is checked against the schema first: `type`, `enum`, `required`, `properties`, `items`, `minimum`, `maximum`
   and `additionalProperties: false`.
@@ -84,4 +95,5 @@ tool.remove();
 ## Tests
 
 `src/system/agent-tools.test.ts`; `testing/scripts/test-webmcp.mjs` (Chromium's real API, parts `basics changes
-settings apps off`); `probe-webmcp.mjs` says which switches give the bundled Chromium the API.
+settings apps off`); `debug-webmcp-together.mjs` sends several changes in the same instant, for each way of asking;
+`probe-webmcp.mjs` says which switches give the bundled Chromium the API.

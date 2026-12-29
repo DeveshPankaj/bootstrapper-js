@@ -8,7 +8,7 @@ if (!file) {
   return
 }
 
-const filePath = `${pwd}/${file}`
+const filePath = file.startsWith('/') ? file : `${pwd}/${file}`
 if (!fs.existsSync(filePath)) {
   write(`file does not exist.\n`)
   return

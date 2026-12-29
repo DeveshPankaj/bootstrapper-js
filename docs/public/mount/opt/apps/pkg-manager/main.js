@@ -1551,7 +1551,7 @@ platform.host.registerCommand('ui.pkg-manager', run, {
 
 // ── For browser agents (WebMCP, documentation/features/webmcp.md) ─────────────
 // Only the built-in registry, whose files are checked against its hashes. The user is asked
-// before an install (access: 'change'); removing an app stays in this window.
+// before every install (alwaysAsk); removing an app stays in this window.
 const builtInApps = async () => {
   const response = await fetch(BUILTIN_REGISTRY_URL);
   if (!response.ok) throw new Error(`The app list couldn't be loaded (${response.status}).`);
@@ -1582,7 +1582,7 @@ if (typeof platform.host.registerAgentTool === 'function') {
     },
   });
   platform.host.registerAgentTool({
-    name: 'install_app', title: 'Install an app', access: 'change',
+    name: 'install_app', title: 'Install an app', access: 'change', alwaysAsk: true,
     description: 'Installs an app from this web OS\'s own app list, or updates it to the newest version. The user is asked first. Then open_app opens it with the command in the result.',
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The app\'s id from pkg_manager_find_apps.' } }, required: ['id'], additionalProperties: false },
     describe: async ({ id }) => {

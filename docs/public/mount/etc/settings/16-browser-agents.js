@@ -74,7 +74,7 @@ const BrowserAgents = () => {
           <label className="settings-row">
             <div className="settings-row-text" style={{ flex: 1 }}>
               <div className="settings-row-title">Ask me</div>
-              <div className="settings-row-subtitle" style={WORDS}>Opening a web address, and files on other computers, always ask.</div>
+              <div className="settings-row-subtitle" style={WORDS}>Opening a web address, installing an app, and files on other computers always ask.</div>
             </div>
             <select className="settings-select" data-field="ask" value={settings.ask} onChange={e => set({ ask: e.target.value })}>
               {ASK.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}

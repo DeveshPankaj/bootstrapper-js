@@ -313,7 +313,7 @@ platform.host.registerCommand('ui.iframe', (body: HTMLBodyElement, props: UICall
             // props.close()
         }
     })
-}, { icon: 'box', title: 'Browser', fullScreen: false, fileExtensions: ['.html'] })
+}, { icon: 'box', title: 'Browser', description: 'Simple web browser: shows one web address or HTML page in a window.', fullScreen: false, fileExtensions: ['.html'] })
 
 const render = (container: HTMLElement, props: UICallbackProps, target: FramedTarget, ...args: any) => {
     const root = createRoot(container)

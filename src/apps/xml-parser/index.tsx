@@ -50,6 +50,7 @@ platform.host.registerCommand('ui.xml-parser', (body: HTMLBodyElement, props: UI
 }, {
     icon: 'account_tree',
     title: 'XML Viewer',
+    description: 'Shows an XML, SVG, RSS or plist file as a tree beside its source, points out mistakes, and formats it.',
     fullScreen: false,
     fileExtensions: XML_EXTENSIONS,
 })

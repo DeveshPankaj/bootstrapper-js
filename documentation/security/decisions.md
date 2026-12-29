@@ -285,7 +285,8 @@ Each decision: the context that forced it, what we do, and what it costs. Findin
   - An agent is not a trusted app: text it reads can steer it. It gets no command strings, no Run and no Terminal
     (D9, D10), never writes a kernel-owned path (D6), and reads no hidden file unless the user allows it.
   - Changes ask first by default, with the diff. Deleting can't be allowed ahead of time from the question, and web
-    addresses and files on other computers always ask, because they can carry data out.
+    addresses and files on other computers always ask, because they can carry data out. Installing an app always asks
+    too (since 2026-12-29): "Allow changes until reload" used to cover it.
   - The settings are in `/etc/webmcp.json`, out of the tools' reach.
   - Tools are never exposed to other origins.
 - **Consequence**: an app can offer tools too (`host.registerAgentTool`), and its own code decides what they do. That

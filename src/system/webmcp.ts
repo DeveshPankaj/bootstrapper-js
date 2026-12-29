@@ -18,9 +18,13 @@ import {
 const SETTINGS_PATH = '/etc/webmcp.json'
 const MAX_LOG = 100
 const MAX_RESULT = 60_000
+/** How long the next change waits for the one before it to be made, and how long an app may take to describe a call. */
+const MAX_HOLD = 20_000
 /** Windows an agent can't read: they show secrets. An app says so with `meta.private: true`. */
 const PRIVATE_APPS = ['ui.totp-auth']
 export const TOOLS_READY_EVENT = 'wos:agent-tools-ready'
+/** App Manager's tool, which list_apps points to when nothing installed fits. */
+const FIND_MORE = 'pkg_manager_find_apps'
 
 type Definition = { name: string; title: string; description: string; inputSchema: Schema; access: Access; untrusted?: boolean; app?: string; tool?: AgentTool }
 type LogEntry = { at: number; tool: string; title: string; result: 'running' | 'done' | 'failed' | 'declined'; asked: boolean; error?: string }
@@ -122,11 +126,13 @@ export function startWebMcp(host: Host, win: Window = window): void {
         },
         browser: () => (host.getCommand('ui.web-browser') ? 'ui.web-browser' : 'ui.iframe'),
         settingsSections: () => { try { return fs.readdirSync('/etc/settings').filter((n: string) => n.endsWith('.js') && host.metaSha256(`/etc/settings/${n}`)).map((n: string) => n.slice(0, -3)).sort() } catch (_) { return [] } },
+        findMore: () => (isOn(FIND_MORE) && definitions().some((d) => d.name === FIND_MORE) ? FIND_MORE : undefined),
         notify: (title, body) => { host.callCommand('notify', { title: `Browser agent: ${plain(title)}`, body: plain(body) }) },
     })
 
     // ── The tools on offer ───────────────────────────────────────────────────
     let appTools: readonly AgentTool[] = []
+    const isOn = (name: string) => settings.enabled && !settings.off.includes(name)
     const definitions = (): Definition[] => {
         const all = new Map<string, Definition>(TOOLS.map((t) => [t.name, { ...t }]))
         for (const t of appTools) {
@@ -136,31 +142,32 @@ export function startWebMcp(host: Host, win: Window = window): void {
         }
         return [...all.values()]
     }
+    // An app that never answers may not hold up the changes after it.
+    const inTime = <T>(answer: T | Promise<T>): Promise<T> => new Promise((ok, no) => {
+        const timer = win.setTimeout(() => no(new ToolError('The app took too long to answer.')), MAX_HOLD)
+        Promise.resolve(answer).then(ok, no).finally(() => win.clearTimeout(timer))
+    })
     const planAppTool = async (d: Definition, input: any, signal?: AbortSignal): Promise<Plan> => {
         const t = d.tool!
         if (t.owner.includes(`/opt/apps/${d.app}/`) && !fs.existsSync(`/opt/apps/${d.app}`)) throw new ToolError(`The app ${d.app} isn't installed any more.`)
         const problem = checkInput(d.inputSchema, input)
         if (problem) throw new ToolError(problem)
-        const said = await t.describe?.(input)
+        const said = await inTime(t.describe?.(input))
         return {
-            ask: t.access === 'change' || t.access === 'delete' ? t.access : undefined,
+            ask: t.alwaysAsk ? 'always' : t.access === 'change' || t.access === 'delete' ? t.access : undefined,
             title: said?.title || d.title, detail: said?.detail,
             run: () => t.execute(input, { signal }),
         }
     }
 
-    // One question at a time, in the order they came.
-    let asking: Promise<unknown> = Promise.resolve()
-    const approve = (plan: Plan, danger: boolean, signal?: AbortSignal): Promise<boolean> => {
-        const turn = asking.then(async () => {
-            if (signal?.aborted) return false
-            if (plan.ask === 'change' && changesAllowed) return true
-            const answer = await askUser(win, { title: plan.title, detail: plan.detail, diff: plan.diff, danger, session: plan.ask === 'change' }, signal)
-            if (answer === 'session') changesAllowed = true
-            return answer !== 'deny'
-        })
-        asking = turn.catch(() => undefined)
-        return turn
+    // One at a time, in the order they came. The next one waits until this one is done, because it
+    // may be about the same file; `free` lets it go on sooner.
+    let last: Promise<unknown> = Promise.resolve()
+    const inTurn = <T>(work: (free: () => void) => Promise<T>): Promise<T> => {
+        let free = () => {}
+        const before = last
+        last = new Promise<void>((ok) => { free = ok })
+        return before.then(() => work(free)).finally(free)
     }
 
     const call = async (name: string, rawInput: unknown, signal?: AbortSignal): Promise<unknown> => {
@@ -169,29 +176,45 @@ export function startWebMcp(host: Host, win: Window = window): void {
         try {
             await host.whenLandingReady()
             await whenStarted()
-            const def = definitions().find((d) => d.name === name)
-            if (!def || !settings.enabled || settings.off.includes(name)) throw new ToolError(`${name} is turned off.`)
-            entry.title = def.title
+            const input = rawInput === undefined || rawInput === null ? {} : rawInput
+            const find = () => { const d = isOn(name) && definitions().find((x) => x.name === name); if (!d) throw new ToolError(`${name} is turned off.`); entry.title = d.title; return d }
+            const makePlan = async (): Promise<Plan> => {
+                const def = find(), plan = def.tool ? await planAppTool(def, input, signal) : await planTool(name, input as Record<string, unknown>, env(), signal)
+                entry.title = plain(plan.title, 200)
+                return plan
+            }
+            const asks = (plan: Plan) => mustAsk(plan.ask, settings.ask) && !(plan.ask === 'change' && changesAllowed)
+            const carryOut = async (plan: Plan): Promise<unknown> => {
+                // The last moment a cancel stops it: from here on it's done.
+                if (signal?.aborted) throw new ToolError('Cancelled.')
+                const text = JSON.stringify((await plan.run(signal)) ?? { done: true })
+                entry.result = 'done'
+                return text.length > MAX_RESULT ? { note: 'The result was too long and is cut.', text: text.slice(0, MAX_RESULT) } : JSON.parse(text)
+            }
+            const declined = (error: string) => { entry.result = 'declined'; return { error } }
+
+            const access = find().access, changes = access === 'change' || access === 'delete'
             if (!announced) {
                 announced = true
                 host.callCommand('notify', { title: 'A browser agent is using this desktop', body: 'Settings › Browser Agents shows what it does.', duration: 6000 })
             }
-            const input = rawInput === undefined || rawInput === null ? {} : rawInput
-            const plan = def.tool ? await planAppTool(def, input, signal) : await planTool(name, input as Record<string, unknown>, env(), signal)
-            entry.title = plain(plan.title, 200)
-            if (mustAsk(plan.ask, settings.ask) && !(plan.ask === 'change' && changesAllowed)) {
-                entry.asked = true
-                if (!(await approve(plan, def.access === 'delete', signal))) {
-                    entry.result = 'declined'
-                    return { error: signal?.aborted ? 'Cancelled.' : 'The user said no. Don\'t try it again unless they ask for it.' }
+            // Reading and opening don't wait, unless the user has to be asked.
+            if (!changes) { const plan = await makePlan(); if (!asks(plan)) return await carryOut(plan) }
+            // Changes are worked out in their turn, also those nobody is asked about: the one before
+            // may be to the same file. So what the user sees is what will be done, several edits to one
+            // file can come together, and a write never overtakes a delete that's still being asked about.
+            return await inTurn(async (free) => {
+                if (signal?.aborted) return declined('Cancelled.')
+                const plan = await makePlan()
+                if (asks(plan)) {
+                    entry.asked = true
+                    const answer = await askUser(win, { title: plan.title, detail: plan.detail, diff: plan.diff, danger: access === 'delete', session: plan.ask === 'change' }, signal)
+                    if (answer === 'session') changesAllowed = true
+                    if (answer === 'deny') return declined(signal?.aborted ? 'Cancelled.' : 'The user said no. Don\'t try it again unless they ask for it.')
                 }
-            }
-            // The last moment a cancel stops it: from here on it's done.
-            if (signal?.aborted) throw new ToolError('Cancelled.')
-            const result = await plan.run(signal)
-            const text = JSON.stringify(result ?? { done: true })
-            entry.result = 'done'
-            return text.length > MAX_RESULT ? { note: 'The result was too long and is cut.', text: text.slice(0, MAX_RESULT) } : JSON.parse(text)
+                win.setTimeout(free, MAX_HOLD)
+                return await carryOut(plan)
+            })
         } catch (e) {
             entry.result = 'failed'
             entry.error = plain((e as Error)?.message || e, 300)

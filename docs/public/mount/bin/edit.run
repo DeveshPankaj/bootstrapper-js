@@ -10,7 +10,7 @@ if (!fileName) {
 }
 
 // Construct the full file path
-const filePath = `${pwd}/${fileName}`;
+const filePath = fileName.startsWith('/') ? fileName : `${pwd}/${fileName}`;
 
 try {
   // Check if the path exists and it's not a directory

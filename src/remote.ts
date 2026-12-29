@@ -533,7 +533,7 @@ platform.host.registerCommand('ui.terminal', (body: any, props: any) => {
         return
     }
     platform.host.getCommand('ui.iframe')?.exec(body, props, '/opt/apps/terminal/main.html')
-}, { icon: 'terminal', title: 'Terminal' })
+}, { icon: 'terminal', title: 'Terminal', description: 'Command line: a shell for the files of this OS, with tabs, commands and Python.' })
 
 // `initialSection` (optional) matches a settings section's registered
 // name (e.g. '04-wallpapers') and lands Settings on that page instead of

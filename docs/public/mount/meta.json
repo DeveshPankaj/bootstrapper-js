@@ -24,7 +24,7 @@
     "path": "/bin/rm.run",
     "file": "/bin/rm.run",
     "force_reload": true,
-    "sha256": "f824a740ee986a44abd0eccc4771583f684e29e3241fa0dbbba323aad637b977",
+    "sha256": "627f9001fe4c586aa7dd4933a2c86b50ad703ed6f07cfba1095343d7c0b2953e",
     "when": "background"
   },
   {
@@ -38,7 +38,7 @@
     "path": "/bin/cp.run",
     "file": "/bin/cp.run",
     "force_reload": true,
-    "sha256": "e57eab6e031f23feef4bb46c144eaf747deb83a7054e104fe41af6460c6b5897",
+    "sha256": "23fad900160f0d463a548df799316a3854f777f6eb248f6f28b84ea0266039c2",
     "when": "background"
   },
   {
@@ -143,7 +143,7 @@
     "path": "/bin/edit.run",
     "file": "/bin/edit.run",
     "force_reload": true,
-    "sha256": "660b213326fcfec0ed61546ca584a7afd3542f0630eff14667b0ac59039a40ee",
+    "sha256": "98424a47545ece67af9043d1ed0e0568c706306f61c65afa2577572462c8af39",
     "when": "background"
   },
   {
@@ -192,7 +192,7 @@
     "path": "/bin/head.run",
     "file": "/bin/head.run",
     "force_reload": true,
-    "sha256": "d3adebfc9f00f001fb346766cf97a0b22844dbb4bab278d3a2c6517b79607a5c",
+    "sha256": "92a3058063dfbfbb48d17450b6236b9624c2e180305d0989602ba70550861374",
     "when": "background"
   },
   {
@@ -206,7 +206,7 @@
     "path": "/bin/tail.run",
     "file": "/bin/tail.run",
     "force_reload": true,
-    "sha256": "24634b3303ea7f0d0ad42546912268b77f161c61e93b47aef4cc47ff387ec85f",
+    "sha256": "e51f1a1f7de27b6dd3a731c71675d8ed9cce194016d0ab74ae54014acb41a2d1",
     "when": "background"
   },
   {
@@ -234,7 +234,7 @@
     "path": "/bin/cat.run",
     "file": "/bin/cat.run",
     "force_reload": true,
-    "sha256": "7494a7c7d22ddd29bad6c4247c75fcbe0db431420a2270232d9ae6284ff558bf",
+    "sha256": "e5990bf21a317e6d188c4ca557b1d81178c323c11dd2e66ce2d1ccdc5ed1189d",
     "when": "background"
   },
   {
@@ -790,7 +790,7 @@
     "path": "/etc/settings/16-browser-agents.js",
     "file": "/etc/settings/16-browser-agents.js",
     "force_reload": true,
-    "sha256": "40754efffefcc36d2e191fc2ce4a5fff8919a086a1727e3f12ae896e1b38b4c2",
+    "sha256": "e7909aa8f68afc596de62a333fafbc2af70fb2306240991434f70040f02ecd31",
     "when": "background"
   },
   {
@@ -874,7 +874,7 @@
     "path": "/opt/apps/pkg-manager/main.js",
     "file": "/opt/apps/pkg-manager/main.js",
     "force_reload": true,
-    "sha256": "56abf5d772ade2ae150a62c4cf72893685510a89fe3f984747aff0a3d76acbc6",
+    "sha256": "4663eda43fd01381d094c43f3b39455d4c5ebd67045e8d64248163c3c1b81de3",
     "when": "boot"
   },
   {
@@ -937,7 +937,7 @@
     "path": "/opt/apps/file-explorer/main.js",
     "file": "/opt/apps/file-explorer/main.js",
     "force_reload": true,
-    "sha256": "3b3e014a1486a07c8e9284d3d3a7696a05e24b67ae8074bb8782fff6d4bf9abe",
+    "sha256": "6a00d19c3a5c4917b380651b93fa4f78fdf5f5b620d8488d179b23f5c90ef539",
     "when": "boot"
   },
   {

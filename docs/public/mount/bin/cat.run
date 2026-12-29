@@ -9,11 +9,12 @@ if(!file) {
   return
 }
 
-if(!fs.existsSync(`${pwd}/${file}`)) {
+const filePath = file.startsWith('/') ? file : `${pwd}/${file}`
+if(!fs.existsSync(filePath)) {
   write(`file does not exist.`)
   return
 }
 
-const fileContent = fs.readFileSync(`${pwd}/${file}`)
+const fileContent = fs.readFileSync(filePath)
 write(fileContent.toString().replace(/\\x1b/g, '\x1b'))
 

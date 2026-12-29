@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pathPolicy } from '../kernel/path-policy'
-import { checkInput, DEFAULT_SETTINGS, diffLines, exposedName, mustAsk, plain, planTool, readSettings, TOOLS, type AgentSettings, type Env } from './agent-tools'
+import { checkInput, DEFAULT_SETTINGS, diffLines, exposedName, findApps, mustAsk, plain, planTool, readSettings, TOOLS, type AgentSettings, type Env } from './agent-tools'
 
 // A small file system in memory, with the calls the tools use.
 function memFs(files: Record<string, string | Uint8Array>) {
@@ -10,7 +10,7 @@ function memFs(files: Record<string, string | Uint8Array>) {
     const fs = {
         slow: new Map<string, number>(), // path → how many reads fail with EAGAIN first
         existsSync: (p: string) => f.has(p) || d.has(p),
-        statSync: (p: string) => { if (!fs.existsSync(p)) fail('ENOENT', p); return { isDirectory: () => d.has(p), size: f.get(p)?.length ?? 0, mtime: new Date('2026-01-02T03:04:00Z') } },
+        statSync: (p: string) => { if (!fs.existsSync(p)) fail('ENOENT', p); return { isDirectory: () => d.has(p), size: f.get(p)?.length ?? 0, mtime: new Date(2026, 0, 2, 3, 4) } },
         readdirSync: (p: string) => { if (!d.has(p)) fail('ENOENT', p); const base = p === '/' ? '/' : `${p}/`; return [...new Set([...f.keys(), ...d].filter((x) => x.startsWith(base) && x !== p).map((x) => x.slice(base.length).split('/')[0]))] },
         readFileSync: (p: string) => { const left = fs.slow.get(p) || 0; if (left) { fs.slow.set(p, left - 1); fail('EAGAIN', p) } if (!f.has(p)) fail('ENOENT', p); return f.get(p)! },
         writeFileSync: (p: string, v: string) => { if (!d.has(p.slice(0, p.lastIndexOf('/')) || '/')) fail('ENOENT', p); f.set(p, Buffer.from(v)) },
@@ -36,7 +36,7 @@ function setup(settings: Partial<AgentSettings> = {}) {
         apps: () => [{ command: 'ui.notepad', name: 'Notepad', description: 'Edits text' }, { command: 'ui.terminal', name: 'Terminal' }],
         appearance: () => ({ mode: 'system', appearance: 'dark' }), setAppearance: (m) => m === 'dark', viewerFor: () => 'ui.notepad',
         open: async (...a) => { opened.push(a); return { window: 8 } }, windowAction: (...a) => { acted.push(a); return true }, windowText: () => ({ text: 'x'.repeat(7000) }),
-        browser: () => 'ui.web-browser', settingsSections: () => ['04-wallpapers'], notify: () => {}, sleep: async () => {},
+        browser: () => 'ui.web-browser', settingsSections: () => ['04-wallpapers'], findMore: () => 'pkg_manager_find_apps', notify: () => {}, sleep: async () => {},
     }
     const run = async (name: string, input: Record<string, unknown> = {}) => (await planTool(name, input, env)).run() as Promise<any>
     const fails = async (name: string, input: Record<string, unknown>) => { try { const r = await run(name, input); return `no error: ${JSON.stringify(r)}` } catch (e) { return (e as Error).message } }
@@ -83,6 +83,7 @@ describe('input and settings', () => {
     })
     it('asks as set, and always about what leaves the OS', () => {
         expect(['changes', 'deletes', 'never'].map((m) => [mustAsk('change', m as any), mustAsk('delete', m as any), mustAsk('outside', m as any), mustAsk(undefined, m as any)])).toEqual([[true, true, true, false], [false, true, true, false], [false, false, true, false]])
+        for (const m of ['changes', 'deletes', 'never'] as const) expect(mustAsk('always', m), m).toBe(true)
     })
     it('shows hidden characters', () => { expect(plain('a\u202egnp.exe\u200b')).toBe('a\ufffdgnp.exe\ufffd'); expect(plain('x'.repeat(20), 5)).toBe('xxxxx…') })
 })
@@ -92,6 +93,7 @@ describe('reading', () => {
         const { run } = setup()
         const l = await run('list_directory', { path: '~' })
         expect(l.entries.map((e: any) => e.name)).toEqual(['notes.md', 'pic.png', 'projects/'])
+        expect(l.entries[0].changed).toBe('2026-01-02 03:04') // the user's clock, not UTC
         expect(await run('read_file', { path: '~/notes.md' })).toEqual({ path: '/home/user1/notes.md', lines: 3, text: 'one\ntwo\nthree' })
         expect(await run('read_file', { path: 'notes.md', start_line: 2 })).toMatchObject({ shown: '2–3', text: 'two\nthree' })
     })
@@ -200,6 +202,38 @@ describe('changing', () => {
         await expect((async () => p.run())()).rejects.toThrow(/changed in the meantime/)
         await run('delete_path', { path: '~/projects' })
         expect(fs.existsSync('/home/user1/projects')).toBe(false)
+    })
+})
+
+describe('finding an app', () => {
+    const app = (command: string, name: string, description = '') => ({ command, name, description })
+    const APPS = [
+        app('ui.pkg-manager', 'App Manager', 'Install and manage apps from registries.'),
+        app('ui.audioplayer', 'Media Player', 'Music player for audio files stored in the VFS. Playlist, shuffle and repeat.'),
+        app('ui.iframe', 'Browser', 'Simple web browser: shows one web address or HTML page in a window.'),
+        app('explorer', 'Files', 'File manager: browse, open, copy, move and delete files and folders.'),
+        app('ui.notepad', 'Notepad', 'Text and code editor: write notes, edit any text file, work in a folder as a project, search in files.'),
+        app('ui.pdf-viewer', 'PDF Viewer', 'Read PDF files: pages and outline in a side bar, find, zoom, rotate, selectable text and links.'),
+        app('ui.terminal', 'Terminal', 'xterm.js-powered terminal with tabbed sessions, shell commands, and VFS access.'),
+    ]
+    const first = (q: string) => findApps(APPS, q)[0]?.name
+    it('takes words, not only the exact phrase, and gives the best match first', () => {
+        const want = { 'text editor': 'Notepad', 'write a note': 'Notepad', 'an app to edit code': 'Notepad', 'command line': 'Terminal', 'music player': 'Media Player', 'web browser': 'Browser', 'file manager': 'Files', 'read a pdf': 'PDF Viewer', 'install apps': 'App Manager', NOTEPAD: 'Notepad', 'ui.terminal': 'Terminal', pad: 'Notepad' }
+        expect(Object.fromEntries(Object.keys(want).map((q) => [q, first(q)]))).toEqual(want)
+    })
+    it('leaves out what only just matches, and gives everything without a query', () => {
+        expect(findApps(APPS, 'text editor').map((a) => a.name)).not.toContain('Terminal')
+        expect(findApps(APPS, 'notepad')).toHaveLength(1)
+        expect(findApps(APPS, '  ')).toHaveLength(APPS.length)
+        expect(findApps(APPS, 'spreadsheet')).toEqual([])
+        expect(findApps(APPS, '((( $& \\')).toEqual([])
+    })
+    it('says where to look when nothing installed fits', async () => {
+        const { run, env } = setup()
+        expect(await run('list_apps', { query: 'spreadsheet' })).toEqual({ apps: [], note: 'No installed app matches. pkg_manager_find_apps searches the ones that can be installed.' })
+        env.findMore = () => undefined
+        expect((await run('list_apps', { query: 'spreadsheet' })).note).toMatch(/Without a query/)
+        expect(await run('list_apps')).toMatchObject({ apps: [{ command: 'ui.notepad' }, { command: 'ui.terminal' }] })
     })
 })
 

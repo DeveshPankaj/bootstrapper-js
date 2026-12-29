@@ -3349,6 +3349,7 @@ const ListDirConponent = ({ dir, openFile, showFileActions, showDirActions, hand
 const { remove } = platform.host.registerCommand("explorer", run, {
   icon: "folder",
   title: "Files",
+  description: "File manager: browse, open, copy, move and delete files and folders.",
   fileManager: true,
   fullScreen: false,
   header: {style: {backgroundColor: ''}}

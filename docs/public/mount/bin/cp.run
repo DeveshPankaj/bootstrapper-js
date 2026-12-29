@@ -9,9 +9,11 @@ if (!src || !dest) {
   return;
 }
 
-// Construct absolute paths
-const srcPath = `${pwd}/${src}`;
-const destPath = `${pwd}/${dest}`;
+const absolute = (p) => (p.startsWith('/') ? p : `${pwd}/${p}`);
+const srcPath = absolute(src);
+let destPath = absolute(dest);
+// Into a folder: the copy keeps its name.
+try { if (fs.statSync(destPath).isDirectory()) destPath = `${destPath.replace(/\/+$/, '')}/${srcPath.split('/').pop()}`; } catch (_) { /* a new file */ }
 
 // Check if the source file exists
 fs.exists(srcPath, (exists) => {

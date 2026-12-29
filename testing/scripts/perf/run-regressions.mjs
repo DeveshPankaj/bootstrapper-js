@@ -79,6 +79,7 @@ const scripts = [
     'testing/scripts/test-file-dialog.mjs',
     'testing/scripts/test-markdown-reader.mjs',
     'testing/scripts/test-terminal-python.mjs',
+    'testing/scripts/test-terminal-paths.mjs',
     'testing/scripts/test-claude.mjs',
     'testing/scripts/test-claude-bridge.mjs',
     'testing/scripts/test-claude-bridge-app.mjs',

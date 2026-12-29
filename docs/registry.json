@@ -16,7 +16,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/file-explorer/main.js",
-          "sha256": "3b3e014a1486a07c8e9284d3d3a7696a05e24b67ae8074bb8782fff6d4bf9abe"
+          "sha256": "6a00d19c3a5c4917b380651b93fa4f78fdf5f5b620d8488d179b23f5c90ef539"
         }
       ],
       "main": "main.js"
@@ -124,7 +124,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/pkg-manager/main.js",
-          "sha256": "56abf5d772ade2ae150a62c4cf72893685510a89fe3f984747aff0a3d76acbc6"
+          "sha256": "4663eda43fd01381d094c43f3b39455d4c5ebd67045e8d64248163c3c1b81de3"
         },
         {
           "dest": "loader.js",
