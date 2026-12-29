@@ -1,5 +1,5 @@
-// The ANOVA app's modules (docs/public/mount/opt/apps/anova): statistics against R's results,
-// file parsing (CSV, XLSX, ODS), the canonical data and its hash, the analysis setup, and the
+// The ANOVA app's modules (docs/public/mount/opt/apps/anova): the distributions against
+// high-precision values, statistics against R's results, file parsing (CSV, XLSX, ODS), the canonical data and its hash, the analysis setup, and the
 // report's escaping of names that come from the data. They are CommonJS files the app loads
 // through execString, so they're evaluated here the same way.
 // R reference values: R 4.x, datasets::PlantGrowth / ToothGrowth, and the RoundingTimes data
@@ -49,12 +49,66 @@ describe('distributions', () => {
         close(S.qnorm(0.975), 1.959964)           // qnorm(.975)
         close(S.pfUpper(4.84609, 2, 27), 0.01591, 4)
         close(S.pchisqUpper(7.98823, 2), 0.01842, 4)
-        close(S.qtukey(0.95, 3, 27), 3.50642605, 6) // qtukey(.95, 3, 27)
-        close(S.ptukey(3.50642605, 3, 27), 0.95, 6)
+        close(S.qrange(0.05, 3, 27), 3.50642605, 6) // qtukey(.95, 3, 27)
+    })
+    // Worked out from the definitions with mpmath at 17 to 40 digits, not with this code or R.
+    const VALUES: [string, number[], number][] = [
+        ['logGamma', [0.5], 0.5723649429247001], ['logGamma', [170.5], 704.0044277342047],
+        ['pnormUpper', [-1], 0.8413447460685429], ['pnormUpper', [0.3], 0.3820885778110474],
+        ['pnormUpper', [8.7], 1.6594208699647842e-18], ['pnormUpper', [37], 5.725571222524577e-300],
+        ['qnorm', [1e-300], -37.0470962993612], ['qnorm', [0.025], -1.9599639845400542], ['qnorm', [0.6], 0.25334710313579974],
+        ['ptTwo', [2.1, 1], 0.28292605624301793], ['ptTwo', [0.3, 3.3], 0.7820967566891293],
+        ['ptTwo', [12, 100.5], 4.070588424052801e-21], ['ptTwo', [2.1, 200000], 0.035730090374341517],
+        ['pfUpper', [4.84609, 2, 27], 0.01590993329973753], ['pfUpper', [1.7, 1.647, 34.58], 0.20091487205953188],
+        ['pfUpper', [90, 5, 200], 2.880242657491085e-49], ['pfUpper', [0.5, 49, 950], 0.9984604262708216],
+        ['pchisqUpper', [0.5, 1], 0.47950012218695346], ['pchisqUpper', [25, 9], 0.002971180485917622],
+        ['pchisqUpper', [120, 49], 6.876961427062865e-8], ['pchisqUpper', [1300, 1224], 0.06440928615637927],
+        ['prangeUpper', [3.50642605, 3, 27], 0.05000000557678779], ['prangeUpper', [6, 3, 2], 0.0920938042464869],
+        ['prangeUpper', [20, 25, 2], 0.0389933518191937], ['prangeUpper', [3.3, 10, 1000], 0.36814244861764575],
+        ['prangeUpper', [14, 6, 27], 2.5397032437854715e-9], ['prangeUpper', [0.3, 4, 10], 0.9964009191558867],
+        ['prangeUpper', [3.4, 4, 3.7], 0.2272305686796712], ['prangeUpper', [4.4, 50, 120], 0.5388856098766648],
+    ]
+    it.each(VALUES)('%s(%j) has the exact value to 11 digits', (name, args, want) => {
+        expect(Math.abs(S[name](...args) - want) / Math.abs(want)).toBeLessThan(1e-11)
+    })
+    it('two groups: the studentized range is √2 |t|, for any df and into the far tail', () => {
+        for (const df of [1, 1.7, 3, 27, 1000, 200000]) for (const q of [0.05, 1, 3, 7, 30]) {
+            const t = S.ptTwo(q / Math.SQRT2, df)
+            expect(Math.abs(S.prangeUpper(q, 2, df) - t)).toBeLessThan(1e-10 * t)
+        }
+    })
+    it('a critical value gives its p back, and the ends are safe', () => {
+        for (const [k, df] of [[2, 1], [3, 2], [5, 12.4], [50, 450]]) for (const p of [0.1, 0.05, 0.001]) {
+            expect(S.prangeUpper(S.qrange(p, k, df), k, df)).toBeCloseTo(p, 11)
+        }
+        expect([S.prangeUpper(0, 3, 9), S.prangeUpper(Infinity, 3, 9), S.pfUpper(Infinity, 2, 9), S.ptTwo(0, 9), S.qnorm(0.5)]).toEqual([1, 0, 0, 1, 0])
     })
     it('adjusts p-values like p.adjust', () => {
         expect(S.adjustP([0.01, 0.04, 0.03], 'bonferroni').map((x: number) => +x.toFixed(6))).toEqual([0.03, 0.12, 0.09])
         expect(S.adjustP([0.01, 0.04, 0.03], 'holm').map((x: number) => +x.toFixed(6))).toEqual([0.03, 0.06, 0.06])
+    })
+})
+
+describe('Shapiro–Wilk', () => {
+    // SciPy 1.15.3, scipy.stats.shapiro: one sample for each way the p-value is worked out.
+    const x = [4.1, 5.2, 3.3, 6.8, 5.0, 4.4, 7.9, 5.1, 4.9, 12.3, 5.5, 6.0]
+    it.each([
+        ['n = 3 (exact)', [1.1, 2.0, 4.5], 0.931256713, 0.493332875],
+        ['n = 5', [2.1, 3.4, 1.9, 5.6, 2.2], 0.803297006, 0.086182841],
+        ['n = 11', x.slice(0, 11), 0.788721971, 0.006685023],
+        ['n = 12', x, 0.796543687, 0.00856067],
+        ['n = 100', Array.from({ length: 100 }, (_, i) => (i + 1) ** 2), 0.896180054, 9.390246e-7],
+    ])('%s', (_name, values, W, p) => {
+        const r = S.shapiroWilk(values)
+        close(r.W, W, 7)
+        close(r.p, p, 7)
+    })
+    it('doesn’t depend on the unit or the order, and says why it can’t run', () => {
+        const a = S.shapiroWilk(x), b = S.shapiroWilk([...x].reverse().map((v) => v * 1e-200))
+        close(b.W, a.W, 12)
+        close(b.p, a.p, 12)
+        expect(S.shapiroWilk([1, 2]).note).toMatch(/at least 3/)
+        expect(S.shapiroWilk([2, 2, 2]).note).toMatch(/all values are equal/)
     })
 })
 

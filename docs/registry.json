@@ -437,7 +437,7 @@
       "id": "anova",
       "name": "ANOVA",
       "description": "Analysis of variance for research papers: one-way, two-way and repeated-measures ANOVA from CSV, Excel or ODS files, with assumption checks, post hoc tests and a report (APA results, charts, every formula with your numbers, and a citation of the data with its SHA-256).",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "icon": "query_stats",
       "category": "Data",
       "author": "bootstrapper-js",
@@ -446,12 +446,12 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/anova/main.js",
-          "sha256": "213bd384de82c685dbffbdaa5722d482c9971c10668114fa7bc10e0fda734b30"
+          "sha256": "7f5caf54dca149b91fc22f07547cc6c7be1b020bb27ff1bf0b311603dd772bda"
         },
         {
           "dest": "stats.js",
           "src": "/public/mount/opt/apps/anova/stats.js",
-          "sha256": "a7cd8314b92e229e1e45b42e5b7bdd79876ad07fde6922ea19ccda8a9a462674"
+          "sha256": "e5a4c1c4c9cfe6069a5d2841e69120f0ef1869a3e4ddbcd5cecf66e8b7990037"
         },
         {
           "dest": "table.js",
@@ -466,7 +466,7 @@
         {
           "dest": "report.js",
           "src": "/public/mount/opt/apps/anova/report.js",
-          "sha256": "d9741195e13b25d98d5de0d8ccb733c760f906e62fe5df7b0a98279458e470fe"
+          "sha256": "5f003c857fa12c840799e7d28ca45a237eb9ba31567ef219c58105cb8510ff49"
         },
         {
           "dest": "samples.js",

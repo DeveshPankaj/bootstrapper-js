@@ -503,7 +503,7 @@ const REFS = {
   games: ['Games, P. A., & Howell, J. F. (1976). Pairwise multiple comparison procedures with unequal n’s and/or variances: A Monte Carlo study. ', { i: 'Journal of Educational Statistics, 1' }, '(2), 113–125.'],
   dunn: ['Dunn, O. J. (1961). Multiple comparisons among means. ', { i: 'Journal of the American Statistical Association, 56' }, '(293), 52–64.'],
   holm: ['Holm, S. (1979). A simple sequentially rejective multiple test procedure. ', { i: 'Scandinavian Journal of Statistics, 6' }, '(2), 65–70.'],
-  copenhaver: ['Copenhaver, M. D., & Holland, B. (1988). Computation of the distribution of the maximum studentized range statistic with application to multiple significance testing of simple effects. ', { i: 'Journal of Statistical Computation and Simulation, 30' }, '(1), 1–15.'],
+  harter: ['Harter, H. L. (1960). Tables of range and studentized range. ', { i: 'The Annals of Mathematical Statistics, 31' }, '(4), 1122–1147.'],
   mauchly: ['Mauchly, J. W. (1940). Significance test for sphericity of a normal n-variate distribution. ', { i: 'The Annals of Mathematical Statistics, 11' }, '(2), 204–209.'],
   greenhouse: ['Greenhouse, S. W., & Geisser, S. (1959). On methods in the analysis of profile data. ', { i: 'Psychometrika, 24' }, '(2), 95–112.'],
   huynh: ['Huynh, H., & Feldt, L. S. (1976). Estimation of the Box correction for degrees of freedom from sample data in randomized block and split-plot designs. ', { i: 'Journal of Educational Statistics, 1' }, '(1), 69–82.'],
@@ -895,8 +895,8 @@ function buildReport(model, S) {
     blocks.push({ k: 'h2', id: 'posthoc', text: 'Post hoc comparisons' });
     const m = R.posthoc.method;
     refs.add(m === 'tukey' ? 'tukey' : m === 'games-howell' ? 'games' : m === 'holm' ? 'holm' : 'dunn');
-    if (m === 'tukey') refs.add('kramer').add('copenhaver');
-    if (m === 'games-howell') refs.add('copenhaver');
+    if (m === 'tukey') refs.add('kramer').add('harter');
+    if (m === 'games-howell') refs.add('harter');
     if (R.design === 'one-way') blocks.push(phTable(R.posthoc.rows, `Pairwise comparisons of ${L.dv} by ${L.factor}`, m, 'd is Cohen’s d with the pooled SD of the pair.'));
     else if (R.design === 'two-way') {
       const note = `Comparisons of marginal means with the model’s error term (MS = ${num(R.error.ms)}, df = ${R.error.df}). d uses the pooled SD of the pair.`;
@@ -942,10 +942,10 @@ function buildReport(model, S) {
     rows.push(['Post hoc', [R.posthoc ? POSTHOC_NAMES[R.posthoc.method] + (model.options?.posthoc === 'games-howell' && R.design === 'two-way' ? ' (Games–Howell is for one-way designs)' : '') : 'none']]);
     rows.push(['Missing values', [R.design === 'repeated' ? 'Subjects without a numeric value in every condition were left out (listwise).' : 'Rows without a numeric dependent value or a factor level were left out (listwise).']]);
     rows.push(['Software', [`${appText}${meta.platform ? `, ${meta.platform}` : ''}. Runs in the browser; the data never leave the computer.`]]);
-    rows.push(['Computation', ['p-values from the F, t and χ² distributions (regularized incomplete beta and gamma functions) and the studentized range distribution (Copenhaver & Holland, 1988, as R computes it). Results for the bundled sample data match R’s aov, oneway.test, kruskal.test, TukeyHSD, pairwise.t.test, shapiro.test and friedman.test.']]);
+    rows.push(['Computation', ['p-values from the F, t and χ² distributions (regularized incomplete beta function and finite sums) and the studentized range distribution (Harter, 1960), integrated numerically. Results for the bundled sample data match R’s aov, oneway.test, kruskal.test, TukeyHSD, pairwise.t.test, shapiro.test and friedman.test.']]);
     if (meta.notes) rows.push(['Notes', [meta.notes]]);
     blocks.push({ k: 'kv', rows });
-    refs.add('copenhaver');
+    refs.add('harter');
   }
 
   // References

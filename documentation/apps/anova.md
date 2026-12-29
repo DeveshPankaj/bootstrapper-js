@@ -19,12 +19,27 @@ registry entry's `files`.
 
 | File | What it holds |
 |---|---|
-| `stats.js` | Distributions: normal, t, F, χ², and the studentized range (`ptukey`/`qtukey`, ported from R). Descriptives, Shapiro–Wilk (Royston), Levene / Brown–Forsythe, `p.adjust` methods, and the three analyses `runOneWay`, `runTwoWay`, `runRepeated`. No DOM. |
+| `stats.js` | Distributions: normal, t, F, χ², and the studentized range (`prangeUpper` / `qrange`), all as upper tails. Descriptives, Shapiro–Wilk (Royston), Levene / Brown–Forsythe, `p.adjust` methods, and the three analyses `runOneWay`, `runTwoWay`, `runRepeated`. No DOM. |
 | `table.js` | File formats: CSV / TSV / JSON / XLSX / ODS (its own zip reader, inflate passed in), column types, missing values, and the canonical CSV the data hash is taken of. No DOM. |
 | `analysis.js` | From a table and a setup (design, layout, roles) to the arguments of the analysis: `guessSetup`, `defaultsFor`, `runAnalysis`. Refuses bad setups with a message. |
 | `report.js` | The report as blocks, rendered to HTML (MathML formulas, SVG charts) and Markdown (LaTeX formulas). Also the APA sentences, the plain-language reading, the citation and BibTeX. |
 | `samples.js` | Three sample data sets with their sources: PlantGrowth (one-way), ToothGrowth (two-way), RoundingTimes (repeated measures). |
 | `main.js` | The window. |
+
+**No code from R in `stats.js`.** R is under the GPL and this repo is MIT, and *Numerical Recipes*
+doesn't allow its code to be republished either. Up to 1.0.0 the studentized range, Shapiro–Wilk and
+the normal quantile followed R's source, and the gamma and beta functions followed *Numerical
+Recipes*. Since 1.0.1 they're written from the published formulas, each named at its function:
+
+- **Normal:** a trapezoidal sum (Hunter & Regan, 1972). The quantile is Newton's method on it.
+- **t and F:** the incomplete beta function's continued fraction (DLMF 8.17.22). **χ²:** a finite sum.
+- **Studentized range:** its definition (Harter, 1960), as two trapezoidal sums. The range's own
+  probabilities are kept per number of groups, so many comparisons cost little.
+- **Shapiro–Wilk:** Royston's published approximations (1992, 1995).
+
+They agree with high-precision values (mpmath) to 11 digits or more. The old studentized range was
+less exact with few error degrees of freedom: for 25 groups, q = 20 and df = 2 it gave .0399, and the
+right value is .0390. When changing any of this, start from a paper or the DLMF, never from R's source.
 
 ## Data in
 
@@ -109,7 +124,8 @@ registry entry's `files`.
 
 ## Tests and tools
 
-- `testing/unit/anova.test.ts`: the statistics against R, CSV / XLSX / ODS parsing, the
+- `testing/unit/anova.test.ts`: the distributions against high-precision values, the statistics
+  against R, CSV / XLSX / ODS parsing, the
   canonical CSV and the samples' hashes, setup errors, and escaping in the report.
 - `testing/scripts/test-anova.mjs`: the app in the OS. It installs from the registry, then runs
   the samples, the controls, files through the file dialog (a hostile CSV, a two-sheet XLSX, an

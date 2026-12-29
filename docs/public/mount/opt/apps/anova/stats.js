@@ -1,134 +1,102 @@
 // ANOVA app (opt/apps/anova): the statistics, without any UI. Every function is pure: arrays of
-// numbers in, plain objects out. Checked against R in testing/unit/anova.test.ts (PlantGrowth,
-// ToothGrowth and RoundingTimes, and R's distribution functions).
+// numbers in, plain objects out. testing/unit/anova.test.ts checks them against high-precision values
+// of the distributions and against R's results for PlantGrowth, ToothGrowth and RoundingTimes.
 //
 // Methods (cited in the report): one-way ANOVA (Fisher), Welch's ANOVA (Welch 1951),
 // Kruskal–Wallis (1952), Levene's test centred on the median (Brown & Forsythe 1974),
-// Shapiro–Wilk (Royston 1995, algorithm AS R94), Tukey–Kramer HSD and Games–Howell (studentized
-// range, Copenhaver & Holland 1988), Bonferroni and Holm (1979) pairwise t-tests, two-way factorial
-// ANOVA by least squares with sum-to-zero coding (Type III or Type II sums of squares), one-way
-// repeated-measures ANOVA with Mauchly's test (1940) and the Greenhouse–Geisser (1959) and
-// Huynh–Feldt (1976) corrections, and Friedman's test (1937).
-
-const TINY = 1e-300;
-const EPS = 1e-15;
-
-// ── Special functions ──────────────────────────────────────────────────────────────────────
-const LANCZOS = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
-  -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
-
-function logGamma(x) {
-  if (x < 0.5) return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * x))) - logGamma(1 - x);
-  x -= 1;
-  let a = LANCZOS[0];
-  const t = x + 7.5;
-  for (let i = 1; i < 9; i++) a += LANCZOS[i] / (x + i);
-  return 0.5 * Math.log(2 * Math.PI) + (x + 0.5) * Math.log(t) - t + Math.log(a);
-}
-
-// Regularized incomplete gamma: P(a, x) by its series, Q(a, x) by its continued fraction.
-function gammaSeries(a, x) {
-  let ap = a, sum = 1 / a, del = sum;
-  for (let n = 0; n < 10000; n++) {
-    ap += 1; del *= x / ap; sum += del;
-    if (Math.abs(del) < Math.abs(sum) * EPS) break;
-  }
-  return sum * Math.exp(-x + a * Math.log(x) - logGamma(a));
-}
-function gammaFraction(a, x) {
-  let b = x + 1 - a, c = 1 / TINY, d = 1 / b, h = d;
-  for (let i = 1; i < 10000; i++) {
-    const an = -i * (i - a);
-    b += 2;
-    d = an * d + b; if (Math.abs(d) < TINY) d = TINY;
-    c = b + an / c; if (Math.abs(c) < TINY) c = TINY;
-    d = 1 / d;
-    const del = d * c;
-    h *= del;
-    if (Math.abs(del - 1) < EPS) break;
-  }
-  return Math.exp(-x + a * Math.log(x) - logGamma(a)) * h;
-}
-const gammaP = (a, x) => (x <= 0 ? 0 : x < a + 1 ? gammaSeries(a, x) : 1 - gammaFraction(a, x));
-const gammaQ = (a, x) => (x <= 0 ? 1 : x < a + 1 ? 1 - gammaSeries(a, x) : gammaFraction(a, x));
-
-// Regularized incomplete beta I_x(a, b) (continued fraction, Numerical Recipes' betacf).
-function betaFraction(x, a, b) {
-  const qab = a + b, qap = a + 1, qam = a - 1;
-  let c = 1, d = 1 - qab * x / qap;
-  if (Math.abs(d) < TINY) d = TINY;
-  d = 1 / d;
-  let h = d;
-  for (let m = 1; m <= 10000; m++) {
-    const m2 = 2 * m;
-    let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
-    d = 1 + aa * d; if (Math.abs(d) < TINY) d = TINY;
-    c = 1 + aa / c; if (Math.abs(c) < TINY) c = TINY;
-    d = 1 / d; h *= d * c;
-    aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
-    d = 1 + aa * d; if (Math.abs(d) < TINY) d = TINY;
-    c = 1 + aa / c; if (Math.abs(c) < TINY) c = TINY;
-    d = 1 / d;
-    const del = d * c;
-    h *= del;
-    if (Math.abs(del - 1) < 3e-16) break;
-  }
-  return h;
-}
-function betaInc(x, a, b) {
-  if (x <= 0) return 0;
-  if (x >= 1) return 1;
-  const bt = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
-  return x < (a + 1) / (a + b + 2) ? bt * betaFraction(x, a, b) / a : 1 - bt * betaFraction(1 - x, b, a) / b;
-}
+// Shapiro–Wilk (with Royston's 1995 approximations), Tukey–Kramer HSD and Games–Howell (studentized
+// range, Harter 1960), Bonferroni and Holm (1979) pairwise t-tests, two-way factorial ANOVA by least
+// squares with sum-to-zero coding (Type III or Type II sums of squares), one-way repeated-measures
+// ANOVA with Mauchly's test (1940) and the Greenhouse–Geisser (1959) and Huynh–Feldt (1976)
+// corrections, and Friedman's test (1937).
 
 // ── Distributions ─────────────────────────────────────────────────────────────────────────
-const erfc = (z) => (z < 0 ? 2 - erfc(-z) : gammaQ(0.5, z * z));
-const pnorm = (x) => (x >= 0 ? 1 - 0.5 * erfc(x / Math.SQRT2) : 0.5 * erfc(-x / Math.SQRT2));
-const pnormUpper = (x) => (x >= 0 ? 0.5 * erfc(x / Math.SQRT2) : 1 - 0.5 * erfc(-x / Math.SQRT2));
-// A fast Φ (relative error under 1.2e-7) for the studentized range's inner integrals.
-function pnormFast(x) {
-  const z = Math.abs(x) / Math.SQRT2, t = 1 / (1 + 0.5 * z);
-  const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806
-    + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
-  return x >= 0 ? 1 - 0.5 * r : 0.5 * r;
+// Written from the published formulas named at each function, with no code taken from R (GPL),
+// Numerical Recipes or any other library. Keep it so: the repo is under the MIT licence.
+// Upper tails are summed directly, never taken as 1 − P, so tiny p-values keep their digits.
+const SQRT_2PI = Math.sqrt(2 * Math.PI);
+
+// ln Γ(x) = (x − ½) ln x − x + ½ ln 2π + stirlingRest(x), for x > 0. From 10 up the rest is
+// Stirling's series (DLMF 5.11.1); below 10, Γ(x + 1) = x Γ(x) leads up to it.
+function stirlingRest(x) {
+  let rest = 0;
+  for (; x < 10; x++) rest += (x + 0.5) * Math.log1p(1 / x) - 1;
+  const r = 1 / (x * x);
+  return rest + (1 / 12 - r * (1 / 360 - r * (1 / 1260 - r * (1 / 1680 - r * (1 / 1188 - r * (691 / 360360 - r / 156)))))) / x;
+}
+const logGamma = (x) => (x - 0.5) * Math.log(x) - x + Math.log(SQRT_2PI) + stirlingRest(x);
+
+// I_x(a, b), the regularized incomplete beta function, where y is 1 − x. The continued fraction
+// (DLMF 8.17.22) is worked out from its last term back to the first, twice as deep each time until
+// the value settles. It's quick for x up to (a + 1) / (a + b + 2); past that, I_x(a, b) = 1 − I_y(b, a).
+function betaFraction(a, b, x, y) {
+  // x^a y^b / (a B(a, b)). The large parts of the three gamma functions are cancelled by hand, and
+  // off = (a + b) x − a is taken from the smaller numbers, which keeps its digits.
+  const s = a + b, off = a > b ? b - y * s : x * s - a;
+  const front = Math.sqrt(b / (a * s)) / SQRT_2PI
+    * Math.exp(a * Math.log1p(off / a) + b * Math.log1p(-off / b) + stirlingRest(s) - stirlingRest(a) - stirlingRest(b));
+  let value = 0;
+  for (let depth = 16; depth <= 65536; depth *= 2) {
+    const before = value;
+    let f = 1;
+    for (let j = depth; j > 0; j--) {
+      const m = j >> 1, d = j % 2 ? -(a + m) * (s + m) : m * (b - m);
+      f = 1 + d * x / ((a + j - 1) * (a + j) * f);
+    }
+    value = front / f;
+    if (Math.abs(value - before) <= 1e-15 * value) break;
+  }
+  return value;
+}
+const betaInc = (a, b, x, y = 1 - x) => (x <= 0 ? 0 : y <= 0 ? 1
+  : x <= (a + 1) / (a + b + 2) ? betaFraction(a, b, x, y) : 1 - betaFraction(b, a, y, x));
+
+// P(Z > x) for a standard normal Z: x e^(−x²/2) / 2π · ∫ e^(−t²/2) / (x² + t²) dt, with the integral
+// by the trapezoidal rule. At this step the rule is exact to double precision once the pole at
+// t = ix is added back (Hunter & Regan 1972, Mathematics of Computation 26, 539–541).
+const NORMAL_STEP = 0.72, NORMAL_POLE = 2 * Math.PI / NORMAL_STEP;
+const NORMAL_T2 = Float64Array.from({ length: 12 }, (_, i) => ((i + 0.5) * NORMAL_STEP) ** 2);
+const NORMAL_WEIGHT = NORMAL_T2.map((t2) => Math.exp(-t2 / 2) * NORMAL_STEP / Math.PI);
+function pnormUpper(x) {
+  if (x < 0) return 1 - pnormUpper(-x);
+  if (x > 39) return 0;
+  const x2 = x * x;
+  let s = 0;
+  for (let i = 0; i < NORMAL_T2.length; i++) s += NORMAL_WEIGHT[i] / (x2 + NORMAL_T2[i]);
+  return x * Math.exp(-x2 / 2) * s + (x < NORMAL_POLE ? 1 / (1 + Math.exp(NORMAL_POLE * x)) : 0);
 }
 
-// Inverse normal: Wichura's algorithm AS 241 (PPND16), about 1e-16.
+// The x with P(Z < x) = p, by Newton's method on ln P(Z > x). That curve is concave and the start
+// is never too small, so every step closes in from the same side.
 function qnorm(p) {
   if (!(p > 0)) return -Infinity;
   if (!(p < 1)) return Infinity;
-  const q = p - 0.5;
-  if (Math.abs(q) <= 0.425) {
-    const r = 0.180625 - q * q;
-    return q * (((((((r * 2509.0809287301226727 + 33430.575583588128105) * r + 67265.770927008700853) * r + 45921.953931549871457) * r
-      + 13731.693765509461125) * r + 1971.5909503065514427) * r + 133.14166789178437745) * r + 3.387132872796366608)
-      / (((((((r * 5226.495278852545925 + 28729.085735721942674) * r + 39307.89580009271061) * r + 21213.794301586595867) * r
-      + 5394.1960214247511077) * r + 687.1870074920579083) * r + 42.313330701600911252) * r + 1);
-  }
-  let r = Math.sqrt(-Math.log(q < 0 ? p : 1 - p)), val;
-  if (r <= 5) {
-    r -= 1.6;
-    val = (((((((r * 7.7454501427834140764e-4 + 0.0227238449892691845833) * r + 0.24178072517745061177) * r + 1.27045825245236838258) * r
-      + 3.64784832476320460504) * r + 5.7694972214606914055) * r + 4.6303378461565452959) * r + 1.42343711074968357734)
-      / (((((((r * 1.05075007164441684324e-9 + 5.475938084995344946e-4) * r + 0.0151986665636164571966) * r + 0.14810397642748007459) * r
-      + 0.68976733498510000455) * r + 1.6763848301838038494) * r + 2.05319162663775882187) * r + 1);
-  } else {
-    r -= 5;
-    val = (((((((r * 2.01033439929228813265e-7 + 2.71155556874348757815e-5) * r + 0.0012426609473880784386) * r + 0.026532189526576123093) * r
-      + 0.29656057182850489123) * r + 1.7848265399172913358) * r + 5.4637849111641143699) * r + 6.6579046435011037772)
-      / (((((((r * 2.04426310338993978564e-15 + 1.4215117583164458887e-7) * r + 1.8463183175100546818e-5) * r + 7.868691311456132591e-4) * r
-      + 0.0148753612908506148525) * r + 0.13692988092273580531) * r + 0.59983220655588793769) * r + 1);
-  }
-  return q < 0 ? -val : val;
+  if (p > 0.5) return -qnorm(1 - p);
+  let x = Math.sqrt(-2 * Math.log(2 * p)), step;
+  do {
+    const tail = pnormUpper(x);
+    step = Math.log(p / tail) * tail * SQRT_2PI * Math.exp(x * x / 2);
+    x -= step;
+  } while (step > 1e-9);
+  return 0 - x;
 }
 
-// Student's t: P(|T| > |t|), and the t with P(T > t) = p.
-const ptTwo = (t, df) => (Number.isFinite(t) ? betaInc(df / (df + t * t), df / 2, 0.5) : 0);
+// Student's t: P(|T| > |t|) and P(T > t). F: P(F > f).
+const ptTwo = (t, df) => (Number.isFinite(t) ? betaInc(df / 2, 0.5, df / (df + t * t), t * t / (df + t * t)) : 0);
 const ptUpper = (t, df) => (t >= 0 ? ptTwo(t, df) / 2 : 1 - ptTwo(t, df) / 2);
-// F: P(F > f). Chi-square: P(X > x).
-const pfUpper = (f, d1, d2) => (!(f > 0) ? 1 : !Number.isFinite(f) ? 0 : betaInc(d2 / (d2 + d1 * f), d2 / 2, d1 / 2));
-const pchisqUpper = (x, df) => (!(x > 0) ? 1 : gammaQ(df / 2, x / 2));
+const pfUpper = (f, d1, d2) => (!(f > 0) ? 1 : !Number.isFinite(f) ? 0
+  : betaInc(d2 / 2, d1 / 2, d2 / (d2 + d1 * f), d1 * f / (d2 + d1 * f)));
+
+// Chi-square with a whole number of degrees of freedom, P(X > x), as a finite sum: with y = x/2,
+// e^(−y) y^j / Γ(j + 1) for j = df/2 − 1, df/2 − 2, … down to 0 or ½, and for an odd df also
+// P(|Z| > √x) (DLMF 8.4.10 and 8.4.14).
+function pchisqUpper(x, df) {
+  if (!(x > 0)) return 1;
+  if (x === Infinity) return 0;
+  let p = df % 2 ? 2 * pnormUpper(Math.sqrt(x)) : 0;
+  for (let j = df / 2 - 1; j >= 0; j--) p += Math.exp(j * Math.log(x / 2) - x / 2 - logGamma(j + 1));
+  return Math.min(1, p);
+}
 
 // The x where a decreasing function f reaches target (bracketed, then Illinois regula falsi).
 function solveDecreasing(f, target, lo = 0, hi = 1) {
@@ -146,91 +114,58 @@ function solveDecreasing(f, target, lo = 0, hi = 1) {
 const qt = (p, df) => solveDecreasing((t) => ptUpper(t, df), p, 0, 2);                  // upper-tail p
 const qf = (p, d1, d2) => solveDecreasing((f) => pfUpper(f, d1, d2), p, 0, 4);          // upper-tail p
 
-// Studentized range distribution (Copenhaver & Holland 1988, as in R's ptukey): P(Q < q) for
-// cc means and df degrees of freedom (rr = 1 range).
-const XLEG = [0.981560634246719250690549090149, 0.904117256370474856678465866119, 0.769902674194304687036893833213,
-  0.587317954286617447296702418941, 0.367831498998180193752691536644, 0.125233408511468915472441369464];
-const ALEG = [0.047175336386511827194615961485, 0.106939325995318430960254718194, 0.160078328543346226334652529543,
-  0.203167426723065921749064455810, 0.233492536538354808760849898925, 0.249147045813402785000562436043];
-const XLEGQ = [0.989400934991649932596154173450, 0.944575023073232576077988415535, 0.865631202387831743880467897712,
-  0.755404408355003033895101194847, 0.617876244402643748446671764049, 0.458016777657227386342419442984,
-  0.281603550779258913230460501460, 0.950125098376374401853193354250e-1];
-const ALEGQ = [0.271524594117540948517805724560e-1, 0.622535239386478928628438369944e-1, 0.951585116824927848099251076022e-1,
-  0.124628971255533872052476282192, 0.149595988816576732081501730547, 0.169156519395002538189312079030,
-  0.182603415044923588866763667969, 0.189450610455068496285396723208];
-const SQRT_2PI = Math.sqrt(2 * Math.PI);
+// The studentized range from its definition (Harter 1960): Q is the range of k standard normals
+// over an independent S = √(χ²/df). Both integrals run over a whole line on which the function fades
+// out at either end, where a sum in equal steps converges exponentially fast (Trefethen & Weideman
+// 2014, SIAM Review 56, 385–458). The steps below give about 13 correct digits.
 
-function wprob(w, rr, cc) {
-  const nleg = 12, ihalf = 6, C1 = -30, C2 = -50, C3 = 60, bb = 8, wlar = 3;
-  const qsqz = w * 0.5;
-  if (qsqz >= bb) return 1;
-  let prW = 2 * pnormFast(qsqz) - 1;
-  prW = prW >= Math.exp(C2 / cc) ? Math.pow(prW, cc) : 0;
-  const wincr = w > wlar ? 2 : 3;
-  let blb = qsqz;
-  const binc = (bb - qsqz) / wincr;
-  let bub = blb + binc, einsum = 0;
-  const cc1 = cc - 1;
-  for (let wi = 1; wi <= wincr; wi++) {
-    let elsum = 0;
-    const a = 0.5 * (bub + blb), b = 0.5 * (bub - blb);
-    for (let jj = 1; jj <= nleg; jj++) {
-      let j, xx;
-      if (ihalf < jj) { j = nleg - jj + 1; xx = XLEG[j - 1]; } else { j = jj; xx = -XLEG[j - 1]; }
-      const ac = a + b * xx, qexpo = ac * ac;
-      if (qexpo > C3) break;
-      const pplus = 2 * pnormFast(ac), pminus = 2 * pnormFast(ac - w);
-      let rinsum = pplus * 0.5 - pminus * 0.5;
-      if (rinsum >= Math.exp(C1 / cc1)) {
-        rinsum = ALEG[j - 1] * Math.exp(-(0.5 * qexpo)) * Math.pow(rinsum, cc1);
-        elsum += rinsum;
-      }
-    }
-    elsum *= (2 * b * cc) / SQRT_2PI;
-    einsum += elsum;
-    blb = bub;
-    bub += binc;
+// P(range of k standard normals > w): the smallest value is z, and the others all lie above z but
+// not all below z + w. So it sums k φ(z) [U(z)^(k−1) − (U(z) − U(z + w))^(k−1)], U(z) = P(Z > z).
+// The parts that don't depend on w are kept per k.
+const RANGE_GRIDS = new Map();
+function rangeUpper(w, k) {
+  if (w > 54) return 0; // below the smallest double
+  let g = RANGE_GRIDS.get(k);
+  if (!g) RANGE_GRIDS.set(k, g = { step: 0.7 / Math.sqrt(k), z: [], above: [], weight: [] });
+  const from = -Math.sqrt(80 + w * w / 2); // φ(z) is nothing next to the sum from here down
+  for (let z = g.z.length ? g.z[g.z.length - 1] - g.step : 6.5; z > from - g.step; z -= g.step) {
+    const above = pnormUpper(z), weight = k * g.step * Math.exp(-z * z / 2) / SQRT_2PI * Math.pow(above, k - 1);
+    if (!g.z.length && weight < 1e-18) continue;
+    g.z.push(z); g.above.push(above); g.weight.push(weight);
   }
-  prW += einsum;
-  if (prW <= Math.exp(C1 / rr)) return 0;
-  prW = Math.pow(prW, rr);
-  return prW >= 1 ? 1 : prW;
+  let p = 0;
+  for (let i = 0; i < g.z.length && g.z[i] > from; i++) {
+    p -= g.weight[i] * Math.expm1((k - 1) * Math.log1p(-Math.min(1, pnormUpper(g.z[i] + w) / g.above[i])));
+  }
+  return p;
 }
 
-function ptukey(q, cc, df, rr = 1) {
-  if (!(q > 0)) return 0;
-  if (!Number.isFinite(q)) return 1;
-  if (df > 25000) return wprob(q, rr, cc);
-  const nlegq = 16, ihalfq = 8, eps1 = -30, eps2 = 1e-14;
-  const f2 = df * 0.5;
-  let f2lf = f2 * Math.log(df) - df * Math.LN2 - logGamma(f2);
-  const f21 = f2 - 1, ff4 = df * 0.25;
-  const ulen = df <= 100 ? 1 : df <= 800 ? 0.5 : df <= 5000 ? 0.25 : 0.125;
-  f2lf += Math.log(ulen);
-  let ans = 0;
-  for (let i = 1; i <= 50; i++) {
-    let otsum = 0;
-    const twa1 = (2 * i - 1) * ulen;
-    for (let jj = 1; jj <= nlegq; jj++) {
-      let j, t1;
-      if (ihalfq < jj) {
-        j = jj - ihalfq - 1;
-        t1 = f2lf + f21 * Math.log(twa1 + XLEGQ[j] * ulen) - (XLEGQ[j] * ulen + twa1) * ff4;
-      } else {
-        j = jj - 1;
-        t1 = f2lf + f21 * Math.log(twa1 - XLEGQ[j] * ulen) + (XLEGQ[j] * ulen - twa1) * ff4;
-      }
-      if (t1 >= eps1) {
-        const qsqz = ihalfq < jj ? q * Math.sqrt((XLEGQ[j] * ulen + twa1) * 0.5) : q * Math.sqrt((-(XLEGQ[j] * ulen) + twa1) * 0.5);
-        otsum += wprob(qsqz, rr, cc) * ALEGQ[j] * Math.exp(t1);
-      }
-    }
-    if (i * ulen >= 1 && otsum <= eps2) break;
-    ans += otsum;
-  }
-  return Math.min(1, ans);
+// P(Q > q): the average of P(range > q S) over S. With u = ln S, the density of S is proportional
+// to e^(df (u − e^(2u)/2)), which is highest at u = 0; the sum goes outwards from there. It may start
+// anywhere, so its points sit at whole multiples of the step in ln(q S): the same ones for every q
+// and df, and each P(range > …) is worked out once.
+const RANGE_KNOWN = new Map();
+function prangeUpper(q, k, df) {
+  if (!(q > 0)) return 1;
+  if (q === Infinity) return 0;
+  if (!(df > 0)) return NaN;
+  let step = 1 / 8;
+  while (step * step * (df + 14 + k / 4) > 0.25) step /= 2;
+  const key = `${k}/${step}`, known = RANGE_KNOWN.get(key) || new Map(), middle = Math.round(Math.log(q) / step);
+  RANGE_KNOWN.set(key, known);
+  let total = 0, p = 0;
+  const add = (i) => {
+    const u = i * step - Math.log(q), density = Math.exp(df * (u - Math.expm1(2 * u) / 2));
+    if (!known.has(i)) known.set(i, rangeUpper(Math.exp(i * step), k));
+    total += density;
+    p += density * known.get(i);
+    return density;
+  };
+  for (let i = middle; add(i) > 1e-17; i++);
+  for (let i = middle - 1; add(i) > 1e-17 * p; i--);
+  return p / total;
 }
-const qtukey = (p, cc, df) => solveDecreasing((q) => 1 - ptukey(q, cc, df), 1 - p, 0, 4);
+const qrange = (p, k, df) => solveDecreasing((q) => prangeUpper(q, k, df), p, 0, 4);    // upper-tail p
 
 // ── Small helpers ─────────────────────────────────────────────────────────────────────────
 const sum = (a) => { let s = 0; for (const v of a) s += v; return s; };
@@ -291,67 +226,44 @@ function adjustP(ps, method) {
   return ps.slice();
 }
 
-// ── Shapiro–Wilk (Royston 1995, AS R94; 3 ≤ n ≤ 5000) ───────────────────────────────────────
-const poly = (cc, x) => { let p = cc[cc.length - 1]; for (let j = cc.length - 2; j > 0; j--) p = p * x + cc[j]; return cc.length > 1 ? cc[0] + p * x : cc[0]; };
+// ── Shapiro–Wilk (3 ≤ n ≤ 5000) ───────────────────────────────────────────────────────────
+// The weights and the p-value from the approximations Royston published (1992, 1995). Polynomials
+// are listed from the constant term up.
+const polynomial = (c, x) => c.reduceRight((s, v) => s * x + v, 0);
+const SW_LARGEST = [0, 0.221157, -0.147981, -2.07119, 4.434685, -2.706056];  // in 1/√n
+const SW_SECOND = [0, 0.042981, -0.293762, -1.752461, 5.682633, -3.582633];
+const SW_SMALL_N = { mean: [0.544, -0.39978, 0.025054, -0.0006714], logSd: [1.3822, -0.77857, 0.062767, -0.0020322] };  // in n
+const SW_LARGE_N = { mean: [-1.5861, -0.31082, -0.083751, 0.0038915], logSd: [-0.4803, -0.082676, 0.0030302] };         // in ln n
+
+// The weights of the largest value, the second largest, … down to the middle. The smallest values
+// get the same ones with a minus sign, and their squares add up to 1.
+function shapiroWeights(n) {
+  if (n === 3) return [Math.SQRT1_2];
+  const scores = Array.from({ length: n >> 1 }, (_, i) => qnorm((n - i - 0.375) / (n + 0.25)));
+  const squares = (a) => 2 * a.reduce((s, v) => s + v * v, 0), all = squares(scores);
+  const ends = (n > 5 ? [SW_LARGEST, SW_SECOND] : [SW_LARGEST])
+    .map((c, i) => scores[i] / Math.sqrt(all) + polynomial(c, 1 / Math.sqrt(n)));
+  const scale = Math.sqrt((1 - squares(ends)) / (all - squares(scores.slice(0, ends.length))));
+  return scores.map((v, i) => (i < ends.length ? ends[i] : v * scale));
+}
+
 function shapiroWilk(values) {
-  const x = sorted(values), n = x.length;
+  const x = sorted(values), n = x.length, range = x[n - 1] - x[0];
   if (n < 3) return { W: NaN, p: NaN, n, note: 'needs at least 3 values' };
   if (n > 5000) return { W: NaN, p: NaN, n, note: 'works on 5000 values at most' };
-  const range = x[n - 1] - x[0];
-  if (range < 1e-19) return { W: NaN, p: NaN, n, note: 'all values are equal' };
-  const nn2 = Math.floor(n / 2), a = new Float64Array(nn2 + 1); // 1-based
-  const g = [-2.273, 0.459], c1 = [0, 0.221157, -0.147981, -2.07119, 4.434685, -2.706056];
-  const c2 = [0, 0.042981, -0.293762, -1.752461, 5.682633, -3.582633], c3 = [0.544, -0.39978, 0.025054, -6.714e-4];
-  const c4 = [1.3822, -0.77857, 0.062767, -0.0020322], c5 = [-1.5861, -0.31082, -0.083751, 0.0038915], c6 = [-0.4803, -0.082676, 0.0030302];
-  const an = n;
-  if (n === 3) a[1] = Math.SQRT1_2;
-  else {
-    const an25 = an + 0.25;
-    let summ2 = 0;
-    for (let i = 1; i <= nn2; i++) { a[i] = qnorm((i - 0.375) / an25); summ2 += a[i] * a[i]; }
-    summ2 *= 2;
-    const ssumm2 = Math.sqrt(summ2), rsn = 1 / Math.sqrt(an);
-    const a1 = poly(c1, rsn) - a[1] / ssumm2;
-    let i1, fac;
-    if (n > 5) {
-      i1 = 3;
-      const a2 = -a[2] / ssumm2 + poly(c2, rsn);
-      fac = Math.sqrt((summ2 - 2 * a[1] * a[1] - 2 * a[2] * a[2]) / (1 - 2 * a1 * a1 - 2 * a2 * a2));
-      a[2] = a2;
-    } else {
-      i1 = 2;
-      fac = Math.sqrt((summ2 - 2 * a[1] * a[1]) / (1 - 2 * a1 * a1));
-    }
-    a[1] = a1;
-    for (let i = i1; i <= nn2; i++) a[i] /= -fac;
-  }
-  const sign = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
-  let sx = x[0] / range, sa = -a[1];
-  for (let i = 1, j = n - 1; i < n; j--) {
-    sx += x[i] / range;
-    i++;
-    if (i !== j) sa += sign(i - j) * a[Math.min(i, j)];
-  }
-  sa /= n; sx /= n;
-  let ssa = 0, ssx = 0, sax = 0;
-  for (let i = 0, j = n - 1; i < n; i++, j--) {
-    const asa = i !== j ? sign(i - j) * a[1 + Math.min(i, j)] - sa : -sa;
-    const xsx = x[i] / range - sx;
-    ssa += asa * asa; ssx += xsx * xsx; sax += asa * xsx;
-  }
-  const ssassx = Math.sqrt(ssa * ssx), w1 = (ssassx - sax) * (ssassx + sax) / (ssa * ssx), W = 1 - w1;
-  if (n === 3) return { W, p: Math.max(0, 1.90985931710274 * (Math.asin(Math.sqrt(W)) - 1.04719755119660)), n };
-  let y = Math.log(w1), m, s;
-  const xx = Math.log(an);
-  if (n <= 11) {
-    const gamma = poly(g, an);
-    if (y >= gamma) return { W, p: 1e-99, n };
-    y = -Math.log(gamma - y);
-    m = poly(c3, an); s = Math.exp(poly(c4, an));
-  } else {
-    m = poly(c5, xx); s = Math.exp(poly(c6, xx));
-  }
-  return { W, p: pnormUpper((y - m) / s), n };
+  if (!(range > 0)) return { W: NaN, p: NaN, n, note: 'all values are equal' };
+  const a = shapiroWeights(n), y = x.map((v) => (v - x[0]) / range), m = mean(y);
+  const weight = (i) => (i < a.length ? -a[i] : i >= n - a.length ? a[n - 1 - i] : 0);
+  // W is the squared correlation of the sorted values with their weights, so 1 − W is the share of
+  // the variation that a line through them leaves over. Summing that keeps its digits when W is near 1.
+  const slope = y.reduce((s, v, i) => s + v * weight(i), 0);
+  const left = y.reduce((s, v, i) => s + (v - m - slope * weight(i)) ** 2, 0) / sqDev(y, m);
+  const W = 1 - left;
+  if (n === 3) return { W, p: Math.max(0, 1 - 6 / Math.PI * Math.asin(Math.sqrt(left))), n }; // exact
+  // Otherwise ln(1 − W), or below n = 12 a further log of it, is close to normal.
+  const fit = n < 12 ? SW_SMALL_N : SW_LARGE_N, at = n < 12 ? n : Math.log(n);
+  const v = n < 12 ? -Math.log(0.459 * n - 2.273 - Math.log(left)) : Math.log(left);
+  return { W, p: pnormUpper((v - polynomial(fit.mean, at)) / Math.exp(polynomial(fit.logSd, at))), n };
 }
 
 // ── One-way ANOVA and its companions ────────────────────────────────────────────────────────
@@ -398,18 +310,18 @@ function postHoc(groups, method, { msw, dfw, alpha = 0.05 }) {
   const k = st.length, P = pairs(k);
   const cohen = (a, b) => { const sp = Math.sqrt(((a.n - 1) * a.v + (b.n - 1) * b.v) / (a.n + b.n - 2)); return (b.m - a.m) / sp; };
   if (method === 'tukey') {
-    const qc = qtukey(1 - alpha, k, dfw);
+    const qc = qrange(alpha, k, dfw);
     return P.map(([i, j]) => {
       const a = st[i], b = st[j], diff = b.m - a.m, se = Math.sqrt(msw / 2 * (1 / a.n + 1 / b.n)), q = Math.abs(diff) / se;
-      return { a: a.name, b: b.name, diff, se, stat: q, df: dfw, p: 1 - ptukey(q, k, dfw), low: diff - qc * se, high: diff + qc * se, d: cohen(a, b) };
+      return { a: a.name, b: b.name, diff, se, stat: q, df: dfw, p: prangeUpper(q, k, dfw), low: diff - qc * se, high: diff + qc * se, d: cohen(a, b) };
     });
   }
   if (method === 'games-howell') {
     return P.map(([i, j]) => {
       const a = st[i], b = st[j], diff = b.m - a.m, va = a.v / a.n, vb = b.v / b.n;
       const se = Math.sqrt((va + vb) / 2), df = (va + vb) ** 2 / (va * va / (a.n - 1) + vb * vb / (b.n - 1)), q = Math.abs(diff) / se;
-      const qc = qtukey(1 - alpha, k, df);
-      return { a: a.name, b: b.name, diff, se, stat: q, df, p: 1 - ptukey(q, k, df), low: diff - qc * se, high: diff + qc * se, d: cohen(a, b) };
+      const qc = qrange(alpha, k, df);
+      return { a: a.name, b: b.name, diff, se, stat: q, df, p: prangeUpper(q, k, df), low: diff - qc * se, high: diff + qc * se, d: cohen(a, b) };
     });
   }
   // Bonferroni or Holm: t-tests with the pooled SD (as R's pairwise.t.test).
@@ -627,7 +539,7 @@ function runRepeated(matrix, names, { alpha = 0.05, posthoc = 'bonferroni', corr
 }
 
 Object.assign(exports, {
-  logGamma, gammaP, gammaQ, betaInc, pnorm, pnormUpper, qnorm, ptTwo, ptUpper, qt, pfUpper, qf, pchisqUpper, ptukey, qtukey,
+  logGamma, betaInc, pnormUpper, qnorm, ptTwo, ptUpper, qt, pfUpper, qf, pchisqUpper, rangeUpper, prangeUpper, qrange,
   mean, variance, median, quantileSorted, rank, describe, outliers, adjustP, shapiroWilk,
   oneWayCore, welch, kruskal, levene, postHoc, runOneWay, leastSquares, runTwoWay, sphericity, friedman, runRepeated, levelsOf, helmert,
 });

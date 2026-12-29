@@ -17,7 +17,7 @@ const { useState, useEffect, useRef, useMemo, useCallback } = React;
 const fs = platform.host.getFS();
 
 const APP_DIR = platform._appDir || '/opt/apps/anova';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 const HOME = '/home/user1';
 const DATA_DIR = `${HOME}/.local/share/anova`;
 const STATE_PATH = `${DATA_DIR}/state.json`;
