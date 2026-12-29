@@ -98,25 +98,28 @@ class Link {
 
   flush() { this.buf = new Uint8Array(0); }
 
-  // Waits until test(buf) returns a length to take (> 0), or the timeout.
-  async take(test, timeout, what) {
+  // Waits until test(buf) returns a length to take (> 0), or the timeout. With `idle` it also gives up
+  // when part of it is there and nothing more has come for that many ms: bytes lost on the way never
+  // come. That is counted in four waits, so a page held up for a moment isn't taken for silence.
+  async take(test, timeout, what, idle = 0) {
     const until = Date.now() + timeout;
-    for (;;) {
+    for (let quiet = 0; ;) {
       const n = test(this.buf);
       if (n > 0) { const out = this.buf.slice(0, n); this.buf = this.buf.slice(n); return out; }
       if (!this.open_) throw new Error('The serial port closed.');
-      const left = until - Date.now();
-      if (left <= 0) { const e = new Error(`Timed out waiting for ${what}`); e.timeout = true; throw e; }
-      await new Promise((r) => { const t = setTimeout(r, Math.min(left, 250)); this.waiters.push(() => { clearTimeout(t); r(); }); });
+      const left = until - Date.now(), short = idle > 0 && this.buf.length > 0 && quiet >= 4;
+      if (left <= 0 || short) { const e = new Error(short ? `Only ${this.buf.length} bytes came of ${what}` : `Timed out waiting for ${what}`); e.timeout = true; throw e; }
+      quiet++;
+      await new Promise((r) => { const t = setTimeout(r, Math.min(left, idle ? idle / 4 : 250)); this.waiters.push(() => { clearTimeout(t); quiet = 0; r(); }); });
     }
   }
 
-  async readLine(timeout = 1000) {
-    const line = await this.take((b) => { const i = b.indexOf(10); return i >= 0 ? i + 1 : 0; }, timeout, 'a line');
+  async readLine(timeout = 1000, idle = 0) {
+    const line = await this.take((b) => { const i = b.indexOf(10); return i >= 0 ? i + 1 : 0; }, timeout, 'a line', idle);
     return new TextDecoder().decode(line).replace(/\r?\n$/, '');
   }
 
-  readBytes(n, timeout = 1000) { return this.take((b) => (b.length >= n ? n : 0), timeout, `${n} bytes`); }
+  readBytes(n, timeout = 1000, idle = 0) { return this.take((b) => (b.length >= n ? n : 0), timeout, `${n} bytes`, idle); }
 
   // Bytes up to and including `pattern` (a string or byte array).
   readUntil(pattern, timeout = 1000) {

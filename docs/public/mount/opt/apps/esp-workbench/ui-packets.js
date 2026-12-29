@@ -13,6 +13,7 @@ const React = platform.getService('React');
 const { useState, useEffect, useRef, useMemo } = React;
 
 const ROW = 22;
+const ROW_CLASS = { BLE: 'ble', 'ADS-B': 'adsb', OOK: 'ook', 'Wi-Fi': 'wifi', '802.15.4': 'wpan', BT: 'bt', AIS: 'ais' };
 const PRESETS = [
   ['ble', 'Bluetooth LE'],
   ['ble && ble.crc_ok == true', 'BLE, CRC correct'],
@@ -23,6 +24,11 @@ const PRESETS = [
   ['adsb', 'ADS-B'],
   ['adsb.alt > 30000', 'Aircraft above 30,000 ft'],
   ['adsb.callsign', 'ADS-B with a callsign'],
+  ['wlan', 'Wi-Fi'],
+  ['wlan.ssid', 'Wi-Fi networks'],
+  ['wpan', 'Zigbee and Thread'],
+  ['bt', 'Bluetooth Classic'],
+  ['ais', 'Ships (AIS)'],
   ['ook', 'On-off keyed remotes'],
 ];
 const hex2 = (v) => v.toString(16).padStart(2, '0');
@@ -225,6 +231,8 @@ function PacketsTab({ ctx, active }) {
       e.count++; if (r.bad) e.bad++;
       e.last = Math.max(e.last, r.time); e.first = Math.min(e.first, r.time);
       if (r.proto === 'BLE') { if (f['ble.name']) e.name = f['ble.name']; if (f['ble.company'] && !e.detail) e.detail = f['ble.company']; if (Number.isFinite(f['ble.rssi']) && e.rssi.length < 500) e.rssi.push(f['ble.rssi']); }
+      if (r.proto === 'Wi-Fi') { if (f['wlan.ssid']) { e.name = f['wlan.ssid']; e.detail = f['wlan.security'] || ''; } }
+      if (r.proto === 'AIS') { if (f['ais.name']) e.name = f['ais.name']; if (f['ais.speed'] != null) e.detail = `${f['ais.speed']} kt`; }
       if (r.proto === 'ADS-B') { if (f['adsb.callsign']) e.name = f['adsb.callsign']; if (f['adsb.alt'] != null) e.detail = `${f['adsb.alt']} ft`; }
       if (r.proto === 'OOK') { e.name = f['ook.ev1527.address'] ? `EV1527 0x${f['ook.ev1527.address']}` : `${f['ook.scheme']} ${f['ook.bits']} bits`; e.detail = f['ook.freq_mhz'] ? `${f['ook.freq_mhz']} MHz` : ''; }
     }
@@ -247,7 +255,7 @@ function PacketsTab({ ctx, active }) {
   for (let i = first; i < last; i++) {
     const r = displayed[i];
     rows.push(
-      <div key={r.no} className={`ew-prow ${r.proto === 'BLE' ? 'ble' : r.proto === 'ADS-B' ? 'adsb' : 'ook'}${r.bad ? ' bad' : ''}${r.no === selNo ? ' selected' : ''}`} style={{ top: i * ROW }} data-no={r.no} onClick={() => { select(r); setAutoscroll(false); }}>
+      <div key={r.no} className={`ew-prow ${ROW_CLASS[r.proto] || ''}${r.bad ? ' bad' : ''}${r.no === selNo ? ' selected' : ''}`} style={{ top: i * ROW }} data-no={r.no} onClick={() => { select(r); setAutoscroll(false); }}>
         <span className="num">{r.no}</span>
         <span className="num">{((r.time - t0) / 1000).toFixed(6)}</span>
         <span className="mono">{r.src}</span>
@@ -362,6 +370,7 @@ exports.css = `
 .ew-prow .num { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 11px; }
 .ew-prow .mono { font-size: 11px; }
 .ew-prow.ble { background: var(--row-ble); } .ew-prow.adsb { background: var(--row-adsb); } .ew-prow.ook { background: var(--row-ook); }
+.ew-prow.wifi { background: var(--row-wifi); } .ew-prow.wpan { background: var(--row-wpan); } .ew-prow.bt { background: var(--row-bt); } .ew-prow.ais { background: var(--row-ais); }
 .ew-prow.bad { background: var(--row-bad); }
 .ew-prow:hover { filter: brightness(1.15); }
 .ew-prow.selected { background: var(--row-sel); color: var(--vs-text); }

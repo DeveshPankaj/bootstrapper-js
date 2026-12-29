@@ -1,7 +1,7 @@
 // ESP Workbench: Bluetooth Low Energy advertising packets from I/Q (LE 1M PHY).
-//   - demodulate(iq, fs, channel): FM discriminator, integrate-and-dump at every timing phase, the
-//     advertising access address 0x8E89BED6 (sent least significant bit first, one bit error
-//     allowed), then dewhitening and the CRC-24.
+//   - demodulate(iq, fs, channel): finds the advertising access address 0x8E89BED6 (sent least
+//     significant bit first) whatever the carrier offset, measures that offset, reads the bits,
+//     then dewhitening and the CRC-24.
 //   - dissect(frame): the Wireshark-style tree, fields and summary of an advertising PDU, with
 //     the AD structures named (Apple Find My and iBeacon, Eddystone, Fast Pair, drone Remote ID,
 //     BTHome, Ruuvi, …).
@@ -99,76 +99,93 @@ function modulate(bits, sps, { amp = 0.6, phase = 0, freq = 0, fs = 1e6 * sps } 
 }
 
 // ── Receiver ────────────────────────────────────────────────────────────────────────────────
-const popcount = (v) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
+// A sender may be 150 kHz beside its channel, and the receiver's own crystal adds to that: more than
+// half of what a bit moves the frequency (250 kHz). So nothing is read before the offset is known:
+//   1. The preamble and the access address are 40 known bits. Where the phase steps of 40 bits follow
+//      them, whatever they have in common, there is a packet, and what they have in common is its offset.
+//   2. Each bit is read from the five around it: of the 32 waveforms those can have, the one that fits
+//      best. That hears about 4 dB further than the bit's own phase step.
+const KNOWN = [...Array.from({ length: 8 }, (_, i) => (i & 1) ^ (ADV_AA & 1)), ...Array.from({ length: 32 }, (_, i) => (ADV_AA >>> i) & 1)].map((b) => (b ? 1 : -1));
+const KNOWN_MEAN = KNOWN.reduce((a, v) => a + v, 0) / KNOWN.length, KNOWN_FREE = KNOWN.map((v) => v - KNOWN_MEAN), KNOWN_POWER = KNOWN_FREE.reduce((a, v) => a + v * v, 0);
+const SPAN = 5, FINE = 40, shapeCache = new Map();
+// What five bits look like at `sps` samples a bit, their neighbours taken as more of the same.
+function shapes(sps) {
+  let list = shapeCache.get(sps);
+  if (!list) {
+    const n = Math.round(SPAN * sps);
+    list = Array.from({ length: 1 << SPAN }, (_, p) => {
+      const w = modulate(Array.from({ length: SPAN + 2 }, (_, i) => (p >> Math.min(SPAN - 1, Math.max(0, i - 1))) & 1), FINE, { amp: 1 }), s = new Float32Array(2 * n);
+      for (let j = 0; j < n; j++) { const k = Math.round(FINE * (1 + j / sps)) - 1; s[2 * j] = w[2 * k]; s[2 * j + 1] = w[2 * k + 1]; }
+      return s;
+    });
+    if (shapeCache.size > 8) shapeCache.clear();
+    shapeCache.set(sps, list);
+  }
+  return list;
+}
+
+// Where the known bits are: [{ at (the preamble's first sample), offset (rad a bit), offenses }].
+function findAddress(d, sps, least = 0.75) {
+  const n = d.length, K = KNOWN.length, sum = new Float64Array(n + 1), out = [];
+  for (let i = 0; i < n; i++) sum[i + 1] = sum[i] + d[i];
+  const phase = (t) => { const i = Math.min(n - 1, Math.floor(t)); return sum[i] + (t - i) * d[i]; };
+  // The phase step over one bit, from every sample on.
+  const step = new Float64Array(Math.max(0, Math.floor(n - sps) + 1));
+  for (let i = 0; i < step.length; i++) step[i] = phase(i + sps) - sum[i];
+  const from = KNOWN.map((_, k) => Math.round(k * sps)), last = step.length - from[K - 1] - 1;
+  let best = null;
+  for (let i = 0; i <= last; i++) {
+    let c = 0, m = 0, e = 0;
+    for (let k = 0; k < K; k++) { const v = step[i + from[k]]; c += v * KNOWN_FREE[k]; m += v; e += v * v; }
+    const fit = c / Math.sqrt((e - (m * m) / K) * KNOWN_POWER + 1e-12);
+    if (best && i - best.at > 3 * sps) { out.push(best); best = null; }
+    if (fit > least && (!best || fit > best.fit)) best = { at: i, fit, offset: m / K - (c / KNOWN_POWER) * KNOWN_MEAN };
+  }
+  if (best) out.push(best);
+  for (const h of out) h.offenses = KNOWN.reduce((k, v, i) => k + (i >= 8 && (step[h.at + from[i]] - h.offset) * v <= 0 ? 1 : 0), 0);
+  return out;
+}
 
 // Every advertising packet in `iq` (sampled at fs, centred on `channel`):
 // [{ sample, time, channel, frame (AA + PDU + CRC, dewhitened), crcOk, offenses, rssi, snr, cfo }].
+// One whose check sum is wrong is only given when its address is right but for `maxOffenses` bits.
 function demodulate(iq, fs, channel, { maxOffenses = 1 } = {}) {
-  const D = DSP(), sps = fs / 1e6;
-  if (sps < 1.9) return [];
-  const d = D.discriminator(iq), n = d.length;
-  if (n < 80 * sps) return [];
-  // No carrier-offset correction: two crystals within ±25 ppm put a packet within about ±100 kHz
-  // of the channel, well inside the ±250 kHz deviation, so slicing at zero still reads it. The
-  // offset is measured afterwards (cfo) and reported.
-  const floorDb = noiseDb(iq);
-  const found = [];
-  const steps = Math.max(1, Math.round(sps));
-  for (let p = 0; p < steps; p++) {
-    const start = (p * sps) / steps;
-    const nbits = Math.floor((n - start) / sps);
-    if (nbits < 80) continue;
-    const bits = new Uint8Array(nbits);
-    for (let k = 0; k < nbits; k++) {
-      const a = Math.floor(start + k * sps), b = Math.floor(start + (k + 1) * sps);
-      let s = 0;
-      for (let j = a; j < b && j < n; j++) s += d[j];
-      bits[k] = s > 0 ? 1 : 0;
-    }
-    let reg = 0;
-    for (let k = 0; k < nbits; k++) {
-      reg = ((reg >>> 1) | (bits[k] << 31)) >>> 0;
-      if (k < 31) continue;
-      const off = popcount((reg ^ ADV_AA) >>> 0);
-      if (off > maxOffenses) continue;
-      const pduStart = k + 1;
-      const byteAt = (i) => { let v = 0; for (let b = 0; b < 8; b++) v |= bits[pduStart + i * 8 + b] << b; return v; };
-      if (pduStart + 16 > nbits) break;
-      const hdr = whiten(Uint8Array.of(byteAt(0), byteAt(1)), channel);
-      const len = hdr[1];
-      const total = 2 + len + 3;
-      if (pduStart + total * 8 > nbits) continue;
-      const raw = new Uint8Array(total);
-      for (let i = 0; i < total; i++) raw[i] = byteAt(i);
-      const pdu = whiten(raw, channel);
-      const crcOk = crc24(pdu, ADV_CRC_INIT, 0, 2 + len) === crcOf(pdu, 2 + len);
-      const frame = new Uint8Array(4 + total);
-      frame.set([0xd6, 0xbe, 0x89, 0x8e], 0);
-      frame.set(pdu, 4);
-      const s0 = Math.floor(start + (k - 39) * sps), s1 = Math.min(n, Math.floor(start + (pduStart + total * 8) * sps));
-      // Carrier offset: the mean frequency over the packet, less what its own ones and zeros
-      // contribute (±250 kHz each), which don't quite balance.
-      let cf = 0, ones = 0;
-      for (let j = Math.max(0, s0); j < s1; j++) cf += d[j];
-      const b0 = Math.max(0, k - 39), b1 = pduStart + total * 8;
-      for (let j = b0; j < b1; j++) ones += bits[j];
-      const cfo = ((cf / Math.max(1, s1 - Math.max(0, s0))) * fs) / (2 * Math.PI) - 250e3 * ((2 * ones - (b1 - b0)) / (b1 - b0));
-      const rssi = D.powerDb(iq, Math.max(0, s0), s1);
-      found.push({ sample: Math.max(0, s0), time: Math.max(0, s0) / fs, channel, frame, crcOk, offenses: off, rssi, snr: rssi - floorDb, cfo });
-      k = pduStart + total * 8 - 1;
-      reg = 0;
-    }
-  }
-  // The same packet is found at several phases: keep the best copy of each.
-  found.sort((a, b) => a.sample - b.sample);
-  const out = [];
-  for (const f of found) {
-    const prev = out.length && out[out.length - 1];
-    if (prev && Math.abs(prev.sample - f.sample) < 4 * sps) {
-      if ((f.crcOk && !prev.crcOk) || (f.crcOk === prev.crcOk && f.offenses < prev.offenses)) out[out.length - 1] = f;
-      continue;
-    }
-    out.push(f);
+  const D = DSP(), sps = fs / 1e6, n = iq.length >> 1;
+  if (sps < 1.9 || n < 80 * sps) return [];
+  const out = [], size = Math.round(SPAN * sps), shape = shapes(sps);
+  let floorDb = null, busy = 0;
+  for (const h of findAddress(D.discriminator(iq), sps)) {
+    if (h.at < busy) continue;
+    // Bit 0 is the first after the address. `turn` undoes the offset.
+    const start = h.at + KNOWN.length * sps, turn = -h.offset / sps, room = Math.floor((n - 1 - start) / sps);
+    const bit = (b) => {
+      const s = Math.round(start + (b - (SPAN >> 1)) * sps), e = Math.min(size, n - s), re = new Float32Array(size), im = new Float32Array(size);
+      for (let j = 0; j < e; j++) { const c = Math.cos(turn * j), q = Math.sin(turn * j), x = iq[2 * (s + j)], y = iq[2 * (s + j) + 1]; re[j] = x * c - y * q; im[j] = x * q + y * c; }
+      let one = 0, zero = 0;
+      for (let p = 0; p < shape.length; p++) {
+        const w = shape[p];
+        let a = 0, c = 0;
+        for (let j = 0; j < e; j++) { a += re[j] * w[2 * j] + im[j] * w[2 * j + 1]; c += im[j] * w[2 * j] - re[j] * w[2 * j + 1]; }
+        const v = a * a + c * c;
+        if ((p >> (SPAN >> 1)) & 1) { if (v > one) one = v; } else if (v > zero) zero = v;
+      }
+      return one > zero ? 1 : 0;
+    };
+    const read = (from, count) => { const b = new Uint8Array(count); for (let i = 0; i < count * 8; i++) b[i >> 3] |= bit(from * 8 + i) << (i & 7); return b; };
+    if (room < 16) continue;
+    const head = read(0, 2), len = whiten(head, channel)[1], total = 2 + len + 3;
+    if (total * 8 > room) continue;
+    const raw = new Uint8Array(total);
+    raw.set(head); raw.set(read(2, total - 2), 2);
+    const pdu = whiten(raw, channel), crcOk = crc24(pdu, ADV_CRC_INIT, 0, 2 + len) === crcOf(pdu, 2 + len);
+    if (!crcOk && h.offenses > maxOffenses) continue;
+    const frame = new Uint8Array(4 + total);
+    frame.set([0xd6, 0xbe, 0x89, 0x8e], 0);
+    frame.set(pdu, 4);
+    const end = Math.min(n, Math.ceil(start + total * 8 * sps)), rssi = D.powerDb(iq, h.at, end);
+    if (floorDb == null) floorDb = noiseDb(iq);
+    if (crcOk) busy = end;
+    out.push({ sample: h.at, time: h.at / fs, channel, frame, crcOk, offenses: h.offenses, rssi, snr: rssi - floorDb, cfo: (h.offset * 1e6) / (2 * Math.PI) });
   }
   return out;
 }
@@ -459,18 +476,20 @@ function dissect(frame, { channel = null, crcOk = null, rssi = null } = {}) {
 
 
 // Every advertising channel inside a capture centred on centerHz (an ESP-SDR snapshot, DC already
-// removed). Each is shifted to 0 Hz, low-passed to ±1 MHz (the discriminator would read the rest of
-// the capture, Wi-Fi included, as phase) and decimated to about 8 MS/s. Packet times stay in
-// seconds from the start of the capture.
+// removed). Each is shifted to 0 Hz, low-passed to ±0.75 MHz (the discriminator would read the rest of
+// the capture, Wi-Fi included, as phase) and decimated to about 8 MS/s. At 40 and 80 MS/s one filter
+// isn't steep enough for that, so a second one follows. Packet times stay in seconds from the start
+// of the capture.
 function demodulateSpan(iq, fs, centerHz) {
   const D = DSP(), out = [];
   for (const ch of [37, 38, 39]) {
     const off = channelFreq(ch) - centerHz;
     if (Math.abs(off) > fs / 2 - 1.2e6) continue;
     let x = Math.abs(off) > 1e3 ? D.shift(iq, off, fs) : iq, r = fs;
-    x = D.lowpass(x, fs, 1e6, fs > 12e6 ? 63 : 41);
-    const factor = Math.max(1, Math.floor(fs / 8e6));
-    if (factor > 1) { x = D.decimate(x, factor); r = fs / factor; }
+    const factor = Math.max(1, Math.floor(fs / 8e6)), steep = fs > 24e6;
+    x = D.lowpass(x, fs, steep ? 1.25e6 : 0.75e6, fs > 12e6 ? 63 : 41, factor);
+    r = fs / factor;
+    if (steep) x = D.lowpass(x, r, 0.75e6, 41);
     for (const p of demodulate(x, r, ch)) out.push(p);
   }
   return out;

@@ -4,7 +4,7 @@
 //     (with hysteresis) → [{ high, low }] in µs.
 //   - bursts(pulses): split where the gap is much longer than the pulses.
 //   - decodeBurst(burst): pulse-width (PWM) or pulse-distance (PPM) bits, repeats folded together,
-//     and the EV1527 / PT2262 24-bit remote format recognised.
+//     and the formats with a known meaning read (`known`): EV1527 / PT2262 remotes, Nexus sensors.
 //   - dissect / encodeRecord / decodeRecord: the packet list entry, and the bytes kept in a capture
 //     file (LINKTYPE_USER1).
 // Tests: testing/unit/esp-workbench.test.ts.
@@ -66,30 +66,35 @@ function bursts(list, { gapUs = 20000 } = {}) {
   return out;
 }
 
-// Two clusters of durations: the threshold between them, or null if they're one cluster.
+// Two clusters of durations: the threshold between them and their typical lengths, or null if
+// they're one cluster. The best threshold is the one that leaves the most durations close to their
+// cluster's middle, so a few odd ones (a click, a weak moment, the pause between repeats) don't count.
 function split(values) {
-  const v = values.filter(Number.isFinite).slice().sort((a, b) => a - b);
-  if (v.length < 4) return null;
+  const v = values.filter(Number.isFinite).slice().sort((a, b) => a - b), n = v.length, few = Math.max(1, Math.floor(n * 0.04));
+  if (n < 4) return null;
   let best = null;
-  for (let i = 1; i < v.length; i++) {
-    const r = v[i] / Math.max(1, v[i - 1]);
-    if (r > 1.5 && (!best || r > best.r)) best = { r, t: (v[i] + v[i - 1]) / 2, short: v[i - 1], long: v[i] };
+  const near = (from, to, mid) => { const a = []; for (let i = from; i < to; i++) if (v[i] > mid * 0.7 && v[i] < mid * 1.35) a.push(v[i]); return a; };
+  for (let i = few; i <= n - few; i++) {
+    if (v[i] < v[i - 1] * 1.08) continue;
+    const s = v[i >> 1], l = v[i + ((n - i) >> 1)], r = l / Math.max(1, s);
+    if (r <= 1.5) continue;
+    const a = near(0, i, s), b = near(i, n, l), tight = a.length + b.length;
+    if (a.length && b.length && (!best || tight > best.tight || (tight === best.tight && r > best.r))) best = { tight, r, a, b };
   }
-  if (!best) return null;
-  const shorts = v.filter((x) => x < best.t), longs = v.filter((x) => x >= best.t);
-  const avg = (a) => a.reduce((s, x) => s + x, 0) / a.length;
-  return { t: best.t, short: avg(shorts), long: avg(longs) };
+  if (!best || best.tight < n * 0.6) return null;
+  const avg = (a) => a.reduce((s, x) => s + x, 0) / a.length, short = avg(best.a), long = avg(best.b);
+  return { t: Math.sqrt(short * long), short, long };
 }
 
-// Rows of bits, split where a gap is far longer than the rest (a sync gap between repeats).
-function rowsOf(burst, bitOf) {
+// Rows of bits, split where a gap is longer than any bit's (the pause between repeats).
+function rowsOf(burst, bitOf, longest) {
   const lows = burst.map((p) => p.low).filter(Number.isFinite).sort((a, b) => a - b);
-  const typical = lows[Math.floor(lows.length * 0.5)] || 0;
+  const pause = longest ? longest * 1.6 : (lows[Math.floor(lows.length * 0.5)] || 0) * 6;
   const rows = [];
   let row = '';
   burst.forEach((p, i) => {
     // A pulse followed by a sync gap is the sync symbol (EV1527, PT2262), not a bit.
-    const sync = !Number.isFinite(p.low) || (p.low > typical * 6 && p.low > 1500);
+    const sync = !Number.isFinite(p.low) || (p.low > pause && p.low > 1500);
     if (!sync) row += bitOf(p);
     if (sync || i === burst.length - 1) { if (row.length >= 4) rows.push(row); row = ''; }
   });
@@ -110,12 +115,13 @@ function decodeBurst(burst) {
   let rows = [];
   if (hs && hs.long / hs.short > 1.6 && hs.long / hs.short < 6) {
     res.scheme = 'PWM'; res.short = hs.short; res.long = hs.long;
-    rows = rowsOf(burst, (p) => (p.high > hs.t ? '1' : '0'));
+    const gaps = split(lows.filter((l) => l < 20000));
+    rows = rowsOf(burst, (p) => (p.high > hs.t ? '1' : '0'), gaps && gaps.long < hs.long * 2 ? gaps.long * 1.4 : 0);
   } else {
     const ls = split(lows.filter((l) => l < 20000));
     if (ls && ls.long / ls.short > 1.5) {
       res.scheme = 'PPM'; res.short = ls.short; res.long = ls.long;
-      rows = rowsOf(burst, (p) => (p.low > ls.t ? '1' : '0'));
+      rows = rowsOf(burst, (p) => (p.low > ls.t ? '1' : '0'), ls.long);
     } else {
       res.short = highs.reduce((s, x) => s + x, 0) / highs.length;
       return res;
@@ -125,12 +131,23 @@ function decodeBurst(burst) {
   for (const r of rows) counts.set(r, (counts.get(r) || 0) + 1);
   res.rows = [...counts.entries()].map(([bits, count]) => ({ bits, count })).sort((a, b) => b.count - a.count || b.bits.length - a.bits.length);
   res.bits = res.rows.length ? res.rows[0].bits : '';
-  // EV1527 / PT2262-style learning remotes: 24 bits, long pulses three times the short ones.
-  if (res.scheme === 'PWM' && res.bits.length === 24 && res.long / res.short > 2.2 && res.long / res.short < 4.2) {
-    res.ev1527 = { address: parseInt(res.bits.slice(0, 20), 2), key: parseInt(res.bits.slice(20), 2) };
-  }
-  return res;
+  return known(res);
 }
+
+// The formats whose bits have a known meaning.
+function known(d) {
+  const { bits } = d, u = (from, to) => parseInt(bits.slice(from, to), 2);
+  // EV1527 / PT2262-style learning remotes: 24 bits, long pulses three times the short ones.
+  if (d.scheme === 'PWM' && bits.length === 24 && d.long / d.short > 2.2 && d.long / d.short < 4.2) d.ev1527 = { address: u(0, 20), key: u(20, 24) };
+  // Nexus and its many relabelled kin, outdoor thermometers: gaps of 1 and 2 ms, 36 bits: id (8),
+  // battery good, 0, channel (2), tenths of a degree (12, signed), 1111, humidity (8; 0 without).
+  if (d.scheme === 'PPM' && bits.length === 36 && d.short > 750 && d.short < 1250 && d.long > 1600 && d.long < 2400 && u(24, 28) === 15 && d.rows[0].count >= 2) {
+    const t = u(12, 24), celsius = (t >= 2048 ? t - 4096 : t) / 10, humidity = u(28, 36);
+    if (celsius > -50 && celsius < 70 && humidity <= 100) d.sensor = { id: u(0, 8), channel: u(10, 12) + 1, batteryLow: bits[8] === '0', celsius, humidity: humidity || null };
+  }
+  return d;
+}
+const sensorText = (s) => `${s.celsius.toFixed(1)} °C${s.humidity == null ? '' : `, ${s.humidity} %`}, channel ${s.channel}, id ${s.id}${s.batteryLow ? ', battery low' : ''}`;
 
 // ── Records ─────────────────────────────────────────────────────────────────────────────────
 // The capture file form: 'O' 'K', version 1, scheme (0 unknown, 1 PWM, 2 PPM), bit count (u16),
@@ -151,8 +168,7 @@ function decodeRecord(b) {
   const nb = Math.min(dv.getUint16(4, true), (b.length - 15) * 8);
   let bits = '';
   for (let i = 0; i < nb; i++) bits += (b[15 + (i >> 3)] >> (7 - (i & 7))) & 1;
-  const d = { scheme: SCHEMES[b[3]] || 'unknown', short: dv.getUint16(6, true), long: dv.getUint16(8, true), bits, rows: [{ bits, count: b[14] }] };
-  if (d.scheme === 'PWM' && nb === 24 && d.long / d.short > 2.2 && d.long / d.short < 4.2) d.ev1527 = { address: parseInt(bits.slice(0, 20), 2), key: parseInt(bits.slice(20), 2) };
+  const d = known({ scheme: SCHEMES[b[3]] || 'unknown', short: dv.getUint16(6, true), long: dv.getUint16(8, true), bits, rows: [{ bits, count: b[14] }] });
   return { d, freq: dv.getUint32(10, true) * 1000 };
 }
 
@@ -175,6 +191,11 @@ function dissect(d, freqHz, bytes) {
     fields['ook.ev1527.address'] = a; fields['ook.ev1527.key'] = k;
     kids.push(node(`EV1527 remote: address 0x${a}, key 0x${k}`, 15, bytes ? bytes.length : 15));
     info += ` (EV1527 remote 0x${a}, key ${k})`;
+  }
+  if (d.sensor) {
+    fields['ook.sensor'] = d.sensor.id; fields['ook.celsius'] = d.sensor.celsius; fields['ook.channel'] = d.sensor.channel; if (d.sensor.humidity != null) fields['ook.humidity'] = d.sensor.humidity;
+    kids.push(node(`Weather sensor (Nexus): ${sensorText(d.sensor)}`, 15, bytes ? bytes.length : 15));
+    info = `Weather sensor: ${sensorText(d.sensor)}`;
   }
   return { src: freqHz ? `${(freqHz / 1e6).toFixed(3)} MHz` : 'OOK', dst: 'broadcast', info, tree: [node('On-off keyed burst', 0, bytes ? bytes.length : 0, kids)], fields };
 }
@@ -199,6 +220,7 @@ exports.pulses = pulses;
 exports.bursts = bursts;
 exports.decodeBurst = decodeBurst;
 exports.bitsToHex = bitsToHex;
+exports.sensorText = sensorText;
 exports.encodeRecord = encodeRecord;
 exports.decodeRecord = decodeRecord;
 exports.dissect = dissect;

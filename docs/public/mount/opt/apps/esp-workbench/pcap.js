@@ -4,12 +4,15 @@
 //   - read(bytes) → [{ linktype, time, data, comment }] from pcap (µs or ns) or pcapng.
 // Link types: 256 Bluetooth LE link layer with a 10-byte pseudo-header (channel, flags: dewhitened,
 // CRC checked / passed) — Wireshark dissects these fully; 251 the same without it (read only);
-// 147 (USER0) Mode S messages and 148 (USER1) OOK records, which Wireshark shows as raw data.
+// 127 802.11 frames behind a radiotap header (channel, rate, check sum there or not); 195 and 230
+// 802.15.4 frames with and without their check sum; 147 (USER0) Mode S messages, 148 (USER1) OOK
+// records, 149 (USER2) AIS messages and 150 (USER3) Bluetooth Classic sync words, which Wireshark
+// shows as raw data.
 // Tests: testing/unit/esp-workbench.test.ts.
 // SECURITY: read() takes files from the vfs: block lengths are checked against the file, and the
 // packet count and sizes are capped.
 
-const LINKTYPE = { BLE_LL: 251, BLE_LL_PHDR: 256, MODE_S: 147, OOK: 148 };
+const LINKTYPE = { BLE_LL: 251, BLE_LL_PHDR: 256, MODE_S: 147, OOK: 148, RADIOTAP: 127, WPAN: 195, WPAN_NOFCS: 230, AIS: 149, BT_SYNC: 150 };
 const MAX_PACKETS = 200000;
 const MAX_PACKET = 65535;
 
@@ -31,10 +34,35 @@ function readBlePhdr(data) {
   return { channel, dewhitened: !!(flags & 1), crcChecked: !!(flags & 0x400), crcOk: !!(flags & 0x800), frame: data.subarray(10) };
 }
 
+// 802.11: a radiotap header (radiotap.org) with flags, rate and channel.
+function radiotap({ mhz, rate = null, fcs = false }) {
+  const h = new Uint8Array(14), v = new DataView(h.buffer), b = rate === 1 || rate === 2 || rate === 5.5 || rate === 11;
+  v.setUint16(2, 14, true); v.setUint32(4, 0b1110, true);
+  h[8] = fcs ? 0x10 : 0; h[9] = rate ? Math.min(255, Math.round(rate * 2)) : 0;
+  v.setUint16(10, mhz, true); v.setUint16(12, (mhz < 3000 ? 0x80 : 0x100) | (b ? 0x20 : 0x40), true);
+  return h;
+}
+// The other way, for headers from any program: { mhz, rate, fcs, frame }.
+function readRadiotap(d) {
+  if (d.length < 8 || d[0] !== 0) return null;
+  const v = new DataView(d.buffer, d.byteOffset, d.byteLength), len = v.getUint16(2, true), out = { mhz: null, rate: null, fcs: false };
+  if (len < 8 || len > d.length) return null;
+  const present = v.getUint32(4, true);
+  let o = 8;
+  for (let more = present; more >>> 31 && o + 4 <= len; o += 4) more = v.getUint32(o, true);
+  if (present & 1) o = ((o + 7) & ~7) + 8;
+  if (present & 2 && o < len) out.fcs = !!(d[o++] & 0x10);
+  if (present & 4 && o < len) out.rate = d[o++] / 2 || null;
+  if (present & 8) { o = (o + 1) & ~1; if (o + 2 <= len) out.mhz = v.getUint16(o, true); }
+  out.frame = d.subarray(len);
+  return out;
+}
+
 const pad4 = (n) => (4 - (n % 4)) % 4;
 const enc = new TextEncoder();
 
-// packets: [{ linktype, time (ms since epoch), data: Uint8Array, comment? }].
+// packets: [{ linktype, time (ms since epoch), data: Uint8Array, comment?, full? }]; `full` is the
+// length of a packet whose end wasn't heard.
 function write(packets, { app = 'ESP Workbench' } = {}) {
   const ifaces = [];
   for (const p of packets) if (!ifaces.includes(p.linktype)) ifaces.push(p.linktype);
@@ -56,7 +84,7 @@ function write(packets, { app = 'ESP Workbench' } = {}) {
   const shb = new Uint8Array(16), sdv = new DataView(shb.buffer);
   sdv.setUint32(0, 0x1a2b3c4d, true); sdv.setUint16(4, 1, true); sdv.setUint16(6, 0, true); sdv.setInt32(8, -1, true); sdv.setInt32(12, -1, true);
   block(0x0a0d0d0a, concat([shb, option(4, enc.encode(app)), END]));
-  const NAMES = { 256: 'Bluetooth LE (ESP-SDR)', 251: 'Bluetooth LE', 147: 'Mode S 1090 MHz (RTL-SDR)', 148: 'OOK (RTL-SDR)' };
+  const NAMES = { 256: 'Bluetooth LE (ESP-SDR)', 251: 'Bluetooth LE', 147: 'Mode S 1090 MHz (RTL-SDR)', 148: 'OOK (RTL-SDR)', 127: 'Wi-Fi (ESP-SDR)', 195: 'IEEE 802.15.4', 230: 'IEEE 802.15.4, cut short', 149: 'AIS (RTL-SDR)', 150: 'Bluetooth Classic sync words' };
   for (const lt of ifaces) {
     const h = new Uint8Array(8), dv = new DataView(h.buffer);
     dv.setUint16(0, lt, true); dv.setUint32(4, MAX_PACKET, true);
@@ -67,7 +95,7 @@ function write(packets, { app = 'ESP Workbench' } = {}) {
     const h = new Uint8Array(20), dv = new DataView(h.buffer);
     dv.setUint32(0, ifaces.indexOf(p.linktype), true);
     dv.setUint32(4, Number(us >> BigInt(32)), true); dv.setUint32(8, Number(us & BigInt(0xffffffff)), true);
-    dv.setUint32(12, data.length, true); dv.setUint32(16, data.length, true);
+    dv.setUint32(12, data.length, true); dv.setUint32(16, Math.max(data.length, p.full || 0), true);
     const parts = [h, data, new Uint8Array(pad4(data.length))];
     if (p.comment) parts.push(option(1, enc.encode(String(p.comment).slice(0, 400))), END);
     block(0x00000006, concat(parts));
@@ -144,5 +172,7 @@ function readNg(b, dv0) {
 exports.LINKTYPE = LINKTYPE;
 exports.blePhdr = blePhdr;
 exports.readBlePhdr = readBlePhdr;
+exports.radiotap = radiotap;
+exports.readRadiotap = readRadiotap;
 exports.write = write;
 exports.read = read;

@@ -67,7 +67,7 @@ const TYPES = {
   input: ['Keyboard, mouse or controller', 'keyboard'], light: ['Light', 'lightbulb'], home: ['Smart home', 'home_iot_device'],
   appliance: ['Appliance', 'kitchen'], vehicle: ['Vehicle', 'directions_car'], drone: ['Drone', 'flight'],
   devboard: ['Dev board', 'developer_board'], accessory: ['Accessory', 'cable'], ap: ['Wi-Fi network', 'wifi'],
-  hotspot: ['Phone hotspot', 'wifi_tethering'], aircraft: ['Aircraft', 'flight'], remote: ['Remote control', 'settings_remote'],
+  hotspot: ['Phone hotspot', 'wifi_tethering'], aircraft: ['Aircraft', 'flight'], ship: ['Ship', 'directions_boat'], node: ['Zigbee or Thread device', 'hub'], remote: ['Remote control', 'settings_remote'],
   unknown: ['Unknown', 'bluetooth'],
 };
 const typeLabel = (t) => (TYPES[t] || TYPES.unknown)[0];
@@ -385,7 +385,7 @@ function wifi(n) {
   const r = {
     kind: 'wifi', address: bssid, addressType: local ? 'random (locally administered)' : 'public', name: ssid || '(hidden network)',
     vendor: macVendor(bssid), vendorFrom: 'MAC address', type: 'ap', sure: 1, model: 'Access point', tracker: null, readings: [],
-    facts: [], stableId: `wifi:${bssid}`, channel: n.channel, security: SECURITY[n.security] || (n.security != null ? `type ${n.security}` : ''),
+    facts: [], stableId: `wifi:${bssid}`, channel: n.channel, security: typeof n.security === 'string' ? n.security : SECURITY[n.security] || (n.security != null ? `type ${n.security}` : ''), // a radio reads the words, a scanning board gives numbers
   };
   if (/iphone|ipad|galaxy|androidap|android_|redmi|oneplus|pixel|xiaomi|huawei|oppo|vivo|realme|'s phone|mobile hotspot/i.test(ssid)) { r.type = 'hotspot'; r.model = 'Phone or tablet hotspot'; }
   else if (/^direct-/i.test(ssid)) { r.model = 'Wi-Fi Direct (printer, TV, camera)'; r.type = /tv|bravia|samsung|lg/i.test(ssid) ? 'tv' : 'ap'; }
@@ -423,6 +423,25 @@ function fromRecord(rec) {
     if (f['adsb.speed'] != null) r.readings.push(reading('Speed', f['adsb.speed'], 'kt'));
     if (f['adsb.track'] != null) r.readings.push(reading('Track', f['adsb.track'], '°'));
     if (f['adsb.lat'] != null && f['adsb.lon'] != null) r.readings.push(reading('Position', `${round(f['adsb.lat'], 4)}, ${round(f['adsb.lon'], 4)}`));
+    return r;
+  }
+  // What a radio read: a Wi-Fi network's beacon, a ship.
+  if (rec.network) return wifi(rec.network);
+  if (rec.proto === 'AIS' && f['ais.mmsi']) {
+    const mmsi = String(f['ais.mmsi']), r = { kind: 'ais', address: mmsi, addressType: 'MMSI', name: f['ais.name'] || '', vendor: null, vendorFrom: '', type: 'ship', sure: 3, model: f['ais.ship'] ? `Ship (${f['ais.ship']})` : f['ais.type'] === 4 ? 'Coast station (AIS)' : f['ais.type'] === 21 ? 'Aid to navigation (AIS)' : 'Ship (AIS)', tracker: null, readings: [], facts: [['Number (MMSI)', mmsi]], stableId: `ais:${mmsi}` };
+    if (f['ais.callsign']) r.facts.push(['Call sign', f['ais.callsign']]);
+    if (f['ais.destination']) r.facts.push(['Going to', f['ais.destination']]);
+    if (f['ais.status']) r.facts.push(['Status', f['ais.status']]);
+    if (f['ais.speed'] != null) r.readings.push(reading('Speed', f['ais.speed'], 'kt'));
+    if (f['ais.course'] != null) r.readings.push(reading('Course', f['ais.course'], '°'));
+    if (f['ais.lat'] != null) r.readings.push(reading('Position', `${round(f['ais.lat'], 4)}, ${round(f['ais.lon'], 4)}`));
+    return r;
+  }
+  if (rec.proto === '802.15.4' && rec.src && !rec.bad) return { kind: 'wpan', address: rec.src, addressType: 'network address', name: '', vendor: null, vendorFrom: '', type: 'node', sure: 2, model: f['wpan.network'] ? `${f['wpan.network']} device` : 'Zigbee or Thread device', tracker: null, readings: [], facts: f['wpan.pan'] ? [['Network (PAN)', String(f['wpan.pan'])]] : [], stableId: `wpan:${f['wpan.pan'] || ''}:${rec.src}` };
+  if (rec.proto === 'OOK' && f['ook.sensor'] != null) {
+    const id = f['ook.sensor'], r = { kind: 'ook', address: `id ${id}`, addressType: 'sensor id', name: '', vendor: null, vendorFrom: '', type: 'sensor', sure: 3, model: `Weather sensor, channel ${f['ook.channel']}`, tracker: null, readings: [reading('Temperature', f['ook.celsius'], '°C')], facts: [['Format', 'Nexus and its many relabelled kin']], stableId: `ook:nexus:${id}:${f['ook.channel']}` };
+    if (f['ook.humidity'] != null) r.readings.push(reading('Humidity', f['ook.humidity'], '%'));
+    if (f['ook.freq_mhz']) r.facts.push(['Frequency', `${f['ook.freq_mhz']} MHz`]);
     return r;
   }
   if (rec.proto === 'OOK') {

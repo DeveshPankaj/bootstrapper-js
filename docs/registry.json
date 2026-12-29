@@ -1139,8 +1139,8 @@
     {
       "id": "esp-workbench",
       "name": "ESP Workbench",
-      "description": "ESP32 boards over USB, from the browser, several at once in side-by-side panes: flash MicroPython in one click or your own firmware (.bin, an ESP-IDF build, an ESP Web Tools manifest), a serial console, and the board's MicroPython files beside a project folder. Radio: a spectrum and waterfall from an ESP32 running ESP-SDR or an RTL-SDR dongle, with Bluetooth LE, ADS-B and remote-control decoders and a Wireshark-style packet view (pcapng). Devices: what the air carries, as devices (phones, watches, headphones, thermometers, beacons, Wi-Fi networks), with makers, decoded readings and a warning for trackers that follow you; a board running MicroPython scans with its own radio. MicroPython examples to run as they are or start from: LEDs, buttons, sensors, Wi-Fi, a web server, a web file manager with a Python terminal for updates without USB, ESP-NOW, Bluetooth beacons, a Bluetooth keyboard and mouse on an OLED, the S3 as a USB keyboard and mouse (also from a page on your phone), a Mini OS with apps, deep sleep. MicroPython boards also connect over Wi-Fi (WebREPL): sync, run and the console without a cable. Needs Chrome or Edge on a computer (Web Serial, WebUSB).",
-      "version": "1.8.0",
+      "description": "ESP32 boards over USB, from the browser, several at once in side-by-side panes: flash MicroPython in one click or your own firmware (.bin, an ESP-IDF build, an ESP Web Tools manifest), a serial console, and the board's MicroPython files beside a project folder. Radio: a spectrum and waterfall from an ESP32 running ESP-SDR, an RTL-SDR dongle or a recording. Listen (FM in stereo with the station's name, AM, voice radio), watch analogue TV, record, and analyse what a signal is: Wi-Fi, Bluetooth, Zigbee, aircraft, ships, remote controls, weather sensors and more. Examples work without a radio, and a Wireshark-style view shows the packets (pcapng). Devices: what the air carries, as devices (phones, watches, headphones, thermometers, beacons, Wi-Fi networks), with makers, decoded readings and a warning for trackers that follow you; a board running MicroPython scans with its own radio. MicroPython examples to run as they are or start from: LEDs, buttons, sensors, Wi-Fi, a web server, a web file manager with a Python terminal for updates without USB, ESP-NOW, Bluetooth beacons, a Bluetooth keyboard and mouse on an OLED, the S3 as a USB keyboard and mouse (also from a page on your phone), a Mini OS with apps, deep sleep. MicroPython boards also connect over Wi-Fi (WebREPL): sync, run and the console without a cable. Needs Chrome or Edge on a computer (Web Serial, WebUSB).",
+      "version": "1.9.0",
       "icon": "developer_board",
       "category": "Dev",
       "author": "bootstrapper-js",
@@ -1149,7 +1149,7 @@
         {
           "dest": "main.js",
           "src": "/public/mount/opt/apps/esp-workbench/main.js",
-          "sha256": "0c24e8202289f81781a21f27c58f01140d4579965f821d5007cad055899283a3"
+          "sha256": "777280f38fbae08e6d724118fcd936e841580ba9e0a27f4150f42e90f13087c0"
         },
         {
           "dest": "ui-flash.js",
@@ -1169,12 +1169,12 @@
         {
           "dest": "ui-radio.js",
           "src": "/public/mount/opt/apps/esp-workbench/ui-radio.js",
-          "sha256": "e5c7d9747afc0e5cb371d573f02eede814ed41feab95cb116eac163d1d693b83"
+          "sha256": "19d001e9299690dcef8caa69493e8236998ba2db7a684d16b4862f8a6ea99f63"
         },
         {
           "dest": "ui-packets.js",
           "src": "/public/mount/opt/apps/esp-workbench/ui-packets.js",
-          "sha256": "31298c04989451060d5fa1a6acb86c3b0dba93c687ff4fbedbc3231c9589d3b8"
+          "sha256": "0400ad739e443e953eeae0817a02d8f05a682c863915e9db99d57ba2fb882971"
         },
         {
           "dest": "esp.js",
@@ -1184,7 +1184,7 @@
         {
           "dest": "serial.js",
           "src": "/public/mount/opt/apps/esp-workbench/serial.js",
-          "sha256": "91ac5724f62f2774069c0d307a8301b10979441c507c056ea0c63bae1f77d740"
+          "sha256": "06ea94180c701fe9f6b98ad79d06bd1d7457dfaf9dc66ea4e63b9371f1f53a01"
         },
         {
           "dest": "upy.js",
@@ -1194,17 +1194,87 @@
         {
           "dest": "espsdr.js",
           "src": "/public/mount/opt/apps/esp-workbench/espsdr.js",
-          "sha256": "60a97554c45910c1be231dd4d1d667fccf92b4324a875832134e90b3ac12b210"
+          "sha256": "6c8de7837ccc164e1c35e7023dbb575beb2b35a150f553e69d5a02d932946bb6"
+        },
+        {
+          "dest": "ui-radio-plot.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ui-radio-plot.js",
+          "sha256": "cba646ffcbc9b375ee87dbfc7b5cba7da0be395dc367178664a5518a83190c68"
+        },
+        {
+          "dest": "ui-radio-tools.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ui-radio-tools.js",
+          "sha256": "1e4ebbd7987d7d009dbbd2cf2e09358196603c802c8957a4a200c5850f51c2cc"
+        },
+        {
+          "dest": "radio.js",
+          "src": "/public/mount/opt/apps/esp-workbench/radio.js",
+          "sha256": "2de9953d0f8d3e401533a46d0bfc594a150740b5a097c61072f500ba76fab352"
+        },
+        {
+          "dest": "recording.js",
+          "src": "/public/mount/opt/apps/esp-workbench/recording.js",
+          "sha256": "f02973de6720eeac343ffb757d1030b53251c1a993a6b8ea5ee175947695379e"
+        },
+        {
+          "dest": "signals.js",
+          "src": "/public/mount/opt/apps/esp-workbench/signals.js",
+          "sha256": "52b627cb34eafad69bb66a63c3e2ddced1efc6b2668417233ad38fe7413f2bab"
+        },
+        {
+          "dest": "live.js",
+          "src": "/public/mount/opt/apps/esp-workbench/live.js",
+          "sha256": "745c3afaeef1b2202a827281253b2d6d34a259c823c7ce3a2870f2fdf89fb3fa"
+        },
+        {
+          "dest": "analyse.js",
+          "src": "/public/mount/opt/apps/esp-workbench/analyse.js",
+          "sha256": "dec9a4d733029bfb638fac0a2ebf0d87458775dd9c0bcda63776e9ab6414acf2"
+        },
+        {
+          "dest": "demod.js",
+          "src": "/public/mount/opt/apps/esp-workbench/demod.js",
+          "sha256": "8429385f9cbad64440161cb7f006be09082f079f9898208adb9e2a6b0099f042"
+        },
+        {
+          "dest": "rds.js",
+          "src": "/public/mount/opt/apps/esp-workbench/rds.js",
+          "sha256": "7968636535bbab819f79a85f9db7fe0c39e3f4c0ac295a41db97027a03f0a2a0"
+        },
+        {
+          "dest": "tv.js",
+          "src": "/public/mount/opt/apps/esp-workbench/tv.js",
+          "sha256": "f6064dfd4aa78578936e5d4d95d0f8b12a9085b508f872bb951ae670e4601836"
+        },
+        {
+          "dest": "wifi.js",
+          "src": "/public/mount/opt/apps/esp-workbench/wifi.js",
+          "sha256": "c730039a0bc5e21f2b4fc846bef5d3b4e89483410dd4e79a4417eb8528a6bf37"
+        },
+        {
+          "dest": "zigbee.js",
+          "src": "/public/mount/opt/apps/esp-workbench/zigbee.js",
+          "sha256": "4ed820f600912f9f4b990ff1691ec1a1e0b0ce65e2504f107c6f8051346cc4d8"
+        },
+        {
+          "dest": "btclassic.js",
+          "src": "/public/mount/opt/apps/esp-workbench/btclassic.js",
+          "sha256": "a2c0d39c9a439f5a715bfaf46ecbf4bf55ebd3e235e1a002167fd43ca51f6681"
+        },
+        {
+          "dest": "ais.js",
+          "src": "/public/mount/opt/apps/esp-workbench/ais.js",
+          "sha256": "d8be1f57f9d6be8b3ab45c9333e73224e71115670e7a8606ed08f155e1a3cb67"
         },
         {
           "dest": "dsp.js",
           "src": "/public/mount/opt/apps/esp-workbench/dsp.js",
-          "sha256": "e5f3094bf0f804b0389913da06784ff9466475a11932fcf7c8d800bdeb435166"
+          "sha256": "39c1dc43ad9e303585f50fbf19d99102860d12d9a951561f7b02f93e5b46b3e1"
         },
         {
           "dest": "ble.js",
           "src": "/public/mount/opt/apps/esp-workbench/ble.js",
-          "sha256": "ae49f714865d02b5129cc3555e88a1818c243346c10820f870237b482297e456"
+          "sha256": "210203336eac3e5ed638d5c1d446fdc3e223be1e0fc1f7563e65cb69e23e9089"
         },
         {
           "dest": "adsb.js",
@@ -1214,12 +1284,12 @@
         {
           "dest": "ook.js",
           "src": "/public/mount/opt/apps/esp-workbench/ook.js",
-          "sha256": "8ef23200b687e0bf91da14bfc9b6d38c194598c1c5cbda77f9933f65261a1eb6"
+          "sha256": "f040d678edb492dc548d9a68ff17ac9062116d9b3e0788de09bcc96029535bca"
         },
         {
           "dest": "pcap.js",
           "src": "/public/mount/opt/apps/esp-workbench/pcap.js",
-          "sha256": "25e3f07ea48fd33f9b8a26cb6a8403499c9b7ffcca1e9267f1ed1ce9c5340980"
+          "sha256": "20945d9f51cb66dcee8363cf5db0e44007836e4fe97da45fd51c85d8bfd790ab"
         },
         {
           "dest": "filter.js",
@@ -1229,7 +1299,7 @@
         {
           "dest": "records.js",
           "src": "/public/mount/opt/apps/esp-workbench/records.js",
-          "sha256": "188f6a581580a1d3e8d27c99a26add1b57bbddb17b6fb161a7a09a4a2876ad34"
+          "sha256": "48e64dba3266f8688f2d99ca53b02f88f97f8dc63e5e6bd30cb30d17d6f613f7"
         },
         {
           "dest": "layout.js",
@@ -1239,12 +1309,12 @@
         {
           "dest": "ui-devices.js",
           "src": "/public/mount/opt/apps/esp-workbench/ui-devices.js",
-          "sha256": "b64d91f55c1b0164c3f8ef6d97178fee20cf1fd292f0893ab53aa1542ec2c30c"
+          "sha256": "91a82a957005654d0a4ce1caf1ec75977eb3109a5c003bafe2cff2632bfea75f"
         },
         {
           "dest": "identify.js",
           "src": "/public/mount/opt/apps/esp-workbench/identify.js",
-          "sha256": "23aa6a6f77824610988ee3e7bc842d063a4b079e08e857a3b104888a4c57ac03"
+          "sha256": "7456a8d60da4804de30e049296ee99ef01ef8f10d9526934de52a5b66c452036"
         },
         {
           "dest": "inventory.js",

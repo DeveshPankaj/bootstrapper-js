@@ -15,14 +15,14 @@ editor groups (see "Devices, panes and tabs").
 | Flash | Identify the chip, install MicroPython, write firmware files, erase, back up the flash. | `ui-flash.js` |
 | Console | Serial monitor (xterm.js) with a baud rate, Reset, send line, Ctrl-C / Ctrl-D, Save log; also over Wi-Fi. | `ui-console.js` |
 | MicroPython | The board's files beside a project folder: Sync, Upload, Run, Stop, Download, Delete, over USB or Wi-Fi; examples, a web file manager among them. | `ui-upy.js` |
-| Radio | Spectrum and waterfall from ESP-SDR or an RTL-SDR, with decoders. | `ui-radio.js` |
+| Radio | Spectrum and waterfall from ESP-SDR, an RTL-SDR or a recording: listen, watch analogue TV, analyse, record; live decoders. | `ui-radio.js` |
 | Devices | What was heard, as devices: maker, kind, readings, tracker warnings; a MicroPython board scans with its own radio. | `ui-devices.js` |
 | Packets | What the decoders heard, Wireshark-style; pcapng in and out. | `ui-packets.js` |
 
 The logic is in modules without UI, loaded with `execString` and unit-tested: `esp.js` (firmware
 images, partition tables, manifests, layout checks), `serial.js` (the port), `upy.js` (raw REPL),
-`espsdr.js` (the ESP-SDR protocol), `dsp.js`, `ble.js`, `adsb.js`, `ook.js`, `pcap.js`, `filter.js`
-(display filters), `records.js` (decoded packets as records), `identify.js` (what sent it),
+`espsdr.js` (the ESP-SDR protocol), `dsp.js`, `ble.js`, `adsb.js`, `ook.js`, Radio's own (see
+"Radio"), `pcap.js`, `filter.js` (display filters), `records.js` (decoded packets as records), `identify.js` (what sent it),
 `inventory.js` (sightings into devices), `scanner.js` (the MicroPython scanner), `examples.js` (the
 MicroPython examples' index and settings), `webrepl.js` (a board's WebREPL as a port) and `layout.js`
 (the panes and their tabs). `ui-webrepl.js` is the Wi-Fi form both tabs use. `webrepl-relay.mjs` is a
@@ -450,6 +450,33 @@ downloads and deletes, and has a Python terminal (WebREPL) with Run on each `.py
 
 ## Radio
 
+A radio, or a recording of one, and what can be done with the signal: a spectrum and a waterfall, four
+tools (Listen, TV, Analyse, Record) and decoders that run all the time.
+
+| Source | What it sends | Listen | TV | Analyse | Record |
+|---|---|---|---|---|---|
+| Any ESP32 with ESP-SDR | Snapshots of 0.2 to 1 ms with gaps between them | no: gaps | no | Wi-Fi, Bluetooth, Zigbee | yes, the snapshots |
+| An ESP32-S3 on its own USB port | also a stream without gaps, 15.6 to 250 kS/s | narrow signals near 2.4 GHz | no | yes | yes |
+| An RTL-SDR dongle | a stream, 24 to 1766 MHz, up to 3.2 MS/s | FM, air band, voice radio | analogue | yes | yes |
+| A recording or an example | what it holds | yes | analogue | yes | |
+
+Where the code is (all pure except the UI files, with their dependencies through `setDeps`):
+
+| File | What it does |
+|---|---|
+| `radio.js` | The engine: sources, `Desk` (what happens to each block), `Tape`, `Speaker`, the player. |
+| `demod.js`, `rds.js` | I/Q to 48 kHz sound: FM in stereo, narrow FM, AM, sidebands. A station's name and text. |
+| `tv.js` | Analogue TV to a grey picture. |
+| `recording.js` | SigMF, rtl_433's and gqrx's files, I/Q WAV: read and written. |
+| `analyse.js` | What is in a recording. |
+| `live.js` | The decoders that run while a radio runs. |
+| `wifi.js`, `zigbee.js`, `btclassic.js`, `ais.js` | Decoders added to `ble.js`, `adsb.js` and `ook.js`. |
+| `signals.js` | The example recordings, computed. Also the tests' transmitter. |
+| `ui-radio.js`, `ui-radio-plot.js`, `ui-radio-tools.js` | The tab, the spectrum and waterfall, the tools' panels. |
+
+A source hands over blocks `{ iq, fs, hz, time, gap }`. `gap` says samples are missing before the block,
+so sound, TV and the decoders start afresh there instead of joining what doesn't belong together.
+
 ### ESP-SDR
 
 ESPARGOS' esp-sdr firmware turns an ESP32's Wi-Fi radio into an I/Q receiver near 2.4 GHz (5 GHz on
@@ -464,8 +491,7 @@ browser. It's a different firmware from MicroPython; flashing one replaces the o
   `SYNC <decimal nonce>`, `INFO` (`C3SDR 6 burst <n>`), `CAPS`, `VERSION?`, `RANGE?`, `LIMITS?`
   (JSON), `TRANSPORT?`, `FREQ <MHz>`, `GAIN HARDWARE | MANUAL <i>`, `BANDWIDTH`, `LPF AUTO`,
   `RELEASE`. A capture, `CAP16 <n> <rate code>` (8-bit) or `CAP20` (10-bit), answers
-  `DATA <n> <crc32 hex> <µs>` and then the samples. A CRC failure retries after a SYNC with half
-  the samples.
+  `DATA <n> <crc32 hex> <µs>` and then the samples. A damaged one is taken again (see "Lost on the way").
 - **Numbers:** the firmware reads them with `%u` / `%llu` and refuses anything after the digits. So
   the SYNC nonce is decimal, and FREQ is rounded to RANGE's step (1 MHz). A hex nonce or
   `FREQ 2426.5` gets `ERR command`. These formats were checked against the strings in a real
@@ -475,6 +501,36 @@ browser. It's a different firmware from MicroPython; flashing one replaces the o
 
 - **Presets:** the BLE presets tune 2 MHz above their channel (2404, 2428, 2482). Version 1.0 tuned
   onto the channel itself; a saved frequency from then (2402, 2426, 2480) moves to its preset.
+- **Without gaps (S3 only):** an ESP32-S3 on its own USB port, with a firmware that knows `FOFS`, also
+  offers 250, 125, 62.5, 31.25 and 15.625 kS/s. Through a UART adapter it refuses (`ERR transport`),
+  and the tab says to use the other port.
+  - The commands: `FOFS <kHz>`, `FREQ <MHz - 4>`, `IQS 0 <decimation> <bits> 6 <shift> 2`. The
+    receiver tunes 4 MHz below and moves the slice up digitally, away from its own spike in the middle.
+  - Frames start with `IQS1` and carry a number, the index of their first sample and a CRC-32
+    (`IqsParser`). A missing or damaged frame becomes a gap of the right length, counted beside the
+    frame rate. Any byte stops the stream; what's under way is read until `IQSEND`.
+  - 8-bit streams use a shift of 5: the radio's full range (7) would leave quiet signals below the
+    smallest step.
+  - Written from ESPARGOS' published protocol. On a real S3 (2026-12-29): the true pace at all five rates,
+    tuning in about 0.1 s, sound without a break, recordings in one piece.
+- **Gain:** on an S3, Automatic means a fixed 65 of 82 up to 16 MS/s and for the stream, and the tab says so.
+  - The radio's own control is made for Wi-Fi. While something else that's strong sends, it starts over
+    every 13 µs and clips a bit or two each time, which no decoder can bring back.
+  - Measured with a second board sending numbered adverts beside the first: the radio's control read 0 of about
+    30 that were whole, the fixed gain 57 of 57. It hears weak senders as well: 35 adverts in 1,000 snapshots of
+    a flat instead of 24. 35 to 50 and 75 to 82 were worse.
+  - The radio's control stays where Wi-Fi is read: above 16 MS/s, and at any rate on a Wi-Fi channel. A sender that
+    close overloads a fixed gain, and frames at 2 Mbit/s break then (10 of 23 right; 17 of 17 with the radio's).
+  - Chips nobody measured keep it too. The radio gets its gain back when it stops.
+- **Receive filter:** `BANDWIDTH` follows the sample rate (16 MS/s: 16 MHz). Left alone the chip takes 20 MHz
+  or more, and what doesn't fit folds into the picture.
+- **Lost on the way:** Chrome on a Mac loses a few bytes four to six times a second, whatever the rate. It opens a
+  port so that macOS keeps only 1,024 bytes waiting and drops the rest, and a page can't change that. Python reads
+  the same board almost without loss.
+  - About one snapshot in five comes damaged: after 80 ms of silence and a SYNC it's taken again. Only after
+    six in a row do snapshots get half as long (a packet needs its full length), and longer again later.
+  - 1 to 4 % of a stream is missing. The gaps keep their length, so time stays right, and recordings mark
+    them as annotations.
 
 ### The band strip
 
@@ -489,30 +545,110 @@ label still gets a tick at its centre. 2.4 GHz Wi-Fi channel n is centred on 240
 ### RTL-SDR
 
 `@jtarrio/webrtlsdr` 3.0.7's RTL2832U driver (R820T / R828D tuners), bundled into one file with
-SRI. Blocks are 65,536 samples.
+SRI. Blocks are 65,536 samples. Several reads are always under way (`rtlStream`), so nothing is lost
+between them, and samples from before a retune are never shown as the new frequency.
 
 ### Decoders
 
 - **Bluetooth LE advertising** on channels 37–39, when one is inside the span
   (`ble.demodulateSpan`). The steps:
   - ESP-SDR snapshots have their DC offset subtracted first (`dsp.removeDc`).
-  - Each channel is shifted to 0 Hz and low-passed to ±1 MHz (`dsp.lowpass`), then decimated to
+  - Each channel is shifted to 0 Hz and low-passed to ±0.75 MHz (`dsp.lowpass`), then decimated to
     about 8 MS/s.
-  - Then GFSK demodulation, the access address, dewhitening and the CRC (`ble.js`).
+  - Then GFSK demodulation, the access address, dewhitening and the CRC (`ble.js`). The sender's carrier is
+    measured (real ones are up to 150 kHz off), and each bit is read together with the two on either side.
   - **Why:** a real C3's snapshot has a spike at its center as tall as any signal (LO leakage).
     Without the filter, the discriminator reads that spike, and every Wi-Fi burst in the 16 MHz
     capture, as phase. For the same reason the BLE presets tune 2 MHz above their channel.
-  - **On a real board:** after these changes, about a dozen adverts in 45 s on channel 38 (phones,
-    Apple Find My). Snapshots are about 1 ms (16,380 samples at 16 MS/s), about 13 a second, so
-    the radio listens about 1% of the time and catches about one advert in a hundred. Weak senders
-    often fail the CRC; those rows are marked red.
+  - **On real boards:** snapshots are about 1 ms (16,380 samples at 16 MS/s), 13 to 16 a second, so the
+    radio listens 1 to 2% of the time and catches about one advert in a hundred: two or three in ten
+    seconds in a flat with a few phones about. Weak senders often fail the CRC; those rows are marked red.
 - **ADS-B** at 1090 MHz with a 2 MS/s rate: Mode S frames, CRC, a tracker with CPR positions
   (`adsb.js`).
-- **On-off keyed remotes** below 1 GHz: 0.5 s windows that overlap by 0.2 s; pulse-width or
-  pulse-distance bits, with the EV1527 / PT2262 24-bit format recognised (`ook.js`). Repeats within
-  1.5 s are counted once.
+- **On-off keyed remotes and sensors** below 1 GHz: 0.5 s windows that overlap by 0.2 s; pulse-width or
+  pulse-distance bits (`ook.js`). EV1527 / PT2262 remotes are read as address and key, Nexus
+  thermometers and their many relabelled kin as temperature, humidity and channel. Repeats within
+  1.5 s are counted once. A code still being sent at the end of a window waits for the next one,
+  which has its repeats too.
+- **Wi-Fi** in snapshots (`wifi.js`): 802.11b at 1 and 2 Mbit/s from 11 MS/s up, which is how 2.4 GHz
+  access points send their beacons, and 802.11a/g at all eight speeds from 20 MS/s. Newer frames
+  (n, ac, ax) are told by their headers and not read further. Only what nobody encrypts is shown:
+  names, addresses, frame types.
+- **Zigbee, Thread** (802.15.4, `zigbee.js`): addresses and network. **Bluetooth Classic**
+  (`btclassic.js`): the sync word names the connection; nothing that's sent is read.
+- **Ships** (AIS, `ais.js`) around 162 MHz, both channels at once, from 200 kS/s.
 
-Heard lists what was decoded, refreshed every 500 ms. A click on the spectrum tunes there.
+Heard lists what was decoded, refreshed every 500 ms. A click on the spectrum tunes there, or moves
+what you listen to.
+
+### Listen
+
+`Receiver` (`demod.js`) turns one channel of a stream into 48 kHz sound: FM (stereo when the 19 kHz pilot
+is there, with RDS), NFM, AM, USB, LSB, each with its widths. The mode follows the frequency
+(`modeAt`). Every filter keeps its state between blocks, so the joins don't click.
+
+- **Two clocks:** a radio's clock and the sound card's differ a little. `Speaker` keeps a quarter of a
+  second of sound ahead and makes it up to 0.3% faster or slower to stay there.
+- **Squelch** is the knob on the level bar. Sound records what you hear as a stereo WAV.
+- Snapshots have no sound in them: they cover about 1% of the time. The bar says so, and offers the
+  S3's stream where there is one.
+
+### Recording and recordings
+
+- **Record** writes the samples as they come, as SigMF (`NAME.sigmf-data` and `NAME.sigmf-meta`), which
+  other radio tools open too. Gaps and snapshots become captures with their own start, frequency and
+  time. Changing the sample rate ends the recording.
+- **Where:** Object Storage, bucket `radio` (`/mnt/objects/radio`), written while it runs, so its length is
+  up to the disk (2.4 MS/s is 4.8 MB a second). Without Object Storage it's `~/Radio`, 100 MB at most.
+- **Source › Recording** plays a file at its own pace, with a transport, and everything works on it as on a
+  radio. It opens SigMF, `.cu8 .cs8 .cs16 .cf32`, gqrx's raw files and I/Q WAVs. Rate and frequency come from
+  the file, else from its name, else a small form asks. For files of bare samples they can be changed.
+- **Examples** are computed by the app (an FM station, a TV test picture, remotes at 433 MHz, the 2.4 GHz
+  band), so every tool can be tried without a radio. Their names and addresses are made up.
+
+### Analyse
+
+Looks at a recording, at the last 5 seconds of a stream, or at 50 snapshots at each of two rates (16 MS/s
+for Bluetooth and Zigbee, 40 MS/s for Wi-Fi). It finds the signals, tries the protocols that could fit each
+one, and gives a card per signal:
+
+- **Decoded:** its data was read, mostly with a right check sum. **Recognised:** what kind of signal
+  it is, not what it says. **Unknown:** where and how it sends, with what was tried and why each
+  didn't fit. Each card says how it's known, and its number is on the spectrum.
+- **Below 2.4 GHz** (`narrow`): FM stations with their name, AM and narrow FM, analogue TV, digital TV and
+  radio (by the length of their symbols, even when only a slice was recorded), LoRa (by its sweeps),
+  on-off keyed codes, FSK bursts with their bit rate and first bits, aircraft, ships.
+- **2.4 and 5 GHz snapshots** (`wideband`): Wi-Fi networks, Bluetooth LE adverts, Zigbee, Bluetooth Classic,
+  packets inside Bluetooth connections. Boards that talk over ESP-NOW are named one by one.
+- **One card for one thing**, also when both looks heard it, or when it hops: "3 channels from 2424 to 2432 MHz".
+- **What isn't a signal of its own** is left out: a strong signal's spill and mirror images, the click
+  heard on other channels as it switches on or off, and thin lines that never stop (mostly the
+  receiver's own). The panel says when it left something out, except for clicks.
+- **A packet can be longer than the snapshot** (at 40 MS/s one lasts 0.2 to 0.4 ms, an advert up to 0.4 ms).
+  It then fills most of the snapshot and passes for a steady signal; `look` notes when each steady range
+  starts and ends to tell the two apart. Such adverts are counted as "cut off", and those the radio's
+  automatic gain clipped as "spoiled" (`jumpy`).
+- Add to Packets hands over what was decoded, and Wi-Fi networks go to Devices. Copy gives the report as text.
+
+### TV
+
+`TvReceiver` (`tv.js`) finds the 64 µs (PAL, SECAM) or 63.6 µs (NTSC) rhythm of the lines, locks onto the
+sync pulses and the field sync, and draws the picture line by line onto a canvas, in black and white.
+2.4 MHz of a 5 MHz picture is about 120 points a line, and colour lies outside it. Channel lists cover
+PAL B/G (India, most of Europe, Africa, Australia) and NTSC M (the Americas); the sound is a click away.
+Save picture writes a 4:3 PNG.
+
+- **Only analogue TV.** Digital channels (DVB-T/T2, ATSC, ISDB-T) are 6 to 8 MHz wide, more than a dongle
+  receives at once. Analyse still recognises them. An ESP can't receive TV at all: its radio starts at
+  about 1.8 GHz and its stream is 250 kS/s.
+- What there is to see: old consoles, VCRs and RF modulators, and the few analogue transmitters left.
+
+### Several boards
+
+Each board gets its own Radio tab, side by side, and all feed the same Packets and Devices. So three
+boards can hold BLE channels 37, 38 and 39 at once, or cover more of the time (snapshots catch about 1% of it
+per board). A second board running MicroPython can send a known signal to test the first. Boards can't be
+joined into one wider receiver or a direction finder: their clocks aren't locked to each other.
 
 ## Devices
 
@@ -585,8 +721,9 @@ filters on the endpoint clicked.
 - **Display filters** (`filter.js`): Wireshark's syntax (`ble.name == "Tag" && ble.crc_ok == true`,
   `adsb.callsign == KLM1023 || ook.ev1527.key`, `frame.src`, `contains`, `matches`). Parsed into a
   tree and evaluated, never `eval`'d. An error names its position.
-- **Files** (`pcap.js`): pcapng, with BLE as link type 256 (LE link layer with a pseudo-header) and
-  Mode S / OOK as the user link types 147 / 148. Reading is capped (200,000 packets, 64 KB each). Save writes every packet; Save
+- **Files** (`pcap.js`): pcapng, with BLE as link type 256 (LE link layer with a pseudo-header), Wi-Fi
+  as 127 (radiotap), 802.15.4 as 195 / 230 (with and without the check sum), and Mode S / OOK / AIS /
+  Bluetooth Classic sync words as the user link types 147 to 150. Reading is capped (200,000 packets, 64 KB each). Save writes every packet; Save
   displayed writes only what the filter shows. `testing/scripts/check-esp-workbench-pcap.mjs`
   checks a saved file with tshark when it's installed.
 
@@ -617,7 +754,9 @@ opens on the Console. Boards over Wi-Fi aren't in `devices`, and their tabs aren
   constants into `main.js`). xterm.js comes from unpkg with SRI.
 - **Data:** firmware files are only written to the board, never run here. Manifests, build files,
   pcapng files and radio data are parsed as data with caps. Board output reaches the DOM as text.
-- **Off the air:** names, SSIDs and payloads are text in the DOM and quoted in CSV. The scanner
+- **Off the air:** names, SSIDs, station texts and payloads are text in the DOM and quoted in CSV. The
+  decoders check every length before they read. Recordings are files like any other: sizes, rates and
+  counts are checked, and a recording's text file is parsed as JSON with caps. The scanner
   script is built from clamped numbers only; its output is parsed line by line with fixed formats and
   caps (`scanner.parseLine`).
 - **Examples:** the index is checked (`examples.checkIndex`: ids, `<id>.py` file names, known kinds,
@@ -731,12 +870,45 @@ opens on the Console. Boards over Wi-Fi aren't in `devices`, and their tabs aren
   (checked with Python's `ast`); a write cut short leaves the old file and no piece file; the Web file
   manager under the simulator still serves its files after `__main__`'s names (`walk`, `handle`,
   `os`, `json`, …) are replaced.
+- **Unit, Radio:** `testing/unit/esp-radio.test.ts`. The signals are made in the test with seeded noise
+  (`signals.js` and the decoders' own `modulate`): sound (pitch, stereo ears apart, RDS, any block size,
+  a changing clock), TV in both line standards, with noise, and noise alone, every recording format and damaged files, Wi-Fi at every speed, Zigbee, sync words from the Bluetooth
+  specification, an AIS message from gpsd's documentation, Analyse on all of these (cut-off adverts,
+  clicks, thin lines, what never stops), the S3's stream in odd pieces with lost and damaged frames,
+  and the engine (gaps, pace, free names, retuning).
+- **Real recordings, by hand:** `node testing/scripts/debug-radio-file.mjs listen|analyse|tv|waterfall
+  <file>` runs the same modules on an I/Q file in Node. Checked that way: an FM station with RDS,
+  802.11a and n captures, 18 of rtl_433's test files. None of them are in the repo.
+- **Browser, Radio:** `testing/scripts/test-esp-radio.mjs [examples] [rtl] [esp] [files]`, all four parts at
+  once without one. It uses the fakes below and hears what the page plays by wrapping
+  `AudioBuffer.copyToChannel`: the tone in each ear, the station's name, the WAV, the locked picture,
+  a recording compared with every block the dongle sent (by CRC-32), an S3's stream with lost
+  frames, broken files, a small window.
+- **Real board, Radio:** an ESP32-S3 that already runs ESP-SDR. Radio commands only, nothing is written to it:
+  ```
+  ESP_PORT=<port> BASE_URL=http://localhost:8090 node testing/scripts/test-esp-radio-hw.mjs [stream] [snapshots] [analyse] [sender]
+  ```
+  - Chromium's own Web Serial opens the port (`lib/web-serial-profile.mjs` allows it in a throw-away profile), so the
+    bytes take the way they take for a user. It refuses to start while another program has the port open.
+  - **`sender`**, with `SENDER_PORT=<port>`: a second board running MicroPython sends numbered adverts and ESP-NOW
+    frames from its memory (`send-test-signals.py`), and the test counts how many of those that were whole in a
+    snapshot were read, at five Wi-Fi speeds and on each advertising channel. Then Analyse has to name the
+    sender, and Listen to hear 40 beats a second for 40 adverts a second. In parts: `sender-ble`, `sender-wifi`,
+    `sender-tools`, under a minute each.
+  - On two S3 boards side by side (2026-12-29): 45 of about 55 adverts, 61 of about 71 Wi-Fi frames, no wrong
+    number. The sender sends at irregular moments: at a steady pace it fell into step with the snapshots, which then
+    missed (or hit) everything.
+  - What's heard belongs to other people: it prints kinds and counts only. Recordings go to
+    `testing/.cache/radio-hw/` (git-ignored).
+  - Without a browser: `record-espsdr.py <port> <name>:<MHz>:<MS/s>:<count>[:gain[:bandwidth]]` records snapshots
+    (compare gains and filters with it), `probe-espsdr-stream.py <port>` measures the stream.
 - **Browser, fake devices:** `testing/scripts/test-esp-workbench.mjs`. It runs against
   `testing/scripts/lib/fake-esp-devices.js`, an init script that replaces `navigator.serial` and
   stubs WebUSB with:
   - an ESP32-C3 on a CP2102: ROM and stub commands, flash, MicroPython REPL emulation;
-  - an ESP-SDR that replies like the real firmware;
-  - an RTL-SDR fed by a hook.
+  - an ESP-SDR that replies like the real firmware (`sdrChip: 'S3'` for the one with a stream, fed by
+    `iqsSamples`; `iqsDrop` loses frames; `sdrUart: true` is its other port);
+  - an RTL-SDR fed by a hook, which answers reads in order and in real time.
   `window.__fakeEsp` exposes the devices and a log. The test also runs three boards at once: a
   second board's own console, a split with the third board's Radio running beside it, a tab dragged
   between panes without restarting (`DragEvent`s with a shared `DataTransfer`), the sash, closing

@@ -37,7 +37,9 @@ function packetFilter(d) {
   const q = (v) => `"${String(v).replace(/["\\]/g, '')}"`;
   if (d.kind === 'ble') return (d.addresses.length ? d.addresses : [d.address]).slice(-6).map((a) => `frame.src == ${q(a)}`).join(' || ');
   if (d.kind === 'adsb') return `adsb.icao contains ${q(d.address)}`;
-  if (d.kind === 'ook') return d.key.startsWith('ook:ev1527:') ? `ook.ev1527.address == ${q(d.key.slice(11))}` : `ook.data == ${q(d.address)}`;
+  if (d.kind === 'ook') { const s = /^ook:nexus:(\d+):(\d+)$/.exec(d.key); return s ? `ook.sensor == ${s[1]} && ook.channel == ${s[2]}` : d.key.startsWith('ook:ev1527:') ? `ook.ev1527.address == ${q(d.key.slice(11))}` : `ook.data == ${q(d.address)}`; }
+  if (d.kind === 'ais') return `ais.mmsi == ${q(d.address)}`;
+  if (d.kind === 'wpan') return `frame.src == ${q(d.address)}`;
   return null;
 }
 

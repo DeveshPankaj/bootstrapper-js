@@ -1,4 +1,5 @@
-# Every crawler may read everything. Search engines run the page to see it, so they need its
-# scripts and the files under /public/ as well.
+# Crawlers may read everything except the apps' own files. Search engines run the page to see it,
+# so they still need its scripts and the rest of /public/.
 User-agent: *
+Disallow: /public/mount/opt/apps/
 Allow: /

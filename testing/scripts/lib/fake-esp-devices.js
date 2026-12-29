@@ -10,9 +10,15 @@
 //       MicroPython: friendly and raw REPL, raw-paste with flow control, the "# wb <op>" snippets
 //       of upy.js on an in-memory file system, print("…") lines, `while True` until Ctrl-C;
 //       lines sent while code runs are its stdin (answered "got …").
-//       ESP-SDR: the line protocol of espsdr.js; payloads come from __fakeEsp.espsdrPayload.
-//   - FakeRtl: an RTL-SDR whose samples come from __fakeEsp.rtlSamples (the test swaps it in
-//     through the app's ctx.loadRtl).
+//       ESP-SDR: the line protocol of espsdr.js; payloads come from __fakeEsp.espsdrPayload. With
+//       `sdrChip: 'S3'` it also sends without gaps (FOFS, IQS) in real time until a byte arrives, samples
+//       from __fakeEsp.iqsSamples(n, rate, hz, index). As Chrome on a Mac loses bytes: __fakeEsp.iqsDrop = k
+//       loses the next k frames whole, iqsLose = k a few bytes of each, sdrLose = k a few of a snapshot;
+//       iqsEnd = true makes the board end the stream by itself, once.
+//       `sdrUart: true`: the S3's other port, which refuses IQS.
+//   - FakeRtl: an RTL-SDR whose samples come from __fakeEsp.rtlSamples(n, rate, hz), in real time and one
+//     read after the other, however many are asked for at once (the test swaps it in through the
+//     app's ctx.loadRtl).
 //   - Wi-Fi boards (WebREPL): __fakeEsp.addWifiBoard({ host, port, password }) gives a MicroPython
 //     FakeDevice that answers WebSocket connections to ws://host:port/ (or through the relay,
 //     ws://127.0.0.1:<__fakeEsp.relay>/host:port). Like the real one: "Password: ", "WebREPL
@@ -64,6 +70,8 @@
     return out;
   }
   let CRC = null;
+  // Bytes with `k` of them missing from the middle.
+  const without = (b, k) => { const out = new Uint8Array(b.length - k), at = Math.floor(b.length * 0.4); out.set(b.subarray(0, at)); out.set(b.subarray(at + k), at); return out; };
   const crc32 = (b) => {
     if (!CRC) { CRC = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC[i] = c >>> 0; } }
     let c = 0xffffffff;
@@ -462,6 +470,7 @@
 
     // ── ESP-SDR ─────────────────────────────────────────────────────────────────────────────
     sdrIn(bytes) {
+      if (this.sdr && this.sdr.stream) { this.sdr.stream.stop = true; return; } // any byte ends the stream
       this.text += dec.decode(bytes);
       let i;
       while ((i = this.text.indexOf('\n')) >= 0) {
@@ -473,19 +482,32 @@
       const fe = window.__fakeEsp, say = (t) => this.say(`${t}\n`);
       fe.log.push(`sdr ${line}`);
       const [cmd, ...a] = line.split(/\s+/);
-      this.sdr = this.sdr || { freq: 2426, gain: null };
+      this.sdr = this.sdr || { freq: 2426, gain: null, fofs: 0, nextFofs: 0 };
+      const s3 = this.opts.sdrChip === 'S3', usb = !this.opts.sdrUart, range = s3 ? [100, 6000] : [2300, 2600], burst = s3 ? 16380 : 8190;
       // Replies as the ESP32-C3 esp-sdr firmware does (strings read from a real image): numbers are
       // read with "%u" / "%llu" and anything after them is refused with "ERR command".
       const uint = (t) => (/^\d+$/.test(t || '') && a.length === 1 ? Number(t) : null);
       switch (cmd) {
         case 'SYNC': return uint(a[0]) == null ? say('ERR command') : say(`SYNC ${a[0]}`);
-        case 'INFO': return say('C3SDR 6 burst 8190');
+        case 'INFO': return say(`${s3 ? 'S3' : 'C3'}SDR 6 burst ${burst}`);
         case 'CAPS': return say('CAPS VERSION GPIO SPEC SPECN SPECCAPS SPECSTAT DCT UARTBAUD RXLIMITS SERIALLEASE DUALSERIAL TUNEEXT RX40 RX16 LPFANA GAIN HWAGC IQ8');
-        case 'VERSION?': return say('VERSION {"revision":"3ab3b65bb62f2d9427ee33c2c3b627427e729294","build_date":"2026-11-16","build_timestamp":"2026-11-16T22:18:08Z","profile":"esp32c3"}');
-        case 'RANGE?': return say('RANGE 2300 2600 1');
+        case 'VERSION?': return say(`VERSION {"revision":"3ab3b65bb62f2d9427ee33c2c3b627427e729294","build_date":"2026-11-16","build_timestamp":"2026-11-16T22:18:08Z","profile":"${s3 ? 'esp32s3' : 'esp32c3'}"}`);
+        case 'RANGE?': return say(`RANGE ${range.join(' ')} 1`);
         case 'LIMITS?': return say('LIMITS {"gain":[0,100,1],"bandwidth":[14,62,1,0],"rates":[80000000,40000000,16000000],"bits":[8,10]}');
-        case 'TRANSPORT?': return say('TRANSPORT USB 0');
-        case 'FREQ': { const f = uint(a[0]); if (f == null || f < 2300 || f > 2600) return say('ERR command'); this.sdr.freq = f; return say('OK'); }
+        case 'TRANSPORT?': return say(usb ? 'TRANSPORT USB 0' : 'TRANSPORT UART 2000000');
+        case 'FREQ': { const f = uint(a[0]); if (f == null || f < range[0] || f > range[1]) return say('ERR command'); this.sdr.freq = f; this.sdr.fofs = this.sdr.nextFofs; return say('OK'); }
+        // kHz on top of the next FREQ.
+        case 'FOFS': if (!s3 || a.length !== 1 || !/^-?\d+$/.test(a[0])) return say('ERR command'); if (Math.abs(Number(a[0])) > 1000) return say('ERR args'); this.sdr.nextFofs = Number(a[0]); return say('OK');
+        case 'IQS': {
+          const [ms, by, bits, code, shift, mode] = a.map(Number);
+          if (!s3) return say('ERR command');
+          if (!usb) return say('ERR transport');
+          if (a.length < 4 || a.some((x) => !/^\d+$/.test(x)) || by < 64 || by > 1024 || ![4, 8, 16].includes(bits)) return say('ERR args');
+          if (![0, 1, 6].includes(code)) return say('ERR rate');
+          say(`IQS 16000000 ${by} ${bits} ${shift || 0} ${mode || 0} ${this.sdr.freq}`);
+          this.stream({ ms, by, bits, hz: (this.sdr.freq + (mode === 2 ? 4 : 0)) * 1e6 + this.sdr.fofs * 1e3 });
+          return undefined;
+        }
         case 'GAIN': return a[0] === 'HARDWARE' && a.length === 1 ? say('OK') : a[0] === 'MANUAL' && a.length === 2 && /^\d+$/.test(a[1]) ? say('OK') : say('ERR gain');
         case 'BANDWIDTH': return uint(a[0]) == null ? say('ERR command') : say('OK');
         case 'LPF': return a[0] === 'AUTO' || uint(a[0]) != null ? say('OK') : say('ERR command');
@@ -494,21 +516,46 @@
           const RATES = [80e6, 40e6, 20e6, 10e6, 8e6, 4e6, 16e6, 32e6, 10666667, 6.4e6];
           const rate = RATES[Number(a[1])];
           if (![80e6, 40e6, 16e6].includes(rate)) return say('ERR rate');
-          const n = Math.min(8190, Number(a[0]) || 8190);
+          const n = Math.min(burst, Number(a[0]) || burst);
           let payload = fe.espsdrPayload ? fe.espsdrPayload(n, rate, this.sdr.freq) : null;
           if (!payload) { payload = new Uint8Array(n * 2); for (let k = 0; k < payload.length; k++) payload[k] = (Math.random() * 6 - 3) & 0xff; }
           this.say(`DATA ${n} ${crc32(payload).toString(16)} ${Math.round((n / rate) * 1e6)}\n`);
+          if (fe.sdrLose > 0) { fe.sdrLose--; payload = without(payload, 40); }
           this.say(payload);
           return undefined;
         }
         default: return say('ERR command');
       }
     }
+    // The S3's stream: frames of up to 1024 bytes of samples, little endian, each with its CRC-32.
+    async stream({ ms, by, bits, hz }) {
+      const fe = window.__fakeEsp, me = { stop: false }, rate = 16e6 / by, n = bits === 16 ? 256 : bits === 8 ? 512 : 1024, t0 = performance.now(), lim = 2 ** (bits - 1);
+      let number = 0, index = 0;
+      this.sdr.stream = me;
+      fe.log.push(`stream ${rate} ${hz}`);
+      const q = (x) => Math.max(-lim, Math.min(lim - 1, Math.round(x * lim)));
+      while (!me.stop && !fe.iqsEnd && (!ms || performance.now() - t0 < ms)) {
+        for (const due = ((performance.now() - t0) / 1000) * rate; index + n <= due && !me.stop; index += n) {
+          const iq = (fe.iqsSamples && fe.iqsSamples(n, rate, hz, index)) || Float32Array.from({ length: 2 * n }, () => (Math.random() - 0.5) * 0.04), size = (n * bits) / 4, f = new Uint8Array(28 + size), v = new DataView(f.buffer);
+          f.set([73, 81, 83, 49]); v.setUint32(4, number++, true); v.setUint32(8, index, true); v.setUint16(16, n, true); f[18] = bits; v.setUint16(20, by, true);
+          // Q is negated on the wire, as in the snapshots.
+          for (let i = 0; i < n; i++) { const x = q(iq[2 * i]), y = q(-iq[2 * i + 1]); if (bits === 16) { v.setInt16(24 + 4 * i, x, true); v.setInt16(26 + 4 * i, y, true); } else if (bits === 8) { f[24 + 2 * i] = x & 255; f[25 + 2 * i] = y & 255; } else f[24 + i] = (x & 15) | ((y & 15) << 4); }
+          v.setUint32(24 + size, crc32(f.subarray(0, 24 + size)), true);
+          if (fe.iqsDrop > 0) { fe.iqsDrop--; continue; }
+          if (fe.iqsLose > 0) { fe.iqsLose--; this.say(without(f, 3)); } else this.say(f);
+        }
+        await sleep(10);
+      }
+      this.sdr.stream = null;
+      fe.iqsEnd = false;
+      // As a real S3 ends it: status detail units pairs elapsed_us late_max work_max_cycles frames drops abandoned ffts stopped_by_host.
+      this.say(`IQSEND 0 0 ${number} ${index * by} ${Math.round((performance.now() - t0) * 1000)} 0 0 ${number} 0 0 0 ${me.stop ? 1 : 0}\n`);
+    }
   }
 
   // ── RTL-SDR ─────────────────────────────────────────────────────────────────────────────────
   class FakeRtl {
-    constructor() { this.rate = 2048000; this.freq = 100e6; this.gain = null; this.closed = false; }
+    constructor() { this.rate = 2048000; this.freq = 100e6; this.gain = null; this.closed = false; this.due = 0; this.busy = Promise.resolve(); }
     async setSampleRate(r) { this.rate = r; return r; }
     async setFrequencyCorrection() {}
     getFrequencyCorrection() { return 0; }
@@ -520,8 +567,11 @@
     async enableBiasTee() {}
     isBiasTeeEnabled() { return false; }
     async resetBuffer() {}
-    async readSamples(n) {
-      await sleep(Math.max(5, (n / this.rate) * 1000));
+    // Reads are answered in order, each when its samples would have come in.
+    readSamples(n) { const p = this.busy.then(() => this.read(n)); this.busy = p.catch(() => {}); return p; }
+    async read(n) {
+      this.due = Math.max(performance.now() - 200, this.due) + (n / this.rate) * 1000;
+      await sleep(Math.max(0, this.due - performance.now()));
       let data = window.__fakeEsp.rtlSamples ? window.__fakeEsp.rtlSamples(n, this.rate, this.freq) : null;
       if (!data) { data = new Uint8Array(n * 2); for (let i = 0; i < data.length; i++) data[i] = 127 + Math.round((Math.random() - 0.5) * 6); }
       return { frequency: this.freq, directSampling: false, data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) };
@@ -619,6 +669,7 @@
     devices: [],
     log: [],
     espsdrPayload: null,
+    iqsSamples: null, iqsDrop: 0, iqsLose: 0, sdrLose: 0, iqsEnd: false,
     rtlSamples: null,
     create(opts) { const d = new FakeDevice(opts || {}); if ((opts || {}).firmware === 'micropython') d.mode = 'micropython'; fe.devices.push(d); return d; },
     wifi: [],

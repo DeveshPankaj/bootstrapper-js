@@ -118,9 +118,10 @@ function removeDc(iq) {
   return out;
 }
 
-// Low-pass FIR (windowed sinc, Hamming) on I and Q: keeps |f| < cutoff. `taps` is odd.
+// Low-pass FIR (windowed sinc, Hamming) on I and Q: keeps |f| < cutoff. `taps` is odd. With `step`, only
+// every step-th sample is worked out: filtered and thinned out in one.
 const firCache = new Map();
-function lowpass(iq, fs, cutoff, taps = 41) {
+function lowpass(iq, fs, cutoff, taps = 41, step = 1) {
   const key = `${fs}|${cutoff}|${taps}`;
   let h = firCache.get(key);
   if (!h) {
@@ -136,12 +137,12 @@ function lowpass(iq, fs, cutoff, taps = 41) {
     if (firCache.size > 16) firCache.clear();
     firCache.set(key, h);
   }
-  const n = iq.length >> 1, out = new Float32Array(iq.length), m = (taps - 1) >> 1;
-  for (let i = 0; i < n; i++) {
+  const n = iq.length >> 1, kept = Math.floor(n / step), out = new Float32Array(2 * kept), m = (taps - 1) >> 1;
+  for (let o = 0, i = 0; o < kept; o++, i += step) {
     let a = 0, b = 0;
     const k0 = Math.max(0, m - i), k1 = Math.min(taps, n - i + m);
     for (let k = k0; k < k1; k++) { const j = 2 * (i + k - m); a += h[k] * iq[j]; b += h[k] * iq[j + 1]; }
-    out[2 * i] = a; out[2 * i + 1] = b;
+    out[2 * o] = a; out[2 * o + 1] = b;
   }
   return out;
 }

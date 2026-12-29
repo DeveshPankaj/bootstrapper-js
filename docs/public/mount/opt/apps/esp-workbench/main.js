@@ -4,19 +4,23 @@
 //   - Console: a serial monitor (xterm.js).
 //   - MicroPython: the board's files beside a project folder, upload / download / run, through
 //     the raw REPL (upy.js).
-//   - Radio: a spectrum and waterfall from an ESP32 running ESP-SDR (Web Serial) or an RTL-SDR
-//     dongle (WebUSB), with decoders: Bluetooth LE advertising (ESP-SDR), ADS-B and OOK remotes
-//     (RTL-SDR).
+//   - Radio: a spectrum and waterfall from an ESP32 running ESP-SDR (Web Serial), an RTL-SDR dongle
+//     (WebUSB) or a recording of a radio. Listen, TV pictures, Analyse (which protocol is this?) and
+//     Record work on any of them; packets of Bluetooth, Wi-Fi, Zigbee, aircraft, ships and remotes
+//     are decoded as they come.
 //   - Devices: what was heard, as devices: maker, kind, model, readings, trackers away from their
 //     owner (identify.js, inventory.js), from a MicroPython board scanning with its own radio
 //     (scanner.js) and from what Radio decodes.
 //   - Packets: what the decoders heard, Wireshark-style (display filters, details tree, hex dump,
 //     endpoints), saved and opened as pcapng.
-// The tabs are ui-*.js, the logic esp.js, serial.js, upy.js, espsdr.js, dsp.js, ble.js, adsb.js,
-// ook.js, pcap.js, filter.js, records.js, identify.js, inventory.js, scanner.js and layout.js (all
-// loaded through execString, like main.js).
-// Details: documentation/apps/esp-workbench.md. Tests: testing/unit/esp-workbench.test.ts,
-// testing/scripts/test-esp-workbench.mjs (fake devices: testing/scripts/lib/fake-esp-devices.js).
+// The tabs are ui-*.js, the logic esp.js, serial.js, upy.js, pcap.js, filter.js, records.js,
+// identify.js, inventory.js, scanner.js and layout.js; for Radio espsdr.js, radio.js, live.js,
+// recording.js, signals.js, dsp.js, demod.js, rds.js, tv.js, analyse.js and a decoder each: ble.js,
+// btclassic.js, wifi.js, zigbee.js, adsb.js, ais.js, ook.js (all loaded through execString, like
+// main.js).
+// Details: documentation/apps/esp-workbench.md. Tests: testing/unit/esp-workbench.test.ts and
+// esp-radio.test.ts, testing/scripts/test-esp-workbench.mjs and test-esp-radio.mjs (fake devices:
+// testing/scripts/lib/fake-esp-devices.js).
 // SECURITY: Web Serial and WebUSB need the user to pick each device in the browser's own chooser.
 // esptool-js, the RTL-SDR driver and the MicroPython images are vendored and integrity-checked
 // (scripts/vendor-esp-workbench.mjs); xterm.js comes from unpkg with SRI. Firmware files the user
@@ -438,7 +442,9 @@ function App({ win, props, register, initialFile }) {
       platform, fs, win, load, mkdirp, announce, sleep, errMsg, readState, saveState, loadEsptool, loadRtl, loadXterm, fetchChecked,
       HOME, DATA_DIR, APP_DIR, devices, capture, sightings, scans: new Map(), anchor: () => rootRef.current, toast: () => {}, setTab: () => {}, addDevice: () => {},
       // A capture file to open (Open with, or the app opened on one); the Packets tab takes it.
-      pendingCapture: initialFile || null, openCapture: null,
+      pendingCapture: capturePath(initialFile), openCapture: null,
+      // A recording to open: the Radio tab of the device it was opened for takes it (by device id).
+      radioInbox: { path: radioPath(initialFile), takers: new Map() },
     };
     // The current device (each tab gets its own device through ctxFor).
     Object.defineProperty(c, 'device', { get: () => devices.current, enumerable: true });
@@ -507,7 +513,7 @@ function App({ win, props, register, initialFile }) {
         const old = saved.tab && saved.tab !== 'console' && TAB_BY_ID[saved.tab] ? L.tabKey(saved.tab, cur) : null;
         l = L.make(old ? [first, old] : [first], old || first);
       }
-      if (initialFile) l = L.open(l, 'packets');
+      if (initialFile) l = L.open(l, radioPath(initialFile) ? L.tabKey('radio', devs.current.id) : 'packets');
       for (const fn of early.current) l = fn(l);
       early.current = [];
       setLayout(l);
@@ -515,6 +521,12 @@ function App({ win, props, register, initialFile }) {
     devs.restore(saved.devices).then(begin, () => begin([]));
     const fallback = setTimeout(() => begin([]), 2500);
     const openFile = (path) => {
+      if (radioPath(path)) {
+        const box = ctx.radioInbox, take = box.takers.get(devs.current.id);
+        openView('radio');
+        if (take) take(path); else box.path = path;
+        return;
+      }
       openView('packets');
       if (ctx.openCapture) ctx.openCapture(path); else ctx.pendingCapture = path;
     };
@@ -776,6 +788,7 @@ const CSS = `
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --accent: #0a84ff; --danger: #ff6961; --ok: #30d158; --warn: #ffd60a;
   --row-ble: rgba(191, 90, 242, 0.16); --row-adsb: rgba(100, 210, 255, 0.14); --row-ook: rgba(255, 214, 10, 0.13);
+  --row-wifi: rgba(48, 209, 88, 0.13); --row-wpan: rgba(255, 159, 10, 0.15); --row-bt: rgba(94, 92, 230, 0.24); --row-ais: rgba(0, 199, 190, 0.17);
   --row-bad: rgba(255, 69, 58, 0.22); --row-sel: rgba(10, 132, 255, 0.45); --hex-hl: rgba(10, 132, 255, 0.5);
 }
 :root[data-appearance="light"] {
@@ -785,6 +798,7 @@ const CSS = `
   --vs-selected-rim: rgba(0, 0, 0, 0.22); --vs-scroll: rgba(0, 0, 0, 0.22); --vs-dialog-bg: rgba(248, 248, 250, 0.97);
   --accent: #007aff; --danger: #d70015; --ok: #1f9d47; --warn: #b38600;
   --row-ble: rgba(175, 82, 222, 0.13); --row-adsb: rgba(0, 122, 255, 0.1); --row-ook: rgba(255, 204, 0, 0.18);
+  --row-wifi: rgba(52, 199, 89, 0.15); --row-wpan: rgba(255, 149, 0, 0.16); --row-bt: rgba(88, 86, 214, 0.15); --row-ais: rgba(0, 199, 190, 0.16);
   --row-bad: rgba(255, 59, 48, 0.16); --row-sel: rgba(0, 122, 255, 0.28); --hex-hl: rgba(0, 122, 255, 0.3);
 }
 html, body { height: 100%; margin: 0; background: transparent; }
@@ -951,7 +965,10 @@ button, input, select, textarea { font-family: inherit; font-size: 12px; color: 
 // One window: opening the app again brings it to the front.
 const liveWindows = new Set();
 
-const capturePath = (v) => (typeof v === 'string' && /\.(pcapng|pcap|cap)$/i.test(v) && v.startsWith('/') ? platform.host.pathPolicy.normalizePath(v) : null);
+const RADIO_FILES = ['sigmf-meta', 'sigmf-data', 'cu8', 'cs8', 'cs16', 'cf32', 'cfile'];
+const pathOf = (v, kinds) => (typeof v === 'string' && v.startsWith('/') && kinds.includes((/\.([^./]+)$/.exec(v.toLowerCase()) || [])[1]) ? platform.host.pathPolicy.normalizePath(v) : null);
+const capturePath = (v) => pathOf(v, ['pcapng', 'pcap', 'cap']);
+const radioPath = (v) => pathOf(v, RADIO_FILES);
 
 const run = (body, props, target) => {
   if (!body) { platform.host.openWindow('ui.esp-workbench', ...(target ? [target] : [])); return; }
@@ -978,7 +995,7 @@ const run = (body, props, target) => {
     return () => liveWindows.delete(handle);
   };
   const root = createRoot(container);
-  root.render(<App win={win} props={props} register={register} initialFile={capturePath(target)} />);
+  root.render(<App win={win} props={props} register={register} initialFile={capturePath(target) || radioPath(target)} />);
   props.setWindowView(true);
   try {
     const r = props.getBoundingClientRect();
@@ -996,13 +1013,13 @@ platform.host.registerCommand('ui.esp-workbench', run, {
   callable: true,
   icon: 'developer_board',
   title: APP_NAME,
-  description: 'Flash ESP32 boards over USB, a serial console, MicroPython files, and a radio spectrum with Bluetooth LE, ADS-B and remote-control decoders.',
+  description: 'Flash ESP32 boards over USB, a serial console, MicroPython files, and a radio: spectrum, recording, listening, analogue TV pictures, and decoders for Bluetooth, Wi-Fi, Zigbee, aircraft, ships and remote controls.',
   category: 'Dev',
-  fileExtensions: ['pcapng', 'pcap'],
+  fileExtensions: ['pcapng', 'pcap', ...RADIO_FILES],
   reuseWindow: (target) => {
     for (const w of [...liveWindows]) {
       if (!w.attached()) { liveWindows.delete(w); continue; }
-      const path = capturePath(target);
+      const path = capturePath(target) || radioPath(target);
       if (path) w.openFile(path);
       return w.pid;
     }

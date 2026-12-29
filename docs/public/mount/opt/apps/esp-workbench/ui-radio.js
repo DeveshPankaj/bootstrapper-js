@@ -1,15 +1,14 @@
-// ESP Workbench › Radio: a spectrum and waterfall, and decoders that feed the Packets tab.
-//   - ESP-SDR (an ESP32 running the esp-sdr firmware, on the serial port): snapshots of I/Q near
-//     2.4 GHz (espsdr.js), with the DC offset subtracted. Decoder: Bluetooth LE advertising on
-//     channels 37/38/39 inside the span (ble.js): shifted to 0 Hz, low-passed to ±1 MHz and
-//     decimated to about 8 MS/s first. The BLE presets tune 2 MHz above the channel.
-//   - RTL-SDR (a dongle over WebUSB, the RTL2832U driver from webrtlsdr): a continuous stream.
-//     Decoders: ADS-B / Mode S at 1090 MHz and 2 MS/s (adsb.js, with a Tracker), and on-off keyed
-//     remotes elsewhere (ook.js; half-second windows that overlap, repeats merged).
-// The spectrum is a Welch average (dsp.spectrum), smoothed over frames; the waterfall maps the same
-// dB scale onto one blue ramp. Click the spectrum to tune there.
+// ESP Workbench › Radio: a radio, or a recording of one, and what can be done with the signal.
+//   - ESP-SDR (an ESP32 running the esp-sdr firmware, on the serial port; espsdr.js): snapshots of I/Q
+//     near 2.4 GHz with gaps between them. An ESP32-S3 on its own USB port can also send a narrow
+//     slice without gaps ("Continuous"). The BLE presets tune 2 MHz above the channel.
+//   - RTL-SDR (a dongle over WebUSB, the RTL2832U driver from webrtlsdr): a stream, 24 to 1766 MHz.
+//   - Recording: a file, one of the app's own, or an example (signals.js), played at its own pace.
+// The samples come from radio.js as blocks. Every block goes to radio.Desk (sound, TV picture, the file
+// being recorded, the last seconds), to the spectrum (ui-radio-plot.js) and to the decoders (live.js),
+// whose packets go to Packets and Devices. The tools' panels are in ui-radio-tools.js.
 const React = platform.getService('React');
-const { useState, useEffect, useRef } = React;
+const { useState, useEffect, useRef, useMemo } = React;
 
 const MHZ = 1e6;
 const SDR_FLASHER = 'https://espargos.net/espsdr/app/flash.html';
@@ -40,36 +39,21 @@ const RTL_RATES = [1.024e6, 2e6, 2.048e6, 2.4e6, 2.56e6, 3.2e6];
 const RTL_GAINS = [0, 9, 14.4, 20.7, 29.7, 37.2, 42.1, 44.5, 49.6];
 const FFT_SIZES = [256, 512, 1024, 2048, 4096];
 const AVERAGING = [[0, 'Off'], [0.5, 'Light'], [0.8, 'Medium'], [0.93, 'Heavy']];
-const RTL_BLOCK = 1 << 16;
-const rateText = (r) => (r >= MHZ ? `${+(r / MHZ).toFixed(3)} MS/s` : `${r / 1e3} kS/s`);
-const freqText = (hz) => `${(hz / MHZ).toFixed(hz % 1e3 ? 4 : 3)} MHz`;
-
-// One blue ramp, dark to light on a dark window and light to dark on a light one.
-const RAMPS = {
-  dark: [[0, [6, 9, 20]], [0.35, [12, 52, 128]], [0.65, [10, 132, 255]], [0.85, [120, 205, 255]], [1, [255, 255, 255]]],
-  light: [[0, [246, 248, 252]], [0.35, [176, 204, 245]], [0.65, [47, 123, 229]], [0.85, [14, 58, 140]], [1, [3, 18, 48]]],
-};
-const lutOf = (stops) => {
-  const lut = new Uint8ClampedArray(256 * 3);
-  for (let i = 0; i < 256; i++) {
-    const t = i / 255;
-    let k = 1;
-    while (k < stops.length - 1 && stops[k][0] < t) k++;
-    const [t0, c0] = stops[k - 1], [t1, c1] = stops[k], f = (t - t0) / (t1 - t0 || 1);
-    for (let j = 0; j < 3; j++) lut[i * 3 + j] = c0[j] + (c1[j] - c0[j]) * f;
-  }
-  return lut;
-};
+const isStream = (rate) => rate < MHZ; // the S3's rates without gaps are all below any snapshot's
+const KINDS = { ble: 'BLE', wifi: 'Wi-Fi', wpan: '802.15.4', bt: 'Bluetooth', adsb: 'ADS-B', ais: 'AIS', ook: 'OOK' };
+const WATCH = 5; // seconds of a stream that Analyse looks at
+const TV_ABOVE = 0.4; // MHz above the picture's carrier: more of the picture, still all of the carrier
+const LOSS = 'Some bytes didn’t reach the page: Chrome on a Mac drops a little of a fast USB stream, more of it when the computer is busy. Short losses are bridged over, and damaged snapshots are taken again.';
 
 function RadioTab({ ctx, active }) {
-  const device = ctx.device, D = ctx.load('dsp');
+  const device = ctx.device, RD = ctx.load('radio'), M = ctx.load('demod'), SDR = ctx.load('espsdr'), UI = ctx.load('ui-radio-tools'), { Plot, freqText, rateText } = ctx.load('ui-radio-plot'), { shareText } = ctx.load('recording');
   const saved = ctx.readState().radio || {};
-  const [source, setSource] = useState(saved.source === 'rtl' ? 'rtl' : 'espsdr');
+  const [source, setSource] = useState(['rtl', 'file'].includes(saved.source) ? saved.source : 'espsdr');
   const [mhz, setMhz] = useState(() => (source === 'rtl' ? saved.rtlMhz || 1090 : espStartMhz(saved)));
   const [mhzText, setMhzText] = useState(String(mhz));
   const [noSdr, setNoSdr] = useState(false); // Start found no esp-sdr firmware on the board
   const [rate, setRate] = useState(() => (source === 'rtl' ? saved.rtlRate || 2e6 : saved.espRate || 8e6));
-  const [gain, setGain] = useState(null); // null: automatic
+  const [gain, setGain] = useState(null), [steady, setSteady] = useState(null); // null: automatic; the fixed gain that stands for it now
   const [fft, setFft] = useState(FFT_SIZES.includes(saved.fft) ? saved.fft : 1024);
   const [avg, setAvg] = useState(AVERAGING.some((a) => a[0] === saved.avg) ? saved.avg : 0.8);
   const [peakHold, setPeakHold] = useState(false);
@@ -77,296 +61,145 @@ function RadioTab({ ctx, active }) {
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(false);
   const [radioInfo, setRadioInfo] = useState(null);
-  const [stats, setStats] = useState({ fps: 0, errors: 0, retries: 0, packets: 0 });
+  const [stats, setStats] = useState({ fps: 0, errors: 0, packets: 0, lost: 0 });
   const [heard, setHeard] = useState([]);
   const [hover, setHover] = useState(null);
   const [log, setLog] = useState([]);
+  // Recordings: the open one, whether it plays, the user's own, and what a file doesn't say.
+  const [rec, setRec] = useState(null);
+  const [playing, setPlaying] = useState(false);
+  const [list, setList] = useState([]);
+  const [busy, setBusy] = useState('');
+  const [ask, setAsk] = useState(null);
+  // The tools.
+  const [listen, setListen] = useState(null); // { hz, mode, width, squelch }
+  const [volume, setVolume] = useState(Number.isFinite(saved.volume) ? saved.volume : 0.7);
+  const [deemphasis, setDeemphasis] = useState(saved.deemphasis === 75e-6 ? 75e-6 : 50e-6);
+  const [panel, setPanel] = useState(null); // 'analyse' | 'tv'
+  const [tv, setTv] = useState({ modulation: 'am', invert: false });
+  const [tvPick, setTvPick] = useState(''); // the channel chosen: Europe's 21 and America's 14 share a frequency
+  const [report, setReport] = useState(null);
+  const [analysing, setAnalysing] = useState(null); // { v, text }
+  const [selected, setSelected] = useState(null);
+  const [tick, setTick] = useState({ at: 0, sound: null, tape: null, soundTape: null });
   const [, bump] = useState(0);
   useEffect(() => device.subscribe(() => bump((v) => v + 1)), []);
 
-  const specRef = useRef(null), fallRef = useRef(null), wrapRef = useRef(null);
-  const stopRef = useRef(false);
+  const specRef = useRef(null), fallRef = useRef(null), plotRef = useRef(null), deskRef = useRef(null), liveRef = useRef(null), player = useRef(null);
+  if (!plotRef.current) { plotRef.current = new Plot(); plotRef.current.set(source === 'file' ? 0 : mhz * MHZ, source === 'file' ? 0 : rate); }
+  if (!deskRef.current) { deskRef.current = new RD.Desk(); liveRef.current = new (ctx.load('live').Live)(); }
+  const plot = plotRef.current, desk = deskRef.current, live = liveRef.current;
+  const run = useRef(null); // the run under way: { stop, kind, hw, mode ('stream' | 'snapshots'), rec, decoded, done }
+  const tapeWish = useRef(null), looks = useRef(null), analysis = useRef(null);
+  const heardMap = useRef(new Map()), count = useRef({ packets: 0, lost: 0, all: 0 });
   const want = useRef({});
-  want.current = { mhz, rate, gain, fft, avg, peakHold, decode, source };
-  const view = useRef({ avg: null, peak: null, center: mhz * MHZ, span: rate, lo: -100, hi: -20, frames: [], pending: false, colors: null, lut: null });
-  const heardMap = useRef(new Map());
-  const tracker = useRef(null);
-  const ookState = useRef({ chunks: [], len: 0, seen: new Map() });
+  want.current = { mhz, rate, gain, fft, avg, peakHold, decode };
 
-  useEffect(() => { ctx.saveState({ radio: { ...ctx.readState().radio, source, fft, avg, decode, [source === 'rtl' ? 'rtlMhz' : 'espMhz']: mhz, [source === 'rtl' ? 'rtlRate' : 'espRate']: rate } }); }, [source, mhz, rate, fft, avg, decode]);
+  useEffect(() => {
+    const tuned = source === 'file' ? {} : { [source === 'rtl' ? 'rtlMhz' : 'espMhz']: mhz, [source === 'rtl' ? 'rtlRate' : 'espRate']: rate };
+    ctx.saveState({ radio: { ...ctx.readState().radio, source, fft, avg, decode, volume, deemphasis, ...tuned } });
+  }, [source, mhz, rate, fft, avg, decode, volume, deemphasis]);
   useEffect(() => { setMhzText(String(mhz)); }, [mhz]);
-  useEffect(() => { view.current.avg = null; view.current.peak = null; }, [fft]);
-  useEffect(() => { if (!peakHold) view.current.peak = null; }, [peakHold]);
   const say = (t) => setLog((l) => l.concat(String(t).slice(0, 200)).slice(-60));
 
-  // ── Colors and sizes ────────────────────────────────────────────────────────────────────
-  const readColors = () => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const doc = el.ownerDocument, cs = doc.defaultView.getComputedStyle(doc.documentElement);
-    const v = (n, d) => (cs.getPropertyValue(n) || d).trim();
-    const mode = doc.documentElement.getAttribute('data-appearance') === 'light' ? 'light' : 'dark';
-    view.current.colors = { accent: v('--accent', '#0a84ff'), text2: v('--vs-text-2', '#aaa'), text3: v('--vs-text-3', '#888'), grid: v('--vs-separator', 'rgba(255,255,255,0.1)'), font: v('--vs-font', 'sans-serif'), mode };
-    view.current.lut = lutOf(RAMPS[mode]);
-  };
   useEffect(() => {
-    readColors();
-    const sub = ctx.platform.host.appearance$ && ctx.platform.host.appearance$.subscribe(() => setTimeout(() => { readColors(); requestDraw(); }, 0));
-    const el = wrapRef.current, win = el.ownerDocument.defaultView;
-    const fitCanvas = () => {
-      const dpr = win.devicePixelRatio || 1;
-      for (const c of [specRef.current, fallRef.current]) {
-        if (!c || !c.clientWidth) continue;
-        const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
-        if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-      }
-      requestDraw();
+    const detach = plot.attach(specRef.current, fallRef.current);
+    const sub = ctx.platform.host.appearance$ && ctx.platform.host.appearance$.subscribe(() => setTimeout(() => plot.recolor(), 0));
+    return () => {
+      detach(); if (sub) sub.unsubscribe();
+      if (run.current) run.current.stop = true; // its end saves what is being recorded
+      if (analysis.current) analysis.current.cancelled = true;
+      desk.listen = null; desk.tv = null;
+      if (desk.speaker) { desk.speaker.close(); desk.speaker = null; }
     };
-    const ro = new win.ResizeObserver(fitCanvas);
-    ro.observe(specRef.current); ro.observe(fallRef.current);
-    fitCanvas();
-    return () => { ro.disconnect(); if (sub) sub.unsubscribe(); stopRef.current = true; };
   }, []);
 
-  // ── Drawing ─────────────────────────────────────────────────────────────────────────────
-  const requestDraw = () => {
-    const v = view.current, el = wrapRef.current;
-    if (v.pending || !el) return;
-    v.pending = true;
-    el.ownerDocument.defaultView.requestAnimationFrame(() => { v.pending = false; drawSpectrum(); });
-  };
-  const xOf = (hz, W) => ((hz - (view.current.center - view.current.span / 2)) / view.current.span) * W;
-  const drawSpectrum = () => {
-    const c = specRef.current, v = view.current, col = v.colors;
-    if (!c || !c.width || !col) return;
-    const g = c.getContext('2d'), W = c.width, H = c.height, dpr = W / Math.max(1, c.clientWidth);
-    g.clearRect(0, 0, W, H);
-    // Bands along the top in rows (BLE advertising and allocations, Wi-Fi, 802.15.4), markers as
-    // thin lines. Each label sits on its channel's centre, and only where it doesn't run into another.
-    const bands = D.bands(v.center, v.span);
-    const rowOf = { band: 0, 'ble-adv': 0, wifi: 1, zigbee: 2 };
-    const strip = bands.filter((b) => rowOf[b.kind] != null);
-    const rowCount = strip.reduce((n, b) => Math.max(n, rowOf[b.kind] + 1), 1);
-    const left = 38 * dpr, bottom = 18 * dpr, top = Math.max(22, 6 + rowCount * 12) * dpr, plotW = W - left, plotH = H - bottom - top;
-    g.font = `${10 * dpr}px ${col.font}`;
-    const rowY = (r) => 2 * dpr + r * 12 * dpr;
-    const xc = (hz) => left + xOf(hz, plotW);
-    for (const b of strip) {
-      const y = rowY(rowOf[b.kind]);
-      if (b.kind === 'wifi' && !b.main) continue;
-      const x0 = Math.max(left, xc(b.f0)), x1 = Math.min(W, xc(b.f1));
-      if (x1 - x0 < 2) continue;
-      g.fillStyle = b.kind === 'ble-adv' ? col.accent : col.grid;
-      g.globalAlpha = b.kind === 'ble-adv' ? 0.35 : 1;
-      g.fillRect(x0 + dpr, y, x1 - x0 - 2 * dpr, 10 * dpr);
-      g.globalAlpha = 1;
-    }
-    const placed = [[], [], []];
-    const rank = (b) => (b.kind === 'ble-adv' ? 0 : b.kind === 'wifi' && b.main ? 1 : b.kind === 'zigbee' ? 2 : b.kind === 'wifi' ? 3 : 4);
-    for (const b of strip.slice().sort((p, q) => rank(p) - rank(q))) {
-      const r = rowOf[b.kind];
-      // An allocation is labelled in the middle of what shows of it; a channel only at its centre.
-      const shownA = Math.max(left, xc(b.f0)), shownZ = Math.min(W, xc(b.f1));
-      const at = b.kind === 'band' ? (shownA + shownZ) / 2 : xc(b.c);
-      if (at < left || at > W) continue;
-      for (const text of b.kind === 'wifi' && !b.main ? [b.short] : [b.label, b.short]) {
-        const w = g.measureText(text).width, a = Math.max(left, Math.min(W - w, at - w / 2)), z = a + w;
-        if (b.kind === 'band' && w + 6 * dpr > shownZ - shownA) continue;
-        if (placed[r].some(([p, q]) => z + 4 * dpr > p && a < q + 4 * dpr)) continue;
-        placed[r].push([a, z]);
-        g.fillStyle = col.text2;
-        g.fillText(text, a, rowY(r) + 8.5 * dpr);
-        break;
-      }
-    }
-    // A Wi-Fi channel without room for its number still shows where its centre is.
-    for (const b of strip) {
-      if (b.kind !== 'wifi') continue;
-      const x = Math.round(xc(b.c));
-      if (x < left || x > W || placed[1].some(([p, q]) => x >= p - 2 * dpr && x <= q + 2 * dpr)) continue;
-      g.fillStyle = b.main ? col.text2 : col.text3;
-      g.fillRect(x - Math.round(dpr / 2), rowY(1) + (b.main ? 0 : 3 * dpr), Math.max(1, Math.round(dpr)), (b.main ? 10 : 4) * dpr);
-    }
-    // Row titles in the gutter, so a bare "6" reads as Wi-Fi 6.
-    g.textAlign = 'right'; g.fillStyle = col.text3;
-    if (strip.some((b) => b.kind === 'ble-adv')) g.fillText('BLE', left - 5 * dpr, rowY(0) + 8.5 * dpr);
-    if (strip.some((b) => b.kind === 'wifi')) g.fillText('Wi-Fi', left - 5 * dpr, rowY(1) + 8.5 * dpr);
-    if (strip.some((b) => b.kind === 'zigbee')) g.fillText('15.4', left - 5 * dpr, rowY(2) + 8.5 * dpr);
-    g.font = `${10.5 * dpr}px ${col.font}`;
-    g.textAlign = 'left';
-    // Grid and the dB axis.
-    const lo = v.lo, hi = v.hi, yOf = (db) => top + plotH * (1 - (db - lo) / (hi - lo));
-    g.strokeStyle = col.grid; g.lineWidth = dpr; g.fillStyle = col.text3; g.textAlign = 'right';
-    for (let db = Math.ceil(lo / 10) * 10; db <= hi; db += 10) {
-      const y = Math.round(yOf(db)) + 0.5;
-      g.beginPath(); g.moveTo(left, y); g.lineTo(W, y); g.stroke();
-      g.fillText(`${db}`, left - 5 * dpr, y + 3.5 * dpr);
-    }
-    // Frequency ticks.
-    const stepChoices = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 25, 50].map((s) => s * MHZ);
-    const step = stepChoices.find((s) => v.span / s <= Math.max(3, plotW / (90 * dpr))) || 50 * MHZ;
-    g.textAlign = 'center';
-    for (let f = Math.ceil((v.center - v.span / 2) / step) * step; f <= v.center + v.span / 2; f += step) {
-      const x = Math.round(left + xOf(f, plotW)) + 0.5;
-      g.beginPath(); g.moveTo(x, top); g.lineTo(x, top + plotH); g.stroke();
-      g.fillText(`${+(f / MHZ).toFixed(3)}`, x, H - 5 * dpr);
-    }
-    for (const b of bands.filter((x) => x.kind === 'marker')) {
-      const x = Math.round(left + xOf(b.f0, plotW)) + 0.5;
-      g.save(); g.setLineDash([3 * dpr, 3 * dpr]); g.strokeStyle = col.text3; g.beginPath(); g.moveTo(x, top); g.lineTo(x, top + plotH); g.stroke(); g.restore();
-    }
-    g.textAlign = 'left';
-    const line = (arr, stroke, width, fill) => {
-      if (!arr) return;
-      const n = arr.length;
-      g.beginPath();
-      for (let i = 0; i < n; i++) {
-        const x = left + ((i + 0.5) / n) * plotW, y = Math.max(top, Math.min(top + plotH, yOf(arr[i])));
-        if (i) g.lineTo(x, y); else g.moveTo(x, y);
-      }
-      if (fill) {
-        g.save(); g.lineTo(W, top + plotH); g.lineTo(left, top + plotH); g.closePath();
-        g.globalAlpha = 0.14; g.fillStyle = stroke; g.fill(); g.restore();
-        g.beginPath();
-        for (let i = 0; i < n; i++) { const x = left + ((i + 0.5) / n) * plotW, y = Math.max(top, Math.min(top + plotH, yOf(arr[i]))); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
-      }
-      g.strokeStyle = stroke; g.lineWidth = width * dpr; g.lineJoin = 'round'; g.stroke();
-    };
-    if (v.peak) line(v.peak, col.text3, 1, false);
-    line(v.avg, col.accent, 1.5, true);
-    if (!v.avg) { g.fillStyle = col.text3; g.textAlign = 'center'; g.font = `${12 * dpr}px ${col.font}`; g.fillText('Start a radio to see its spectrum.', left + plotW / 2, top + plotH / 2); }
-  };
-  const pushWaterfall = (db) => {
-    const c = fallRef.current, v = view.current;
-    if (!c || !c.width || !v.lut) return;
-    const g = c.getContext('2d'), W = c.width, H = c.height, dpr = W / Math.max(1, c.clientWidth), left = Math.round(38 * dpr), plotW = W - left;
-    if (H > 1) g.drawImage(c, 0, 0, W, H - 1, 0, 1, W, H - 1);
-    const row = g.createImageData(plotW, 1), lut = v.lut, n = db.length, range = v.hi - v.lo;
-    for (let x = 0; x < plotW; x++) {
-      const a = Math.floor((x / plotW) * n), b = Math.max(a + 1, Math.floor(((x + 1) / plotW) * n));
-      let m = -Infinity;
-      for (let i = a; i < b && i < n; i++) if (db[i] > m) m = db[i];
-      const t = Math.max(0, Math.min(255, Math.round(((m - v.lo) / range) * 255)));
-      row.data[x * 4] = lut[t * 3]; row.data[x * 4 + 1] = lut[t * 3 + 1]; row.data[x * 4 + 2] = lut[t * 3 + 2]; row.data[x * 4 + 3] = 255;
-    }
-    g.putImageData(row, left, 0);
-  };
-
-  // One block of samples: the spectrum, the waterfall, the decoders.
-  const process = (iq, fs, centerHz, time) => {
-    const v = view.current, w = want.current;
-    if (v.center !== centerHz || v.span !== fs) { v.center = centerHz; v.span = fs; v.avg = null; v.peak = null; }
-    const size = w.fft, segs = Math.min(iq.length >> 1, size * 16);
-    const db = D.spectrum(segs === iq.length >> 1 ? iq : iq.subarray(0, segs * 2), size);
-    if (!v.avg || v.avg.length !== size) v.avg = Float32Array.from(db);
-    else for (let i = 0; i < size; i++) v.avg[i] = w.avg * v.avg[i] + (1 - w.avg) * db[i];
-    if (w.peakHold) { if (!v.peak || v.peak.length !== size) v.peak = Float32Array.from(v.avg); else for (let i = 0; i < size; i++) if (v.avg[i] > v.peak[i]) v.peak[i] = v.avg[i]; }
-    // The scale follows the noise floor and the strongest signal, slowly.
-    const floor = D.median(v.avg);
-    let top = -Infinity;
-    for (let i = 0; i < size; i++) if (v.avg[i] > top) top = v.avg[i];
-    const lo = Math.floor(floor - 12), hi = Math.max(lo + 30, Math.ceil(top + 8));
-    v.lo = v.lo === -100 && v.hi === -20 ? lo : v.lo + (lo - v.lo) * 0.08;
-    v.hi = v.hi === -20 ? hi : v.hi + (hi - v.hi) * 0.08;
-    pushWaterfall(v.avg);
-    v.frames.push(performance.now());
-    requestDraw();
-    if (w.decode) runDecoders(iq, fs, centerHz, time);
-  };
-
-  // ── Decoders ────────────────────────────────────────────────────────────────────────────
-  const R = () => ctx.load('records');
-  const remember = (key, item) => {
+  // ── What happens to a block ─────────────────────────────────────────────────────────────
+  const remember = ({ key, ...item }) => {
     const m = heardMap.current, prev = m.get(key);
-    m.set(key, { ...(prev || { count: 0 }), ...item, count: (prev ? prev.count : 0) + 1, last: Date.now() });
+    m.set(key, { ...item, key, count: (prev ? prev.count : 0) + 1, last: Date.now() });
     if (m.size > 400) { const oldest = [...m.entries()].sort((a, b) => a[1].last - b[1].last)[0]; m.delete(oldest[0]); }
   };
-  // The source names the radio in Devices: "ESP-SDR · ESP32-C3", "RTL-SDR".
-  const addRecord = (rec) => { rec.source = want.current.source === 'rtl' ? 'RTL-SDR' : `ESP-SDR${ctx.liveName ? ` · ${ctx.liveName.replace(/^Radio · /, '')}` : ''}`; ctx.capture.add(rec); setStats((s) => ({ ...s, packets: s.packets + 1 })); };
-  const runDecoders = (iq, fs, centerHz, time) => {
-    if (want.current.source === 'espsdr') {
-      const B = ctx.load('ble');
-      for (const p of B.demodulateSpan(iq, fs, centerHz)) {
-        const rec = R().fromBle(p, time + p.time * 1000); // p.time: seconds into the snapshot
-        addRecord(rec);
-        if (p.crcOk && rec.src) remember(`ble:${rec.src}`, { kind: 'ble', id: rec.src, name: rec.fields['ble.name'] || rec.fields['ble.company'] || '', rssi: Math.round(p.rssi), detail: rec.fields['ble.pdu_type'] || '' });
-      }
-      return;
-    }
-    const centerMhz = centerHz / MHZ;
-    if (Math.abs(centerMhz - 1090) < 1 && Math.abs(fs - 2e6) < 2e3) {
-      const A = ctx.load('adsb');
-      if (!tracker.current) tracker.current = new A.Tracker();
-      const t = tracker.current;
-      for (const f of A.demodulate(D.magnitude(iq), { known: (icao) => t.aircraft.has(icao) })) {
-        const msg = A.decode(f.bytes);
-        const a = t.update(msg, time / 1000);
-        addRecord(R().fromAdsb(f.bytes, msg, time + f.sample / 2000));
-        if (a) remember(`adsb:${a.icao}`, { kind: 'adsb', id: a.icao, name: a.callsign || '', detail: [a.alt != null ? `${a.alt} ft` : '', a.speed != null ? `${Math.round(a.speed)} kt` : '', a.lat != null ? `${a.lat.toFixed(3)}, ${a.lon.toFixed(3)}` : ''].filter(Boolean).join(' · ') });
-      }
-      return;
-    }
-    if (centerMhz < 1000) {
-      // On-off keying: half a second at a time, the last 0.2 s carried into the next window.
-      const O = ctx.load('ook'), st = ookState.current;
-      st.chunks.push(D.magnitude(iq)); st.len += iq.length >> 1;
-      if (st.len < fs * 0.5) return;
-      const all = new Float32Array(st.len);
-      let k = 0;
-      for (const c of st.chunks) { all.set(c, k); k += c.length; }
-      const keep = Math.round(fs * 0.2);
-      st.chunks = [all.slice(all.length - keep)]; st.len = keep;
-      const { pulses } = O.pulses(all, fs);
-      const now = Date.now();
-      for (const [key, t] of st.seen) if (now - t > 1500) st.seen.delete(key);
-      for (const b of O.bursts(pulses)) {
-        const d = O.decodeBurst(b);
-        if (!d.bits || d.bits.length < 8) continue;
-        if (st.seen.has(d.bits)) continue;
-        st.seen.set(d.bits, now);
-        const rec = R().fromOok(d, centerHz, time);
-        addRecord(rec);
-        remember(`ook:${d.bits}`, { kind: 'ook', id: O.bitsToHex(d.bits), name: d.ev1527 ? `EV1527 key ${d.ev1527.key}` : `${d.scheme}, ${d.bits.length} bits`, detail: `${freqText(centerHz)}` });
-      }
-    }
+  // The source names the radio in Devices: "ESP-SDR · ESP32-C3", "RTL-SDR". An example's made-up
+  // devices stay out of there.
+  const addRecord = (r, me) => {
+    r.source = me.kind === 'rtl' ? 'RTL-SDR' : me.kind === 'file' ? (me.rec.example ? 'Example' : `Recording ${me.rec.name}`) : `ESP-SDR${ctx.liveName ? ` · ${ctx.liveName.replace(/^Radio · /, '')}` : ''}`;
+    if (me.rec && me.rec.example) r.noInventory = true;
+    ctx.capture.add(r); count.current.packets++;
   };
-  // The "Heard" list, a few times a second.
+  const onBlock = (me) => (b) => {
+    if (run.current !== me) return;
+    const snapshot = b.gap && b.iq.length >> 1 < b.fs * 0.01;
+    if (tapeWish.current && !desk.tape) openTape(b, me);
+    desk.feed(b);
+    // Snapshots carry the receiver's own spike in the middle.
+    plot.feed(snapshot && b.fs >= 4e6 ? { ...b, iq: ctx.load('dsp').removeDc(b.iq) } : b, want.current);
+    const c = count.current, lost = b.missing || 0;
+    c.lost += lost; c.all += (b.iq.length >> 1) + (b.gap ? lost : 0);
+    // A recording is decoded once, however often it plays.
+    if (b.at != null) { if (b.at < me.decoded) return; me.decoded = b.at + (b.iq.length >> 1); }
+    if (want.current.decode) for (const { rec: r, heard: h } of live.feed(b)) { addRecord(r, me); if (h) remember(h); }
+  };
+  // What the running radio says, four times a second.
   useEffect(() => {
-    if (!running) return undefined;
-    const t = setInterval(() => {
+    if (!running) { setTick((t) => ({ ...t, sound: null, tape: null, soundTape: null })); return undefined; }
+    const look = () => {
+      const { rx, tape, soundTape } = desk, p = player.current;
+      setTick({
+        at: p ? p.seconds : 0,
+        sound: desk.listen ? { outside: desk.outside, level: rx ? rx.level : -120, open: !rx || rx.open, stereo: !!rx && rx.stereo, name: rx && rx.rds ? rx.rds.name : '', text: rx && rx.rds ? rx.rds.text : '' } : null,
+        tape: tape ? { seconds: tape.seconds, bytes: tape.bytes } : null, soundTape: soundTape ? soundTape.seconds : null,
+      });
       setHeard([...heardMap.current.values()].sort((a, b) => b.last - a.last).slice(0, 40));
-      const v = view.current, now = performance.now();
-      v.frames = v.frames.filter((x) => now - x < 2000);
-      setStats((s) => ({ ...s, fps: v.frames.length / 2 }));
-    }, 500);
+      const { packets, lost, all } = count.current;
+      setStats((s) => ({ ...s, packets, lost: all ? lost / all : 0, fps: plot.fps }));
+    };
+    const t = setInterval(look, 250);
+    look();
     return () => clearInterval(t);
   }, [running]);
 
   // ── Sources ─────────────────────────────────────────────────────────────────────────────
-  const runEspSdr = () => (device.wifi ? Promise.reject(new Error('ESP-SDR needs the board on USB.')) : device.exclusive('ESP-SDR', 2000000, async (link) => {
-    const { EspSdr } = ctx.load('espsdr');
-    const sdr = new EspSdr(link, { log: say });
-    const info = await sdr.open();
+  // The last seconds are kept in the samples' own format. Snapshots and files needn't be kept.
+  const keep = (format, seconds) => { const r = desk.ring; if (r.format !== format) r.clear(); r.format = format; r.max = seconds; };
+  const runEspSdr = (me) => (device.wifi ? Promise.reject(new Error('ESP-SDR needs the board on USB.')) : device.exclusive('ESP-SDR', 2000000, async (link) => {
+    const sdr = new SDR.EspSdr(link, { log: say }), info = await sdr.open(), { range } = info, block = onBlock(me);
     setNoSdr(false);
-    setRadioInfo({ kind: 'ESP-SDR', chip: info.chip, version: info.version, range: info.range, rates: info.limits.rates, gain: info.limits.gain, transport: info.transport, burst: info.burst });
-    say(`ESP-SDR on an ${info.chip}${info.version ? ` (${info.version})` : ''}, ${info.range.min}–${info.range.max} MHz`);
+    setRadioInfo({ kind: 'ESP-SDR', chip: info.chip, version: info.version, range, rates: info.limits.rates, gain: info.limits.gain, transport: info.transport, burst: info.burst, continuous: info.continuous });
+    say(`ESP-SDR on an ${info.chip}${info.version ? ` (${info.version})` : ''}, ${range.min}–${range.max} MHz`);
     setStarting(false); setRunning(true);
-    const applied = {};
+    me.hw = `ESP-SDR on an ${info.chip}`;
+    const near = (v, lo = range.min) => Math.max(lo, Math.min(range.max, v)), streams = () => info.continuous && isStream(want.current.rate);
+    let on = {}, told = false;
     try {
-      while (!stopRef.current) {
+      while (!me.stop) {
+        if (streams() && !looks.current) {
+          me.mode = 'stream';
+          await RD.espStream(sdr, { want: () => ({ ...want.current, mhz: near(want.current.mhz, range.min + 4) }), stopped: () => me.stop || !streams() || !!looks.current, onBlock: block, onGain: setSteady, onStart: (s) => keep(s.bits === 16 ? 'ci16_le' : 'ci8', WATCH) });
+          on = {}; continue;
+        }
         const w = want.current;
-        const mhzWanted = Math.max(info.range.min, Math.min(info.range.max, w.mhz));
-        if (mhzWanted !== applied.mhz) applied.mhz = await sdr.tune(mhzWanted);
-        if (w.gain !== applied.gain) { await sdr.gain(w.gain); applied.gain = w.gain; }
-        const r = ctx.load('espsdr').pickRate(info.limits.rates, w.rate);
-        const cap = await sdr.capture({ rate: r, bits: 8, fft: w.fft });
-        process(D.removeDc(cap.iq), r, applied.mhz * MHZ, Date.now());
-        setStats((s) => (s.errors !== sdr.stats.errors || s.retries !== sdr.stats.retries ? { ...s, errors: sdr.stats.errors, retries: sdr.stats.retries } : s));
+        me.mode = 'snapshots';
+        if (isStream(w.rate) && !info.continuous && !told) { told = true; setRate(8e6); ctx.toast(info.chip === 'ESP32-S3' ? 'Without gaps the S3 has to be on its own USB port, with a newer ESP-SDR. Taking snapshots instead.' : `An ${info.chip} can’t send without gaps, only an ESP32-S3 can. Taking snapshots instead.`); }
+        keep('ci8', 0.05);
+        if (near(w.mhz) !== on.mhz) { on.mhz = near(w.mhz); on.hz = (await sdr.tune(on.mhz)) * MHZ; on.fs = 0; }
+        const fs = SDR.pickRate(info.limits.rates, isStream(w.rate) ? 8e6 : w.rate);
+        if (w.gain !== on.gain || fs !== on.fs) { setSteady(await sdr.gain(w.gain, fs, on.hz)); on.gain = w.gain; on.fs = fs; }
+        if (looks.current) {
+          const l = looks.current;
+          looks.current = null;
+          try { l.done(await RD.snapshots(sdr, { rates: info.limits.rates, hz: on.hz, gain: w.gain, onStep: l.step, stopped: () => me.stop || l.job.cancelled })); } catch (e) { l.fail(e); throw e; }
+          on.fs = 0; // it leaves its own gain behind
+          continue;
+        }
+        const cap = await sdr.capture({ rate: fs, bits: 8, fft: w.fft });
+        block({ iq: cap.iq, fs, hz: on.hz, time: Date.now(), gap: true });
+        setStats((s) => (s.errors !== sdr.stats.errors ? { ...s, errors: sdr.stats.errors } : s));
         await ctx.sleep(0);
       }
     } finally { await sdr.close(); }
   }));
-  const runRtl = async () => {
+  const runRtl = async (me) => {
     if (!navigator.usb) throw new Error('This browser has no WebUSB, so an RTL-SDR can’t be reached. Use Chrome or Edge on a computer.');
     const lib = await ctx.loadRtl();
     let radio;
@@ -374,58 +207,240 @@ function RadioTab({ ctx, active }) {
     setRadioInfo({ kind: 'RTL-SDR', rates: RTL_RATES });
     say('RTL-SDR opened');
     setStarting(false); setRunning(true);
-    const applied = {};
-    try {
-      while (!stopRef.current) {
-        const w = want.current;
-        if (w.rate !== applied.rate) { applied.actualRate = await radio.setSampleRate(w.rate); applied.rate = w.rate; await radio.resetBuffer(); }
-        if (w.mhz !== applied.mhz) { await radio.setCenterFrequency(w.mhz * MHZ); applied.mhz = w.mhz; }
-        if (w.gain !== applied.gain) { await radio.setGain(w.gain); applied.gain = w.gain; }
-        const block = await radio.readSamples(RTL_BLOCK);
-        process(D.u8ToIQ(block.data), applied.actualRate || applied.rate, block.frequency || applied.mhz * MHZ, Date.now());
-      }
-    } finally { try { await radio.close(); } catch (_) { /* unplugged */ } }
+    me.hw = 'RTL-SDR'; me.mode = 'stream'; keep('cu8', WATCH);
+    try { await RD.rtlStream(radio, { want: () => want.current, stopped: () => me.stop, onBlock: onBlock(me) }); } finally { try { await radio.close(); } catch (_) { /* unplugged */ } }
   };
-  const start = async () => {
-    if (running || starting) return;
-    stopRef.current = false;
+  const runFile = async (me) => {
+    const p = player.current;
+    me.rec = p.rec; me.decoded = 0; keep('ci8', 0);
+    p.paused = false; if (p.ended) p.seek(0);
+    setStarting(false); setRunning(true); setPlaying(true);
+    try { await p.run({ stopped: () => me.stop, onBlock: onBlock(me) }); } finally { if (run.current === me) setPlaying(false); }
+  };
+  // One run at a time: a new one waits until the one before has let go of its radio.
+  const start = async (kind = source) => {
+    const before = run.current;
+    if (before && !before.stop) return;
+    const me = { stop: false, kind, hw: '', mode: '', rec: null, decoded: 0 }, liveName = ctx.liveName || 'Radio'; // one per device's Radio tab
+    let ended;
+    me.done = new Promise((r) => { ended = r; });
+    run.current = me;
     setStarting(true);
-    heardMap.current = new Map(); setHeard([]); tracker.current = null; ookState.current = { chunks: [], len: 0, seen: new Map() };
-    setStats({ fps: 0, errors: 0, retries: 0, packets: 0 });
-    const liveName = ctx.liveName || 'Radio'; // one per device's Radio tab
-    ctx.capture.setLive(liveName, true);
+    if (before) await before.done;
+    heardMap.current = new Map(); setHeard([]); live.reset(); desk.reset(); count.current = { packets: 0, lost: 0, all: 0 };
+    setStats({ fps: 0, errors: 0, packets: 0, lost: 0 });
+    if (kind !== 'file') ctx.capture.setLive(liveName, true);
     try {
-      await (source === 'rtl' ? runRtl() : runEspSdr());
+      if (!me.stop) await (kind === 'rtl' ? runRtl(me) : kind === 'file' ? runFile(me) : runEspSdr(me));
     } catch (e) {
       const m = ctx.errMsg(e);
       say(m);
-      if (source === 'espsdr' && /did not answer SYNC/.test(m)) setNoSdr(true);
+      if (kind === 'espsdr' && /did not answer SYNC/.test(m)) setNoSdr(true);
       else ctx.toast(m, 'error');
     } finally {
-      setStarting(false);
-      setRunning(false);
-      ctx.capture.setLive(liveName, false);
+      if (kind !== 'file') ctx.capture.setLive(liveName, false);
+      tapeWish.current = null;
+      if (looks.current) { looks.current.fail(new Error('The radio stopped.')); looks.current = null; }
+      await Promise.all([endTape(desk.tape), endSoundTape()]);
+      if (run.current === me) { run.current = null; setStarting(false); setRunning(false); }
+      ended();
     }
   };
-  const stop = () => { stopRef.current = true; };
+  const stop = () => { if (run.current) run.current.stop = true; };
   // ESPARGOS' flasher (Web Serial, USB-Serial/JTAG or a 2 MBaud UART) in a new tab, with the port free for it.
   const openFlasher = async () => {
     try { await device.closeLink(); } catch (_) { /* already closed */ }
     window.top.open(SDR_FLASHER, '_blank', 'noopener,noreferrer');
   };
-  useEffect(() => () => { stopRef.current = true; }, []);
 
+  // ── Recordings ──────────────────────────────────────────────────────────────────────────
+  const refresh = () => { try { setList(RD.listRecordings(ctx)); } catch (_) { setList([]); } };
+  useEffect(() => { if (source === 'file') refresh(); }, [source, active]);
+  const forget = () => { if (analysis.current) analysis.current.cancelled = true; setReport(null); setSelected(null); plot.marks = []; };
+  const play = (r) => {
+    stop(); forget();
+    player.current = new RD.Player(r);
+    setSource('file'); setRec(r); setRadioInfo(null); setPanel(null);
+    if (listen && !(Math.abs(listen.hz - r.hz) < r.fs / 2)) stopListening();
+    plot.set(r.hz, r.fs);
+    start('file');
+  };
+  const openPath = async (path, more) => {
+    setBusy('Opening…'); setAsk(null);
+    try { play(await RD.openFile(ctx, path, more)); } catch (e) {
+      if (e && e.needs) { if (source !== 'file') { stop(); setSource('file'); plot.set(0, 0); } setAsk({ path, name: path.slice(path.lastIndexOf('/') + 1), ...(e.guess || {}) }); } else ctx.toast(`Couldn’t open it: ${ctx.errMsg(e)}`, 'error');
+    } finally { setBusy(''); }
+  };
+  const openDialog = async () => {
+    const p = await ctx.platform.host.showFileDialog({ title: 'Open a Recording', message: 'I/Q samples from a radio', start: ctx.HOME, extensions: ctx.load('recording').FILE_TYPES, typeLabel: 'Radio recordings', anchor: ctx.anchor() });
+    if (p) openPath(p);
+  };
+  const openExample = async (id) => {
+    const e = ctx.load('signals').EXAMPLES.find((x) => x.id === id);
+    if (e.tries === 'listen') { try { openSpeaker(); } catch (_) { /* Listen says why */ } } // while the click counts as one
+    setBusy('Making it…'); setAsk(null);
+    try {
+      const r = await ctx.load('signals').make(id);
+      r.example = id;
+      play(r);
+      if (e.tries === 'listen') listenTo({ hz: r.hz, mode: 'wfm' });
+      else if (e.tries === 'tv') openTv(true);
+      else analyse(r);
+    } catch (err) { ctx.toast(ctx.errMsg(err), 'error'); } finally { setBusy(''); }
+  };
+  const removeOne = async (r) => {
+    if (!ctx.win.confirm(`Delete the recording “${r.name}”?`)) return;
+    try {
+      if (rec && rec.path === r.path) { stop(); setRec(null); player.current = null; forget(); }
+      await RD.removeRecording(ctx, r.path);
+    } catch (e) { ctx.toast(ctx.errMsg(e), 'error'); }
+    refresh();
+  };
+  const togglePlay = () => {
+    const p = player.current;
+    if (!run.current) { start('file'); return; }
+    p.paused = !p.paused; setPlaying(!p.paused);
+  };
+  // Files opened from outside (Files' Open with, or the app opened on one) come here.
+  const opener = useRef(null);
+  opener.current = openPath;
+  useEffect(() => {
+    const box = ctx.radioInbox, take = (p) => opener.current(p);
+    box.takers.set(device.id, take);
+    if (box.path) { const p = box.path; box.path = null; take(p); }
+    return () => { if (box.takers.get(device.id) === take) box.takers.delete(device.id); };
+  }, []);
+
+  // ── Record ──────────────────────────────────────────────────────────────────────────────
+  // The file begins with the first block after the click: only that knows its rate and frequency.
+  const openTape = (b, me) => {
+    const wish = tapeWish.current;
+    if (wish.opening) return;
+    wish.opening = true;
+    RD.Tape.begin(ctx, { format: desk.ring.format, fs: b.fs, hz: b.hz, hw: me.hw }).then((t) => {
+      if (tapeWish.current !== wish || run.current !== me) { t.sink.abort(); return; }
+      desk.tape = t; bump((v) => v + 1);
+    }, (e) => { if (tapeWish.current === wish) tapeWish.current = null; ctx.toast(`Couldn’t record: ${ctx.errMsg(e)}`, 'error'); bump((v) => v + 1); });
+  };
+  const place = (r) => (r.folder.startsWith('/mnt/objects/') ? `Object Storage › ${r.folder.slice(13)}` : r.folder);
+  const endTape = async (t, why = '') => {
+    tapeWish.current = null; if (desk.tape === t) desk.tape = null;
+    if (!t) return;
+    try { const r = await t.finish(); say(`Saved ${r.path}`); ctx.toast(`${why}Saved ${t.pieces > 1 && r.seconds / t.pieces < 0.01 ? `${t.pieces} snapshots, ${UI.timeText(r.seconds)} in all` : UI.timeText(r.seconds)} (${UI.sizeText(r.bytes)}) in ${place(r)}. It’s under Recording.${r.lost ? ` ${shareText(r.lost).replace(/^l/, 'L')} of it was lost on the way and is silent.` : ''}`); } catch (e) { ctx.toast(`Couldn’t save the recording: ${ctx.errMsg(e)}`, 'error'); }
+    refresh(); bump((v) => v + 1);
+  };
+  desk.onEnd = (t) => endTape(t, t.sink.failed ? '' : t.full ? 'There’s no more room. ' : 'The sample rate changed. ');
+  const record = () => {
+    if (desk.tape || tapeWish.current) { endTape(desk.tape); bump((v) => v + 1); return; }
+    tapeWish.current = {};
+    if (!run.current) start(); else bump((v) => v + 1);
+  };
+
+  // ── Listen ──────────────────────────────────────────────────────────────────────────────
+  const openSpeaker = () => { if (!desk.speaker) desk.speaker = new RD.Speaker(ctx.win, volume); else desk.speaker.ac.resume().catch(() => {}); };
+  const listenTo = async (at = {}) => {
+    try { openSpeaker(); } catch (e) { ctx.toast(ctx.errMsg(e), 'error'); return; }
+    if (!run.current) start(at.kind);
+    // Without a frequency: the strongest signal, once a few frames have shown it.
+    if (!at.hz) for (let i = 0; i < 80 && run.current && plot.count < 8; i++) await ctx.sleep(50);
+    const mode = at.mode || M.modeAt(at.hz || plot.center), hz = at.hz || plot.strongest(M.MODES[mode].width) || plot.center;
+    if (!desk.speaker) return; // closed meanwhile
+    setListen({ hz: mode === 'wfm' ? Math.round(hz / 5e4) * 5e4 : Math.round(hz), mode, width: at.width || null, squelch: null });
+  };
+  const endSoundTape = async () => {
+    const t = desk.soundTape;
+    desk.soundTape = null;
+    if (!t) return;
+    try { const r = await t.finish(); say(`Saved ${r.path}`); ctx.toast(`Saved ${UI.timeText(r.seconds)} of sound in ${place(r)}`); } catch (e) { ctx.toast(ctx.errMsg(e), 'error'); }
+  };
+  const stopListening = () => { endSoundTape(); desk.rx = null; if (desk.speaker) desk.speaker.close(); desk.speaker = null; setListen(null); };
+  useEffect(() => {
+    desk.listen = listen ? { ...listen, deemphasis } : null;
+    const w = listen ? listen.width || M.MODES[listen.mode].width : 0;
+    plot.listen = listen ? { hz: listen.hz, from: listen.hz - (listen.mode === 'usb' ? 0 : listen.mode === 'lsb' ? w : w / 2), to: listen.hz + (listen.mode === 'lsb' ? 0 : listen.mode === 'usb' ? w : w / 2) } : null;
+    plot.request();
+  }, [listen, deemphasis]);
+  useEffect(() => { if (desk.speaker) desk.speaker.volume = volume; }, [volume]);
+
+  // ── TV ──────────────────────────────────────────────────────────────────────────────────
+  const openTv = (keepRun) => {
+    if (panel === 'tv' && !keepRun) { setPanel(null); return; }
+    setPanel('tv');
+    if (source === 'rtl' && !keepRun) { if (rate < 2e6) setRate(2.4e6); if (!run.current) start(); }
+  };
+  const tvWhy = source === 'espsdr' ? 'An ESP32 can’t receive TV: its radio hears about 1.85 to 2.7 GHz (a C5 also 5 GHz), and TV channels lie between 47 and 862 MHz. It takes an RTL-SDR dongle near an analogue TV signal, or a recording of one.'
+    : source === 'file' ? (!rec ? 'Open a recording first.' : rec.fs < 1.5e6 ? `This recording is ${rateText(rec.fs)}: too narrow for a TV picture, which needs 1.5 MS/s or more.` : rec.seconds / rec.segments.length < 0.05 ? 'This recording is in pieces too short for a TV picture.' : '') : '';
+  useEffect(() => { desk.tv = panel === 'tv' && !tvWhy ? tv : null; if (!desk.tv) desk.screen = null; }, [panel, tv, tvWhy]);
+  const channels = useMemo(() => Object.entries(ctx.load('tv').CHANNELS).flatMap(([k, c]) => c.list.map(([n, f]) => ({ id: `${k}|${n}`, f, sound: c.sound }))), []);
+  const tunedTo = source === 'rtl' ? channels.filter((c) => Math.abs(c.f + TV_ABOVE - mhz) < 0.005) : [], channel = tunedTo.find((c) => c.id === tvPick) || tunedTo[0] || null;
+  const pickChannel = (id) => {
+    const c = channels.find((x) => x.id === id);
+    if (!c) return;
+    setTvPick(id); setRate(2.4e6); setMhz(+(c.f + TV_ABOVE).toFixed(3));
+    if (!run.current) start();
+  };
+
+  // ── Analyse ─────────────────────────────────────────────────────────────────────────────
+  // A recording as a whole; the last seconds of a stream; or, from an ESP's snapshots, two looks around.
+  const samples = async (job, step) => {
+    if (source === 'file' || job.rec) return [job.rec || rec];
+    if (!run.current) start();
+    if (source === 'espsdr') {
+      const until = Date.now() + 20000;
+      while (!job.cancelled && run.current && !run.current.mode && Date.now() < until) await ctx.sleep(50); // it's opening
+      if (!run.current || !run.current.mode) throw new Error('The radio didn’t start.');
+      if (run.current.mode === 'snapshots') return new Promise((done, fail) => { looks.current = { job, step: (v) => step(v * 0.5, 'Taking snapshots'), done, fail }; });
+    }
+    while (!job.cancelled && run.current && desk.ring.seconds < WATCH * 0.98) { step((desk.ring.seconds / WATCH) * 0.5, 'Listening'); await ctx.sleep(100); }
+    const r = desk.ring.recording(`The last ${WATCH} seconds`);
+    if (!r) throw new Error('The radio didn’t start.');
+    return [r];
+  };
+  const analyse = async (which) => {
+    setPanel('analyse');
+    if (analysis.current && !analysis.current.cancelled) return;
+    const job = { cancelled: false, rec: which || null }, A = ctx.load('analyse');
+    let shown = 0;
+    const step = (v, text) => { if (analysis.current === job && Date.now() - shown > 90) { shown = Date.now(); setAnalysing({ v, text }); } };
+    analysis.current = job;
+    setReport(null); setSelected(null); plot.marks = []; plot.request();
+    setAnalysing({ v: 0, text: 'Listening' });
+    try {
+      const recs = await samples(job, step);
+      if (job.cancelled) return;
+      const from = source === 'file' || job.rec ? 0 : 0.5, r = await A.analyse(recs, { onProgress: (v, text) => step(from + v * (1 - from), text), cancelled: () => job.cancelled });
+      if (job.cancelled) return;
+      r.example = !!(recs[0] && recs[0].example); r.from = recs[0].name;
+      setReport(r);
+      plot.marks = r.signals.map((s) => ({ id: s.id, hz: s.hz, width: s.width })); plot.request();
+    } catch (e) { if (!(e && e.cancelled)) ctx.toast(ctx.errMsg(e), 'error'); } finally { if (analysis.current === job) { analysis.current = null; setAnalysing(null); } }
+  };
+  const stopAnalyse = () => { if (analysis.current) analysis.current.cancelled = true; analysis.current = null; setAnalysing(null); };
+  const select = (id) => { setSelected(id); plot.selected = id; plot.request(); };
+  const closePanel = () => { setPanel(null); stopAnalyse(); select(null); plot.marks = []; plot.request(); };
+  const addFound = () => {
+    for (const r of report.records) { r.source = report.example ? 'Example' : `Analysed: ${report.from}`; if (report.example) r.noInventory = true; ctx.capture.add(r); }
+    setReport({ ...report, added: true });
+    ctx.toast(`${report.records.length.toLocaleString()} packets added to Packets`);
+  };
+  const copyReport = async () => { try { await (ctx.win.navigator.clipboard || navigator.clipboard).writeText(ctx.load('analyse').toText(report)); ctx.toast('The report is copied'); } catch (e) { ctx.toast(`Couldn't copy: ${ctx.errMsg(e)}`, 'error'); } };
+
+  // ── The controls ────────────────────────────────────────────────────────────────────────
   const presets = source === 'rtl' ? RTL_PRESETS : ESP_PRESETS;
-  const rates = source === 'rtl' ? RTL_RATES : (radioInfo && radioInfo.kind === 'ESP-SDR' ? radioInfo.rates : [4e6, 8e6, 10666667, 20e6, 40e6, 80e6]);
+  const espInfo = radioInfo && radioInfo.kind === 'ESP-SDR' ? radioInfo : null, espGain = espInfo ? espInfo.gain : null;
+  const rates = source === 'rtl' ? RTL_RATES : espInfo ? espInfo.rates : [4e6, 8e6, 10666667, 20e6, 40e6, 80e6];
+  const canStream = !espInfo || espInfo.continuous;
+  const radioRuns = (running || starting) && source !== 'file';
   const switchSource = (s) => {
-    if (running) return;
+    if (radioRuns || s === source) return;
+    stop(); forget(); setPanel(null);
+    if (listen) stopListening();
     setSource(s); setRadioInfo(null); setGain(null);
+    if (s === 'file') { plot.set(rec ? rec.hz : 0, rec ? rec.fs : 0); return; }
     const st = ctx.readState().radio || {};
     const m = s === 'rtl' ? st.rtlMhz || 1090 : espStartMhz(st), r = s === 'rtl' ? st.rtlRate || 2e6 : st.espRate || 8e6;
     setMhz(m); setRate(r);
-    // The axes follow at once (the first frame would set them anyway).
-    Object.assign(view.current, { center: m * MHZ, span: r, avg: null, peak: null });
-    requestDraw();
+    plot.set(m * MHZ, r); // the axes follow at once (the first frame would set them anyway)
   };
   const applyPreset = (i) => {
     const p = presets[i];
@@ -435,43 +450,44 @@ function RadioTab({ ctx, active }) {
   };
   const commitMhz = () => {
     const f = Number(String(mhzText).replace(',', '.'));
-    const range = source === 'rtl' ? { min: 24, max: 1766 } : radioInfo && radioInfo.range ? radioInfo.range : { min: 2300, max: 2600 };
+    const range = source === 'rtl' ? { min: 24, max: 1766 } : espInfo ? espInfo.range : { min: 2300, max: 2600 };
     if (!Number.isFinite(f) || f < range.min || f > range.max) { ctx.toast(`Give a frequency from ${range.min} to ${range.max} MHz.`, 'error'); setMhzText(String(mhz)); return; }
     setMhz(Math.round(f * 1000) / 1000);
   };
-  // Hover and click-to-tune on the canvases.
-  const pointer = (e) => {
-    const c = specRef.current, r = c.getBoundingClientRect(), left = 38, plotW = r.width - left;
-    const x = e.clientX - r.left - left;
-    if (x < 0 || x > plotW) { setHover(null); return null; }
-    const v = view.current, hz = v.center - v.span / 2 + (x / plotW) * v.span;
-    const bin = v.avg ? Math.min(v.avg.length - 1, Math.floor((x / plotW) * v.avg.length)) : -1;
-    const h = { x: x + left, hz, db: bin >= 0 ? v.avg[bin] : null, band: D.describe(hz) };
-    setHover(h);
-    return h;
-  };
+  // Hover, and a click: it moves what is being heard, else it tunes there.
+  const pointer = (e) => { const h = plot.at(e.clientX); setHover(h && { ...h, band: ctx.load('dsp').describe(h.hz) }); return h; };
   const click = (e) => {
     const h = pointer(e);
     if (!h) return;
-    const stepMhz = source === 'rtl' ? 0.01 : (radioInfo && radioInfo.range && radioInfo.range.step) || 1;
-    setMhz(Math.round(h.hz / MHZ / stepMhz) * stepMhz);
+    if (listen) { const near = listen.mode === 'wfm' ? Math.round(h.hz / 5e4) * 5e4 : Math.round(plot.nearest(h.hz, plot.span / 100)); setListen({ ...listen, hz: near }); return; }
+    if (source === 'file') return;
+    const stepMhz = source === 'rtl' ? 0.01 : isStream(rate) ? 0.001 : (espInfo && espInfo.range.step) || 1;
+    setMhz(+(Math.round(h.hz / MHZ / stepMhz) * stepMhz).toFixed(3));
   };
 
   const presetIndex = presets.findIndex((p) => p.mhz === mhz && p.rate === rate);
-  const decoderName = source === 'espsdr' ? 'Bluetooth LE advertising' : Math.abs(mhz - 1090) < 1 ? (Math.abs(rate - 2e6) < 2e3 ? 'ADS-B (Mode S)' : 'ADS-B needs 2 MS/s') : mhz < 1000 ? 'On-off keyed remotes' : 'None at this frequency';
-  const espGain = radioInfo && radioInfo.kind === 'ESP-SDR' ? radioInfo.gain : null;
+  const now = source === 'file' ? { fs: rec ? rec.fs : 0, hz: rec ? rec.hz : 0 } : { fs: rate, hz: mhz * MHZ };
+  const given = espInfo && !isStream(rate) ? SDR.pickRate(espInfo.rates, rate) : rate;
+  const inPieces = source === 'file' ? !!rec && rec.seconds / rec.segments.length < 0.01 : source === 'espsdr' && !isStream(rate);
+  const silent = !listen || !inPieces ? null : source === 'file' ? 'This recording is made of snapshots with gaps between them, so there is no sound in it.'
+    : <>Snapshots have gaps between them, so there is no sound in them. {espInfo && espInfo.continuous ? <button className="ew-link" data-action="go-continuous" onClick={() => setRate(250e3)}>Receive without gaps</button> : 'An ESP32-S3 on its own USB port can send without gaps.'}</>;
+  const canStart = source === 'rtl' || (source === 'espsdr' && !!device.port), usable = source === 'file' ? !!rec : canStart || radioRuns;
+  const taping = !!(desk.tape || tapeWish.current);
+  plot.empty = source === 'file' ? (rec ? '' : 'Open a recording, or pick an example.') : 'Start a radio to see its spectrum.';
   return (
     <div className="ew-split">
       <div className="ew-side">
         <div className="ew-section">
           <header>Radio</header>
           <div className="ew-seg small">
-            <button className={source === 'espsdr' ? 'on' : ''} data-source="espsdr" onClick={() => switchSource('espsdr')} disabled={running}>ESP-SDR</button>
-            <button className={source === 'rtl' ? 'on' : ''} data-source="rtl" onClick={() => switchSource('rtl')} disabled={running}>RTL-SDR</button>
+            <button className={source === 'espsdr' ? 'on' : ''} data-source="espsdr" onClick={() => switchSource('espsdr')} disabled={radioRuns}>ESP-SDR</button>
+            <button className={source === 'rtl' ? 'on' : ''} data-source="rtl" onClick={() => switchSource('rtl')} disabled={radioRuns}>RTL-SDR</button>
+            <button className={source === 'file' ? 'on' : ''} data-source="file" onClick={() => switchSource('file')} disabled={radioRuns}>Recording</button>
           </div>
           <p className="ew-muted">{source === 'espsdr'
             ? 'An ESP32 running the esp-sdr firmware, on the serial port chosen above: its Wi-Fi radio captures I/Q snapshots near 2.4 GHz (5 GHz on a C5).'
-            : 'An RTL2832U dongle over WebUSB, 24 to 1766 MHz. Start asks the browser for it.'}</p>
+            : source === 'rtl' ? 'An RTL2832U dongle over WebUSB, 24 to 1766 MHz. Start asks the browser for it.'
+              : 'What a radio received, from a file: SigMF, .cu8, .cs8, .cs16, .cf32 or an I/Q WAV. It plays at its own pace, and everything works on it as on a radio.'}</p>
           {source === 'espsdr' ? (
             <p className="ew-muted ew-flasher-link">Firmware: <a href={SDR_FLASHER} data-action="sdr-flasher-link" title={SDR_FLASHER}
               onClick={(e) => { e.preventDefault(); if (running) window.top.open(SDR_FLASHER, '_blank', 'noopener,noreferrer'); else openFlasher(); }}>
@@ -491,54 +507,67 @@ function RadioTab({ ctx, active }) {
           ) : null}
           {radioInfo ? (
             <div className="ew-grid ew-radio-info" data-role="radio-info">
-              <span>Device</span><b>{radioInfo.kind === 'ESP-SDR' ? `ESP-SDR on an ${radioInfo.chip}` : 'RTL-SDR'}</b>
+              <span>Device</span><b>{espInfo ? `ESP-SDR on an ${espInfo.chip}` : 'RTL-SDR'}</b>
               {radioInfo.version ? <><span>Firmware</span><b>{radioInfo.version}</b></> : null}
               {radioInfo.transport ? <><span>Link</span><b>{radioInfo.transport.kind === 'USB' ? 'USB' : `UART ${radioInfo.transport.baud.toLocaleString()} baud`}</b></> : null}
               {radioInfo.burst ? <><span>Snapshot</span><b>{`${radioInfo.burst.toLocaleString()} samples`}</b></> : null}
+              {radioInfo.continuous ? <><span>Without gaps</span><b>up to 250 kS/s</b></> : null}
             </div>
           ) : null}
-          <div className="ew-row">
-            {running ? <button className="ew-btn live" data-action="stop-radio" onClick={stop}><span className="ms">stop</span>Stop</button>
-              : <button className="ew-btn primary" data-action="start-radio" onClick={start} disabled={starting || (source === 'espsdr' && !device.port)}><span className="ms">play_arrow</span>{starting ? 'Starting…' : 'Start'}</button>}
-            {source === 'espsdr' && !device.port ? <span className="ew-muted">Choose the ESP32’s port first.</span> : null}
-          </div>
+          {source === 'file' ? (
+            <UI.Recordings rec={rec} busy={busy} list={list} onOpen={openDialog} onChange={() => setAsk({ path: rec.path, name: rec.name, fs: rec.fs, hz: rec.hz, format: rec.format })} onExample={openExample} onPath={openPath} onDelete={removeOne}
+                ask={ask ? <UI.AskForm ask={ask} onCancel={() => setAsk(null)} onDone={(more) => openPath(ask.path, more)} /> : null} />
+          ) : (
+            <div className="ew-row">
+              {running ? <button className="ew-btn live" data-action="stop-radio" onClick={stop}><span className="ms">stop</span>Stop</button>
+                : <button className="ew-btn primary" data-action="start-radio" onClick={() => start()} disabled={starting || !canStart}><span className="ms">play_arrow</span>{starting ? 'Starting…' : 'Start'}</button>}
+              {source === 'espsdr' && !device.port ? <span className="ew-muted">Choose the ESP32’s port first.</span> : null}
+            </div>
+          )}
         </div>
-        <div className="ew-section">
-          <header>Tuning</header>
-          <label className="ew-field">Preset
-            <select className="ew-select" value={presetIndex} onChange={(e) => applyPreset(Number(e.target.value))} data-role="preset">
-              <option value={-1}>Custom</option>
-              {presets.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
-            </select>
-          </label>
-          <div className="ew-two">
-            <label className="ew-field">Center (MHz)
-              <input className="ew-input mono" value={mhzText} onChange={(e) => setMhzText(e.target.value)} onBlur={commitMhz} onKeyDown={(e) => { if (e.key === 'Enter') commitMhz(); }} data-role="center" />
-            </label>
-            <label className="ew-field">Sample rate
-              <select className="ew-select" value={rate} onChange={(e) => setRate(Number(e.target.value))} data-role="rate">
-                {(rates.includes(rate) ? rates : rates.concat(rate)).map((r) => <option key={r} value={r}>{rateText(r)}</option>)}
+        {source !== 'file' ? (
+          <div className="ew-section">
+            <header>Tuning</header>
+            <label className="ew-field">Preset
+              <select className="ew-select" value={presetIndex} onChange={(e) => applyPreset(Number(e.target.value))} data-role="preset">
+                <option value={-1}>Custom</option>
+                {presets.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
               </select>
             </label>
+            <div className="ew-two">
+              <label className="ew-field">Center (MHz)
+                <input className="ew-input mono" value={mhzText} onChange={(e) => setMhzText(e.target.value)} onBlur={commitMhz} onKeyDown={(e) => { if (e.key === 'Enter') commitMhz(); }} data-role="center" />
+              </label>
+              <label className="ew-field">Sample rate
+                <select className="ew-select" value={rate} onChange={(e) => setRate(Number(e.target.value))} data-role="rate">
+                  {source === 'rtl' ? RTL_RATES.map((r) => <option key={r} value={r}>{rateText(r)}</option>) : (
+                    <>
+                      <optgroup label="Snapshots, with gaps">{(rates.includes(rate) || isStream(rate) ? rates : rates.concat(rate)).map((r) => <option key={r} value={r}>{rateText(r)}</option>)}</optgroup>
+                      {canStream || isStream(rate) ? <optgroup label="Continuous (ESP32-S3 on USB)">{SDR.STREAM_RATES.map((r) => <option key={r} value={r}>{rateText(r)}</option>)}</optgroup> : null}
+                    </>
+                  )}
+                </select>
+              </label>
+            </div>
+            {source === 'espsdr' && espInfo && given !== rate
+              ? <p className="ew-muted" data-role="rate-note">{`This firmware doesn’t offer ${rateText(rate)}, so it captures at ${rateText(given)}.`}</p>
+              : null}
+            <label className="ew-field">Gain
+              {source === 'rtl' ? (
+                <select className="ew-select" value={gain == null ? 'auto' : gain} onChange={(e) => setGain(e.target.value === 'auto' ? null : Number(e.target.value))} data-role="gain">
+                  <option value="auto">Automatic</option>
+                  {RTL_GAINS.map((g) => <option key={g} value={g}>{`${g} dB`}</option>)}
+                </select>
+              ) : (
+                <div className="ew-gain">
+                  <label className="ew-check"><input type="checkbox" checked={gain == null} onChange={(e) => setGain(e.target.checked ? null : espGain ? espGain[0] + Math.round((espGain[1] - espGain[0]) / 2) : 40)} />Automatic</label>
+                  {gain != null ? <input type="range" min={espGain ? espGain[0] : 0} max={espGain ? espGain[1] : 127} step={espGain ? espGain[2] : 1} value={gain} onChange={(e) => setGain(Number(e.target.value))} /> : null}
+                  {gain != null ? <span className="mono">{gain}</span> : running && steady != null ? <span className="ew-muted" data-role="steady-gain" title="The radio’s own gain control is made for Wi-Fi: it breaks up strong Bluetooth packets. So up to 16 MS/s the gain stays put, except on a Wi-Fi channel.">{`fixed at ${steady} here`}</span> : null}
+                </div>
+              )}
+            </label>
           </div>
-          {source === 'espsdr' && radioInfo && radioInfo.kind === 'ESP-SDR' && ctx.load('espsdr').pickRate(radioInfo.rates, rate) !== rate
-            ? <p className="ew-muted" data-role="rate-note">{`This firmware doesn’t offer ${rateText(rate)}, so it captures at ${rateText(ctx.load('espsdr').pickRate(radioInfo.rates, rate))}.`}</p>
-            : null}
-          <label className="ew-field">Gain
-            {source === 'rtl' ? (
-              <select className="ew-select" value={gain == null ? 'auto' : gain} onChange={(e) => setGain(e.target.value === 'auto' ? null : Number(e.target.value))} data-role="gain">
-                <option value="auto">Automatic</option>
-                {RTL_GAINS.map((g) => <option key={g} value={g}>{`${g} dB`}</option>)}
-              </select>
-            ) : (
-              <div className="ew-gain">
-                <label className="ew-check"><input type="checkbox" checked={gain == null} onChange={(e) => setGain(e.target.checked ? null : espGain ? espGain[0] + Math.round((espGain[1] - espGain[0]) / 2) : 40)} />Automatic</label>
-                {gain != null ? <input type="range" min={espGain ? espGain[0] : 0} max={espGain ? espGain[1] : 127} step={espGain ? espGain[2] : 1} value={gain} onChange={(e) => setGain(Number(e.target.value))} /> : null}
-                {gain != null ? <span className="mono">{gain}</span> : null}
-              </div>
-            )}
-          </label>
-        </div>
+        ) : null}
         <div className="ew-section">
           <header>Display</header>
           <div className="ew-two">
@@ -553,7 +582,7 @@ function RadioTab({ ctx, active }) {
         </div>
         <div className="ew-section">
           <header>Decoder</header>
-          <label className="ew-check"><input type="checkbox" checked={decode} onChange={(e) => setDecode(e.target.checked)} data-role="decode" />{decoderName}</label>
+          <label className="ew-check"><input type="checkbox" checked={decode} onChange={(e) => setDecode(e.target.checked)} data-role="decode" />{now.fs ? ctx.load('live').decoderFor({ fs: source === 'espsdr' ? given : now.fs, hz: now.hz }) : 'What the recording holds'}</label>
           <div className="ew-row">
             <span className="ew-muted" data-status="radio-packets">{`${stats.packets.toLocaleString()} packet${stats.packets === 1 ? '' : 's'} this run`}</span>
             <span className="ew-spacer" />
@@ -564,8 +593,8 @@ function RadioTab({ ctx, active }) {
           <header>Heard{heard.length ? <span className="ew-count">{heard.length}</span> : null}</header>
           <div className="ew-heard" data-role="heard">
             {heard.map((h) => (
-              <div key={`${h.kind}:${h.id}`} className="ew-heard-row">
-                <span className={`ew-badge ${h.kind}`}>{h.kind === 'ble' ? 'BLE' : h.kind === 'adsb' ? 'ADS-B' : 'OOK'}</span>
+              <div key={h.key} className="ew-heard-row">
+                <span className={`ew-badge ${h.kind}`}>{KINDS[h.kind]}</span>
                 <div className="ew-heard-text">
                   <b className="mono">{h.name || h.id}</b>
                   <i>{[h.name ? h.id : '', h.detail, h.rssi != null ? `${h.rssi} dBFS` : ''].filter(Boolean).join(' · ')}</i>
@@ -577,25 +606,41 @@ function RadioTab({ ctx, active }) {
           </div>
         </div>
       </div>
-      <div className="ew-main ew-radio-main" ref={wrapRef}>
+      <div className="ew-main ew-radio-main">
         <div className="ew-status-bar">
-          <span className="ew-status-text" data-status="radio">{running ? `${freqText(view.current.center)} · ${rateText(view.current.span)} wide · ${stats.fps.toFixed(1)} frames/s${stats.errors ? ` · ${stats.errors} capture error${stats.errors === 1 ? '' : 's'}` : ''}` : 'Stopped'}</span>
-          {hover ? <span className="mono ew-readout" data-role="readout">{`${freqText(hover.hz)}${hover.db != null ? ` · ${hover.db.toFixed(1)} dBFS` : ''}${hover.band ? ` · ${hover.band}` : ''}`}</span> : <span className="ew-muted ew-tip">Click the spectrum to tune there.</span>}
-          {peakHold ? <button className="ew-btn small" onClick={() => { view.current.peak = null; requestDraw(); }}>Reset peak</button> : null}
+          <span className="ew-status-text" data-status="radio" title={running && (stats.lost || stats.errors) ? LOSS : undefined}>{running ? `${plot.center ? freqText(plot.center) : 'Frequency not known'} · ${rateText(plot.span)} wide · ${stats.fps.toFixed(1)} frames/s${stats.errors ? ` · ${stats.errors} snapshot${stats.errors === 1 ? '' : 's'} taken again` : ''}${stats.lost ? ` · ${shareText(stats.lost)} lost` : ''}` : 'Stopped'}</span>
+          {hover ? <span className="mono ew-readout" data-role="readout">{`${freqText(hover.hz)}${hover.db != null ? ` · ${hover.db.toFixed(1)} dBFS` : ''}${hover.band ? ` · ${hover.band}` : ''}`}</span>
+            : listen || source !== 'file' ? <span className="ew-muted ew-tip">{listen ? 'Click a signal to hear it.' : 'Click the spectrum to tune there.'}</span> : null}
+          {peakHold ? <button className="ew-btn small" onClick={() => { plot.peak = null; plot.request(); }}>Reset peak</button> : null}
+          <div className="ew-radio-tools">
+            <button className={`ew-btn small${listen ? ' on' : ''}`} data-action="listen" aria-pressed={!!listen} disabled={!usable} title="Hear a signal: FM, AM, sideband" onClick={() => (listen ? stopListening() : listenTo())}><span className="ms">headphones</span><span className="lbl">Listen</span></button>
+            <button className={`ew-btn small${panel === 'tv' ? ' on' : ''}`} data-action="tv" aria-pressed={panel === 'tv'} title="Show an analogue TV channel’s picture" onClick={() => openTv()}><span className="ms">tv</span><span className="lbl">TV</span></button>
+            <button className={`ew-btn small${panel === 'analyse' ? ' on' : ''}`} data-action="analyse" aria-pressed={panel === 'analyse'} disabled={!usable} title="Find the signals and try the known protocols on them" onClick={() => (panel === 'analyse' ? closePanel() : analyse())}><span className="ms">manage_search</span><span className="lbl">Analyse</span></button>
+            <button className={`ew-btn small${taping ? ' live' : ''}`} data-action="record" aria-pressed={taping} disabled={!usable || source === 'file'} title={source === 'file' ? 'This is a recording already' : taping ? 'Stop and save the recording' : 'Record what the radio receives, to play and analyse later'} onClick={record}><span className="ms">{taping ? 'stop' : 'fiber_manual_record'}</span><span className={taping ? 'mono' : 'lbl'} data-status="tape">{taping ? (tick.tape ? `${UI.timeText(tick.tape.seconds)} · ${UI.sizeText(tick.tape.bytes)}` : '…') : 'Record'}</span></button>
+          </div>
         </div>
-        <div className="ew-plot" onMouseMove={pointer} onMouseLeave={() => setHover(null)} onClick={click}>
+        {source === 'file' && rec && player.current ? <UI.Transport player={player.current} playing={playing} seconds={tick.at} onToggle={togglePlay} onSeek={(at) => { player.current.seek(at); setTick((t) => ({ ...t, at })); }} /> : null}
+        {listen ? <UI.ListenBar listen={listen} onChange={(p) => setListen((l) => ({ ...l, ...p }))} sound={tick.sound} volume={volume} onVolume={setVolume} deemphasis={deemphasis} onDeemphasis={setDeemphasis} silent={silent}
+          taping={tick.soundTape} onTape={() => { if (desk.soundTape) endSoundTape(); else if (running) desk.soundTape = new RD.SoundTape(ctx, listen.hz); }}
+          onTuneThere={source === 'file' ? null : () => setMhz(+((listen.hz / MHZ) - (source === 'rtl' ? 0.3 : 0)).toFixed(3))} onClose={stopListening} /> : null}
+        <div className={`ew-plot${source === 'file' && !listen ? ' still' : ''}`} onMouseMove={pointer} onMouseLeave={() => setHover(null)} onClick={click}>
           <canvas ref={specRef} className="ew-spectrum" data-role="spectrum" />
           <canvas ref={fallRef} className="ew-waterfall" data-role="waterfall" />
           {hover ? <div className="ew-crosshair" style={{ left: hover.x }} /> : null}
         </div>
-        {log.length ? <div className="ew-radio-log" data-role="radio-log">{log.slice(-3).map((l, i) => <div key={i}>{l}</div>)}</div> : null}
+        {panel === 'analyse' ? <UI.AnalysePanel report={report} busy={analysing} selected={selected} onSelect={select} onStop={stopAnalyse} onAgain={() => analyse()} onListen={inPieces ? null : (s) => listenTo({ hz: s.listen.hz || s.hz, mode: s.listen.mode, width: s.listen.width })} onTv={() => openTv(true)} onAdd={addFound} onCopy={copyReport} onClose={closePanel} /> : null}
+        {panel === 'tv' ? <UI.TvPanel ctx={ctx} desk={desk} tv={tv} onChange={(p) => setTv((t) => ({ ...t, ...p }))} running={running} why={tvWhy} hz={plot.center}
+          channel={channel} onChannel={source === 'rtl' ? pickChannel : null} onExample={source === 'espsdr' && !radioRuns ? () => openExample('tv') : null}
+          onSound={channel ? () => { setPanel(null); setMhz(+(channel.f + channel.sound - 0.3).toFixed(3)); listenTo({ hz: (channel.f + channel.sound) * MHZ, mode: 'wfm' }); } : null} onClose={() => setPanel(null)} /> : null}
+        {log.length && !panel ? <div className="ew-radio-log" data-role="radio-log">{log.slice(-3).map((l, i) => <div key={i}>{l}</div>)}</div> : null}
       </div>
     </div>
   );
 }
 
 exports.default = RadioTab;
-exports.css = `
+exports.setDeps = (load) => { exports.css = CSS + load('ui-radio-tools').css; };
+const CSS = `
 .ew-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ew-gain { display: flex; align-items: center; gap: 8px; height: 28px; }
 .ew-gain .ew-check { margin-top: 0; }
@@ -608,18 +653,18 @@ exports.css = `
 .ew-heard-text b { font-weight: 600; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ew-heard-text i { font-style: normal; font-size: 10.5px; color: var(--vs-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ew-heard-count { font-size: 10.5px; color: var(--vs-text-3); font-variant-numeric: tabular-nums; }
-.ew-badge.ble { background: var(--row-ble); color: var(--vs-text); }
-.ew-badge.adsb { background: var(--row-adsb); color: var(--vs-text); }
-.ew-badge.ook { background: var(--row-ook); color: var(--vs-text); }
+${['ble', 'adsb', 'ook', 'wifi', 'wpan', 'bt', 'ais'].map((k) => `.ew-badge.${k} { background: var(--row-${k}); color: var(--vs-text); }`).join('\n')}
 .ew-radio-main { position: relative; }
 .ew-flasher-link a { color: var(--accent); text-decoration: none; cursor: pointer; }
 .ew-flasher-link a:hover { text-decoration: underline; }
 .ew-flasher-link .ms { font-size: 13px; vertical-align: -2px; margin-left: 2px; }
-.ew-readout { font-size: 11.5px; color: var(--vs-text); white-space: nowrap; }
-.ew-tip { margin: 0; }
+.ew-readout { min-width: 0; font-size: 11.5px; color: var(--vs-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ew-tip { margin: 0; white-space: nowrap; }
 .ew-plot { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; cursor: crosshair; }
+.ew-plot.still { cursor: default; }
 .ew-spectrum { flex: 0 0 42%; width: 100%; min-height: 0; display: block; }
 .ew-waterfall { flex: 1; width: 100%; min-height: 0; display: block; border-top: 1px solid var(--vs-separator); }
 .ew-crosshair { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--vs-text-3); pointer-events: none; }
 .ew-radio-log { padding: 6px 14px; border-top: 1px solid var(--vs-separator); font-family: var(--mono); font-size: 10.5px; color: var(--vs-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 900px) { .ew-tip { display: none; } }
 `;

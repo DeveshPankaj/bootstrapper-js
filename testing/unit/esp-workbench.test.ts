@@ -160,10 +160,11 @@ describe('espsdr.js: the ESP-SDR protocol', () => {
         expect(Array.from(S.decodeIQ(Uint8Array.of(0x00, 0x01, 0x00), 1, 10))).toEqual([0.5, -0])
     })
 
-    // A link to a fake ESP-SDR, which fails the first capture with a bad CRC.
-    const fakeSdr = () => {
-        let pending = new Uint8Array(0), corrupt = 1
-        const caps: string[] = []
+    // A link to a fake ESP-SDR. Its first captures go wrong as `faults` says: 'crc' (a byte changed),
+    // 'short' (bytes lost), 'line' (the line before them damaged); then they arrive.
+    const fakeSdr = (faults: string[] = [], bandwidth = 'null', old = false, chip = 'S3') => {
+        let pending = new Uint8Array(0)
+        const caps: string[] = [], filters: string[] = [], gains: string[] = []
         const push = (b: Uint8Array | string) => { const add = typeof b === 'string' ? new TextEncoder().encode(b) : b; const n = new Uint8Array(pending.length + add.length); n.set(pending); n.set(add, pending.length); pending = n }
         const reply = (line: string) => {
             const t = line.trim()
@@ -171,21 +172,24 @@ describe('espsdr.js: the ESP-SDR protocol', () => {
             // Numbers as the real firmware reads them ("%llu" / "%u", nothing after the digits).
             if (t.indexOf('SYNC ') === 0) return push(/^SYNC \d+$/.test(t) ? `${t}\n` : 'ERR command\n')
             if (t.indexOf('FREQ ') === 0) return push(/^FREQ \d+$/.test(t) ? 'OK\n' : 'ERR command\n')
-            if (t === 'INFO') return push('S3SDR 6 burst 4096\n')
+            if (t === 'INFO') return push(`${chip}SDR 6 burst 4096\n`)
             if (t === 'CAPS') return push('CAPS UARTBAUD\n')
             if (t === 'VERSION?') return push('VERSION 1.2.3\n')
             if (t === 'RANGE?') return push('RANGE 2300 2600 1\n')
-            if (t === 'LIMITS?') return push('LIMITS {"gain":[0,63,1],"bandwidth":null,"rates":[8000000,4000000],"bits":[8]}\n')
+            if (t === 'LIMITS?') return push('LIMITS {"gain":[0,82,1],"bandwidth":' + bandwidth + ',"rates":[8000000,4000000],"bits":[8]}\n')
             if (t === 'TRANSPORT?') return push('TRANSPORT USB 0\n')
-            if (/^(FREQ|GAIN|BANDWIDTH|LPF|ALPF|RELEASE)\b/.test(t)) return push('OK\n')
+            if (/^(BANDWIDTH|LPF)\b/.test(t)) { filters.push(t); return push(old ? 'ERR command\n' : 'OK\n') }
+            if (/^GAIN\b/.test(t)) { gains.push(t); return push('OK\n') }
+            if (/^(FREQ|ALPF|RELEASE)\b/.test(t)) return push('OK\n')
             const m = /^CAP16 (\d+) (\d+)$/.exec(t)
             if (m) {
                 const n = Number(m[1]); caps.push(t)
                 const iq = new Float32Array(2 * n)
                 for (let i = 0; i < n; i++) { iq[2 * i] = 0.5 * Math.cos(2 * Math.PI * 0.125 * i); iq[2 * i + 1] = 0.5 * Math.sin(2 * Math.PI * 0.125 * i) }
                 const payload = S.encodeIQ(iq, 8), crc = S.crc32(payload)
-                if (corrupt) { corrupt--; payload[5] ^= 0xff }
-                push(`DATA ${n} ${crc.toString(16)} 512\n`); push(payload)
+                const fault = faults.shift()
+                if (fault === 'crc') payload[5] ^= 0xff
+                push(fault === 'line' ? `DAT\x80${n}\n` : `DATA ${n} ${crc.toString(16)} 512\n`); push(fault === 'short' ? payload.subarray(40) : payload)
                 return
             }
             push(`ERR unknown ${t}\n`)
@@ -196,11 +200,11 @@ describe('espsdr.js: the ESP-SDR protocol', () => {
             async readLine() { const i = pending.indexOf(10); if (i < 0) throw Object.assign(new Error('timeout'), { timeout: true }); const l = new TextDecoder().decode(pending.slice(0, i)); pending = pending.slice(i + 1); return l },
             async readBytes(n: number) { if (pending.length < n) throw new Error('timeout'); const b = pending.slice(0, n); pending = pending.slice(n); return b },
         }
-        return { link, caps }
+        return { link, caps, filters, gains }
     }
 
-    it('opens, tunes and captures, retrying a bad CRC with half the samples', async () => {
-        const { link, caps } = fakeSdr()
+    it('opens, tunes and captures, taking a damaged snapshot again', async () => {
+        const { link, caps } = fakeSdr(['crc', 'line'])
         const sdr = new S.EspSdr(link)
         const d = await sdr.open()
         expect(d).toMatchObject({ chip: 'ESP32-S3', burst: 4096, version: '1.2.3', transport: { kind: 'USB', baud: 0 } })
@@ -209,15 +213,68 @@ describe('espsdr.js: the ESP-SDR protocol', () => {
         await expect(sdr.tune(5000)).rejects.toThrow(/outside/)
         expect(await sdr.gain(40)).toBe(40)
         const c = await sdr.capture({ rate: 8e6, bits: 8, fft: 1024 })
-        expect(caps).toEqual(['CAP16 4096 4', 'CAP16 2048 4'])
-        expect(c.n).toBe(2048)
-        expect(sdr.stats.errors).toBe(1)
+        expect(caps).toEqual(['CAP16 4096 4', 'CAP16 4096 4', 'CAP16 4096 4'])
+        expect(c.n).toBe(4096)
+        expect(sdr.stats).toEqual({ captures: 1, errors: 2 })
         // A tone at fs/8 lands in the bin an eighth of the way above the centre.
         const spec = D.spectrum(c.iq, 256)
         let best = 0
         for (let i = 0; i < 256; i++) if (spec[i] > spec[best]) best = i
         expect(best).toBe(128 + 32)
         await expect(sdr.capture({ rate: 12345 })).rejects.toThrow(/Unsupported/)
+    })
+
+    it('takes shorter snapshots only when whole ones keep failing, and longer ones again later', async () => {
+        const { link, caps } = fakeSdr(['short', 'crc', 'line', 'short', 'crc', 'line', ...Array(6).fill('short')]), said: string[] = [], sdr = new S.EspSdr(link, { log: (l: string) => said.push(l) })
+        await sdr.open()
+        const take = async (k: number) => { const n: number[] = []; for (let i = 0; i < k; i++) n.push((await sdr.capture({ rate: 8e6, fft: 512 })).n); return n }
+        expect(await take(1)).toEqual([1024])
+        expect(caps.map((c) => Number(c.split(' ')[1]))).toEqual([...Array(6).fill(4096), ...Array(6).fill(2048), 1024])
+        expect(said.length).toBe(2)
+        // It failed twice at a size, so it waits four times as long before it asks for more.
+        const n = await take(200), at = [2048, 4096].map((v) => n.indexOf(v))
+        expect([n[0], ...at, n[199]]).toEqual([1024, 63, 127, 4096])
+        // Never shorter than what the spectrum needs.
+        const deaf = fakeSdr(Array(99).fill('short')), other = new S.EspSdr(deaf.link)
+        await other.open()
+        await expect(other.capture({ rate: 8e6, fft: 2048 })).rejects.toThrow(/Capture failed/)
+        expect(Math.min(...deaf.caps.map((c) => Number(c.split(' ')[1])))).toBe(2048)
+    })
+
+    it('sets the receive filter as wide as what it records, and gives it back', async () => {
+        const run = async (bandwidth: string, old = false) => {
+            const { link, filters } = fakeSdr([], bandwidth, old), sdr = new S.EspSdr(link)
+            await sdr.open()
+            for (const rate of [16e6, 16e6, 40e6, 80e6, 4e6, 4e6]) await sdr.capture({ rate, fft: 512, n: 512 })
+            await sdr.close()
+            return filters
+        }
+        // 0 is the widest there is; below the narrowest it takes that.
+        expect(await run('[13,69,1,0]')).toEqual(['BANDWIDTH 16', 'BANDWIDTH 40', 'BANDWIDTH 0', 'BANDWIDTH 13', 'LPF AUTO'])
+        expect(await run('null')).toEqual(['LPF AUTO']) // a chip whose filter isn't known
+        expect(await run('[13,69,1,0]', true)).toEqual(['BANDWIDTH 16', 'BANDWIDTH 40', 'BANDWIDTH 0', 'BANDWIDTH 13', 'LPF AUTO']) // refused: goes on without
+    })
+
+    // The S3's own gain control breaks up strong Bluetooth packets (measured on a real one, 2026-12-29).
+    it('holds the gain still up to 16 MS/s where it is automatic, on the chip that was measured', async () => {
+        const run = async (chip: string) => {
+            const { link, gains } = fakeSdr([], 'null', false, chip), sdr = new S.EspSdr(link)
+            await sdr.open()
+            const got = [await sdr.gain(null, 16e6), await sdr.gain(null, 250e3), await sdr.gain(null, 40e6), await sdr.gain(null), await sdr.gain(30, 16e6), await sdr.gain(99, 40e6),
+                // Beside an advertising channel, on Wi-Fi's channels 6 and 14, and what was chosen by hand.
+                await sdr.gain(null, 16e6, 2428e6), await sdr.gain(null, 16e6, 2437e6), await sdr.gain(null, 16e6, 2484e6), await sdr.gain(30, 16e6, 2437e6)]
+            await sdr.close()
+            return [got, gains]
+        }
+        expect(await run('S3')).toEqual([[65, 65, null, null, 30, 82, 65, null, null, 30], ['GAIN MANUAL 65', 'GAIN MANUAL 65', 'GAIN HARDWARE', 'GAIN HARDWARE', 'GAIN MANUAL 30', 'GAIN MANUAL 82', 'GAIN MANUAL 65', 'GAIN HARDWARE', 'GAIN HARDWARE', 'GAIN MANUAL 30', 'GAIN HARDWARE']])
+        expect(await run('C3')).toEqual([[null, null, null, null, 30, 82, null, null, null, 30], ['GAIN HARDWARE', 'GAIN HARDWARE', 'GAIN HARDWARE', 'GAIN HARDWARE', 'GAIN MANUAL 30', 'GAIN MANUAL 82', 'GAIN HARDWARE', 'GAIN HARDWARE', 'GAIN HARDWARE', 'GAIN MANUAL 30', 'GAIN HARDWARE']])
+    })
+
+    it('asks again when a board that was still streaming swallowed the first SYNC', async () => {
+        const { link } = fakeSdr(), write = link.write
+        let deaf = 1
+        link.write = async (s: string) => { if (deaf) { deaf--; return } await write(s) }
+        await expect(new S.EspSdr(link).open()).resolves.toMatchObject({ chip: 'ESP32-S3' })
     })
 
     it('picks the slowest supported rate that is fast enough', () => {
@@ -307,6 +364,14 @@ describe('dsp.js: DC and low-pass', () => {
         expect(power(D.lowpass(tone(8192, 300e3, fs), fs, 1e6, 63), 100)).toBeGreaterThan(0.9)
         const stop = 10 * Math.log10(power(D.lowpass(tone(8192, 3e6, fs), fs, 1e6, 63), 100))
         expect(stop).toBeLessThan(-35)
+    })
+    it('lowpass with a step gives every so-manieth sample of the same filter', () => {
+        const fs = 80e6, x = addNoise(tone(4001, 400e3, fs, 0.4), 0.1, rngFrom(5)), all = D.lowpass(x, fs, 1.25e6, 63)
+        for (const step of [3, 5, 10]) {
+            const some = D.lowpass(x, fs, 1.25e6, 63, step)
+            expect(some.length).toBe(2 * Math.floor(4001 / step))
+            for (let i = 0; i < some.length / 2; i++) { expect(some[2 * i]).toBe(all[2 * i * step]); expect(some[2 * i + 1]).toBe(all[2 * i * step + 1]) }
+        }
     })
 })
 
@@ -436,6 +501,18 @@ describe('ble.js: Bluetooth LE advertising', () => {
         expect(B.channelFreq(37)).toBe(2402e6)
         expect(B.channelFreq(0)).toBe(2404e6)
         expect(B.channelAt(2480e6)).toBe(39)
+    })
+
+    // Real senders were 120 kHz beside their channel (2026-12-29); the standard allows 150.
+    it('reads packets 150 kHz beside their channel, in noise, and says by how much', () => {
+        const frame = B.build({ addr: '12:34:56:78:9a:bc', data: advData([[0x01, 0x06], [0xff, 0xe5, 0x02, 0x01, 0x02, 0x03]]) }), fs = 16e6, center = 2424e6
+        for (const cfo of [-150e3, -120e3, 0, 120e3, 150e3]) {
+            const rng = rngFrom(900 + cfo / 1e3), sig = B.modulate(B.airBits(frame, 38), 16, { amp: 0.2, fs, freq: cfo + 2e6 }), quiet = new Float32Array(2 * 3000)
+            // 0.12 a component over 16 MHz: 14 dB above the noise in the packet's own 1 MHz.
+            const found = B.demodulateSpan(addNoise(concat(quiet, sig, quiet), 0.12, rng), fs, center)
+            expect(found.map((f: any) => [f.channel, f.crcOk, toHex(f.frame)]), `${cfo} Hz`).toEqual([[38, true, toHex(frame)]])
+            expect(Math.abs(found[0].cfo - cfo), `${cfo} Hz`).toBeLessThan(25e3)
+        }
     })
 })
 
@@ -643,6 +720,24 @@ describe('serial.js: Link', () => {
         await link.close()
         expect(link.isOpen).toBe(false)
         await expect(link.write('x')).rejects.toThrow(/closed/)
+    })
+
+    it('gives up on bytes that were lost, but not on slow ones', async () => {
+        const { port, send } = fakePort(() => undefined), link = new Link(port), wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+        await link.open(115200)
+        link.claim('test')
+        send('abc')
+        const t0 = Date.now()
+        await expect(link.readBytes(10, 5000, 60)).rejects.toMatchObject({ timeout: true, message: 'Only 3 bytes came of 10 bytes' })
+        expect(Date.now() - t0).toBeLessThan(1500)
+        const slow = link.readBytes(12, 5000, 200)
+        for (const c of 'defghijkl') { await wait(30); send(c) }
+        expect(new TextDecoder().decode(await slow)).toBe('abcdefghijkl')
+        // Nothing at all yet: that is waiting, not a loss.
+        const later = link.readLine(5000, 40)
+        await wait(150); send('here\n')
+        expect(await later).toBe('here')
+        await link.close()
     })
 })
 
